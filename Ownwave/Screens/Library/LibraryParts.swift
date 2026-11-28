@@ -20,11 +20,13 @@ struct AlbumTile: View {
   }
 
   @Environment(\.palette) private var palette
+  @Environment(\.contentWidth) private var contentWidth
 
   var body: some View {
     NavigationLink(value: Route.album(album)) {
       VStack(alignment: .leading, spacing: 7) {
-        CoverArt(albumId: album.id, radius: 14)
+        // The iPad's covers are smaller than a phone's two to a row.
+        CoverArt(albumId: album.id, radius: PageLayout.isWide(contentWidth) ? 12 : 14)
           .aspectRatio(1, contentMode: .fit)
         VStack(alignment: .leading, spacing: 1) {
           Text(album.name)
@@ -65,8 +67,13 @@ struct AlbumGrid: View {
   /// The albums on the device, marked as downloaded.
   var downloaded: Set<String> = []
 
+  @Environment(\.contentWidth) private var width
+
   var body: some View {
-    LazyVGrid(columns: [GridItem(.adaptive(minimum: 136), spacing: 14)], spacing: 18) {
+    let wide = PageLayout.isWide(width)
+    LazyVGrid(
+      columns: [GridItem(.adaptive(minimum: 136), spacing: wide ? 18 : 14)], spacing: wide ? 22 : 18
+    ) {
       ForEach(albums) { album in
         AlbumTile(album: album, mark: downloaded.contains(album.id) ? .downloaded : nil)
       }
@@ -100,23 +107,54 @@ struct PlaylistRow<Trailing: View>: View {
 }
 
 /// Rows on one platter like `Platter`, but made as they scroll into view,
-/// for the Library's long lists. Every row but the first draws its hairline
-/// with `hairlineAbove()`.
+/// for the Library's long lists. A wide column runs them in two columns,
+/// left to right, so a sorted list reads on row by row as a grid does
+/// (`Platter`'s halves would put its middle at the top). Every row gives
+/// its place with `platterRow(_:)`, which draws the hairline over it.
 struct LazyPlatter<Content: View>: View {
   @ViewBuilder var content: Content
 
+  @Environment(\.contentWidth) private var width
+
   var body: some View {
-    LazyVStack(spacing: 0) { content }
-      .padding(.horizontal, 12)
-      .onPlatter()
+    let columns = platterColumns(width)
+    Group {
+      if columns > 1 {
+        LazyVGrid(
+          columns: Array(repeating: GridItem(.flexible(), spacing: 24), count: columns), spacing: 0
+        ) { content }
+      } else {
+        LazyVStack(spacing: 0) { content }
+      }
+    }
+    .padding(.horizontal, 12)
+    .onPlatter()
   }
 }
 
+private func platterColumns(_ width: CGFloat) -> Int { PageLayout.isWide(width) ? 2 : 1 }
+
 extension View {
-  /// The hairline over a row of a `LazyPlatter`, unless `shown` is false
-  /// for its first row.
-  func hairlineAbove(_ shown: Bool = true) -> some View {
+  /// A row's place on a `LazyPlatter`: a hairline over it unless it starts
+  /// a column.
+  func platterRow(_ index: Int) -> some View {
+    modifier(PlatterRow(index: index))
+  }
+
+  /// The hairline over a row in a list of rows, unless `shown` is false for
+  /// its first.
+  func hairlineAbove(_ shown: Bool) -> some View {
     modifier(HairlineAbove(shown: shown))
+  }
+}
+
+private struct PlatterRow: ViewModifier {
+  let index: Int
+
+  @Environment(\.contentWidth) private var width
+
+  func body(content: Content) -> some View {
+    content.hairlineAbove(index >= platterColumns(width))
   }
 }
 
@@ -148,6 +186,45 @@ struct ListFooter: View {
       .frame(maxWidth: .infinity)
       .padding(.horizontal, 8)
       .padding(.top, 12)
+  }
+}
+
+/// An album's or playlist's screen in a wide column: its header in a column
+/// of its own beside the songs, which scroll on their own.
+struct HeaderColumns<Header: View, Songs: View>: View {
+  @ViewBuilder var header: Header
+  @ViewBuilder var songs: Songs
+
+  var body: some View {
+    HStack(alignment: .top, spacing: 36) {
+      // It scrolls only in a window too short for it.
+      ScrollView {
+        header.padding(.bottom, 24)
+      }
+      .scrollBounceBehavior(.basedOnSize)
+      .frame(width: 300)
+      ScrollView {
+        songs.padding(.bottom, 24)
+      }
+    }
+    .pageMargins()
+    .padding(.top, 16)
+  }
+}
+
+/// The top of a `HeaderColumns` header: the cover across the column, then
+/// the name.
+struct HeaderCover: View {
+  let cover: CoverArt
+  let title: String
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 18) {
+      cover
+        .aspectRatio(1, contentMode: .fit)
+        .shadow(color: .black.opacity(0.35), radius: 20, y: 18)
+      Text(title).font(.heroTitle)
+    }
   }
 }
 

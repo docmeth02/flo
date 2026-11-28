@@ -12,6 +12,7 @@ struct ArtistView: View {
   @EnvironmentObject private var player: PlayerViewModel
   @EnvironmentObject private var albumViewModel: AlbumViewModel
   @Environment(\.palette) private var palette
+  @Environment(\.contentWidth) private var width
 
   @State private var topSongs: [Song] = []
   @State private var shades: CoverShades?
@@ -21,6 +22,8 @@ struct ArtistView: View {
   private var albums: [Album] { albumViewModel.albums(byArtist: artist.id) }
 
   private var tint: Color { shades?.tint ?? palette.accent }
+
+  private var isWide: Bool { PageLayout.isWide(width) }
 
   private var meta: String {
     let albumCount = albums.isEmpty ? artist.albumCount : albums.count
@@ -34,21 +37,29 @@ struct ArtistView: View {
   var body: some View {
     ScrollView {
       VStack(spacing: 22) {
-        VStack(alignment: .leading, spacing: 4) {
-          Text(artist.name)
-            .font(.pageTitle)
-            .tracking(-0.02 * 34)
-            .foregroundStyle(tint)
-          Text(meta)
-            .font(.rowSubtitle)
-            .foregroundStyle(palette.secondary)
+        if isWide {
+          // The actions at the name's foot, the songs beside the albums.
+          HStack(alignment: .bottom, spacing: 24) {
+            title
+            buttons.fixedSize()
+          }
+          .padding(.top, 18)
+          if !topSongs.isEmpty, !albums.isEmpty {
+            Columns(ratio: 1.15, spacing: 28) {
+              topSongsSection
+            } trailing: {
+              albumsSection(columns: 3)
+            }
+          } else {
+            if !topSongs.isEmpty { topSongsSection }
+            if !albums.isEmpty { albumsSection() }
+          }
+        } else {
+          title.padding(.top, 36)
+          buttons
+          if !topSongs.isEmpty { topSongsSection }
+          if !albums.isEmpty { albumsSection(columns: 2) }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 4)
-        .padding(.top, 36)
-        buttons
-        if !topSongs.isEmpty { topSongsSection }
-        if !albums.isEmpty { albumsSection }
       }
       .pageMargins()
       .padding(.bottom, 24)
@@ -66,27 +77,47 @@ struct ArtistView: View {
     .artistRadio(radio)
   }
 
+  private var title: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text(artist.name)
+        .font(isWide ? Self.wideName : .pageTitle)
+        .tracking(-0.02 * (isWide ? 56 : 34))
+        .foregroundStyle(tint)
+      Text(meta)
+        .font(.rowSubtitle)
+        .foregroundStyle(palette.secondary)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.horizontal, 4)
+  }
+
+  private static let wideName = Font.brand(56, relativeTo: .largeTitle)
+
+  /// A row across the screen, or in a wide column two buttons at the
+  /// name's side.
   private var buttons: some View {
     HStack(spacing: 10) {
       Button {
         radio.start(artist, in: scene)
       } label: {
-        if radio.isLoading {
-          ProgressView()
-        } else {
-          Label("Artist Radio", systemImage: Glyph.radio)
-            .foregroundStyle(palette.accent)
-        }
+        // The label keeps its width while the radio loads.
+        Label("Artist Radio", systemImage: Glyph.radio)
+          .foregroundStyle(palette.accent)
+          .opacity(radio.isLoading ? 0 : 1)
+          .overlay { if radio.isLoading { ProgressView() } }
+          .padding(.horizontal, isWide ? 20 : 0)
       }
       // Top songs online, else the artist's songs on the phone, as Siri plays
       // an artist.
       Button {
         Task { await scene.playArtist(id: artist.id, name: artist.name) }
       } label: {
-        Label("Top Songs", systemImage: Glyph.playlist).foregroundStyle(palette.accent)
+        Label("Top Songs", systemImage: Glyph.playlist)
+          .foregroundStyle(palette.accent)
+          .padding(.horizontal, isWide ? 20 : 0)
       }
     }
-    .buttonStyle(PlatterButtonStyle(height: 50))
+    .buttonStyle(PlatterButtonStyle(height: isWide ? 44 : 50))
     .disabled(player.isGeneratingMix)
   }
 
@@ -108,11 +139,14 @@ struct ArtistView: View {
     }
   }
 
-  private var albumsSection: some View {
+  /// Albums `columns` to a row, or without a count as many as fit.
+  private func albumsSection(columns: Int? = nil) -> some View {
     VStack(spacing: 10) {
       SectionTitle("Albums")
       LazyVGrid(
-        columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 2), spacing: 14
+        columns: columns.map { Array(repeating: GridItem(.flexible(), spacing: 14), count: $0) }
+          ?? [GridItem(.adaptive(minimum: 136), spacing: 14)],
+        spacing: 14
       ) {
         ForEach(albums) { album in
           AlbumTile(album: album, subtitle: album.minYear > 0 ? String(album.minYear) : "")

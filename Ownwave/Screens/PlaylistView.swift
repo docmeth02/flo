@@ -11,6 +11,7 @@ struct PlaylistView: View {
   @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var albumViewModel: AlbumViewModel
   @Environment(\.palette) private var palette
+  @Environment(\.contentWidth) private var width
 
   @StateObject private var loader = CollectionSongs()
 
@@ -21,41 +22,46 @@ struct PlaylistView: View {
     return loaded
   }
 
+  private var isWide: Bool { PageLayout.isWide(width) }
+
   var body: some View {
-    ScrollView {
-      VStack(spacing: 18) {
-        CoverArt(albumId: playlist.id, artId: playlist.artId, radius: 24)
-          .frame(width: 216, height: 216)
-          .shadow(color: .black.opacity(0.35), radius: 20, y: 18)
-        VStack(spacing: 4) {
-          Text(playlist.name)
-            .font(.heroTitle)
-            .multilineTextAlignment(.center)
-          Text(playlist.meta(loaded: loader.songs))
-            .font(.rowSubtitle)
-            .foregroundStyle(palette.secondary)
-            .lineLimit(1)
-        }
-        CollectionActions(playlist: loaded, reload: loader.reload)
-        if !loader.songs.isEmpty {
-          Platter {
-            // A playlist can hold a song twice.
-            ForEach(Array(loader.songs.enumerated()), id: \.offset) { index, song in
-              PlaylistTrackRow(
-                song: song, menu: .song(song, context: playlist.name, isFromPlaylist: true)
-              ) {
-                scene.play(Album(from: loaded), startingAt: index)
-              }
-            }
+    Group {
+      if isWide {
+        HeaderColumns {
+          VStack(alignment: .leading, spacing: 0) {
+            HeaderCover(
+              cover: CoverArt(albumId: playlist.id, artId: playlist.artId, radius: 14),
+              title: playlist.name)
+            meta.padding(.top, 6)
+            actions.padding(.top, 18)
           }
+        } songs: {
+          songs
+        }
+      } else {
+        ScrollView {
+          VStack(spacing: 18) {
+            CoverArt(albumId: playlist.id, artId: playlist.artId, radius: 24)
+              .frame(width: 216, height: 216)
+              .shadow(color: .black.opacity(0.35), radius: 20, y: 18)
+            VStack(spacing: 4) {
+              Text(playlist.name)
+                .font(.heroTitle)
+                .multilineTextAlignment(.center)
+              meta
+            }
+            actions
+            songs
+          }
+          .pageMargins()
+          .padding(.bottom, 24)
         }
       }
-      .pageMargins()
-      .padding(.bottom, 24)
     }
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
-      ToolbarItem(placement: .topBarTrailing) {
+      // Last, after the download button of a wide column.
+      ToolbarItem(placement: .primaryAction) {
         Menu {
           ItemMenuItems(target: .playlist(loaded))
         } label: {
@@ -65,6 +71,41 @@ struct PlaylistView: View {
       }
     }
     .task(id: loader.reloads) { await loader.load { albumViewModel.loadSongs(of: playlist) } }
+  }
+
+  private var meta: some View {
+    Text(playlist.meta(loaded: loader.songs))
+      .font(.rowSubtitle)
+      .foregroundStyle(palette.secondary)
+      .lineLimit(1)
+  }
+
+  private var actions: some View {
+    CollectionActions(playlist: loaded, reload: loader.reload)
+  }
+
+  /// On a platter, or in a wide column bare beside the header.
+  @ViewBuilder private var songs: some View {
+    if !loader.songs.isEmpty {
+      if isWide {
+        VStack(spacing: 0) { songRows }
+      } else {
+        Platter { songRows }
+      }
+    }
+  }
+
+  private var songRows: some View {
+    // A playlist can hold a song twice.
+    ForEach(Array(loader.songs.enumerated()), id: \.offset) { index, song in
+      PlaylistTrackRow(
+        song: song, menu: .song(song, context: playlist.name, isFromPlaylist: true)
+      ) {
+        scene.play(Album(from: loaded), startingAt: index)
+      }
+      // The platter draws its own.
+      .hairlineAbove(isWide && index > 0)
+    }
   }
 }
 

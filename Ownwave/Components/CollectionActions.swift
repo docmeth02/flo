@@ -23,10 +23,14 @@ struct CollectionActions: View {
   @EnvironmentObject private var downloads: DownloadSession
   @EnvironmentObject private var pins: PinStore
   @Environment(\.palette) private var palette
+  @Environment(\.contentWidth) private var width
 
   @State private var downloadedIds: Set<String> = []
 
-  private static let size: CGFloat = 50
+  /// In a wide column the row fits the screen's header column, Shuffle
+  /// says its name and Download joins the ••• in the navigation bar.
+  private var isWide: Bool { PageLayout.isWide(width) }
+  private var size: CGFloat { isWide ? 44 : 50 }
 
   /// Play takes the cover's tint.
   init(album: Album, tint: Color, reload: @escaping () -> Void) {
@@ -51,22 +55,37 @@ struct CollectionActions: View {
         } label: {
           Label("Play", systemImage: "play.fill")
         }
-        .buttonStyle(FillButtonStyle(tint: tint, height: Self.size))
-        Button {
-          scene.shuffle(collection)
-        } label: {
-          Image(systemName: "shuffle")
+        .buttonStyle(FillButtonStyle(tint: tint, height: size))
+        shuffleButton
+        if !isWide {
+          downloadButton.buttonStyle(CircleButtonStyle(size: size, foreground: downloadColor))
         }
-        .buttonStyle(CircleButtonStyle(size: Self.size))
-        .accessibilityLabel("Shuffle")
-        downloadButton
         pinButton
       }
       downloadNote
     }
+    .toolbar {
+      if isWide {
+        ToolbarItem(placement: .topBarTrailing) {
+          downloadButton.foregroundStyle(downloadColor)
+        }
+      }
+    }
     .onAppear { refreshDownloadState() }
     .onReceive(downloads.downloadFinished) { id in
       if id == collection.id { refreshDownloadState() }
+    }
+  }
+
+  @ViewBuilder private var shuffleButton: some View {
+    let shuffle = { scene.shuffle(collection) }
+    if isWide {
+      Button(action: shuffle) { Label("Shuffle", systemImage: "shuffle") }
+        .buttonStyle(PlatterButtonStyle(height: size))
+    } else {
+      Button(action: shuffle) { Image(systemName: "shuffle") }
+        .buttonStyle(CircleButtonStyle(size: size))
+        .accessibilityLabel("Shuffle")
     }
   }
 
@@ -85,9 +104,7 @@ struct CollectionActions: View {
     } label: {
       Image(systemName: isPinned ? "pin.fill" : "pin")
     }
-    .buttonStyle(
-      CircleButtonStyle(size: Self.size, foreground: isPinned ? palette.accent : nil)
-    )
+    .buttonStyle(CircleButtonStyle(size: size, foreground: isPinned ? palette.accent : nil))
     .accessibilityLabel(isPinned ? "Unpin" : "Pin to Top")
   }
 
@@ -113,16 +130,15 @@ struct CollectionActions: View {
     return missing ? .none : .done
   }
 
+  /// The download control without its look, which the row and the
+  /// navigation bar each give it.
   @ViewBuilder private var downloadButton: some View {
-    let style = CircleButtonStyle(size: Self.size, foreground: palette.accent)
     switch downloadState {
     case .none:
       Button(action: download) { Image(systemName: "arrow.down.circle") }
-        .buttonStyle(style)
         .accessibilityLabel("Download")
     case .failed:
       Button(action: download) { Image(systemName: "exclamationmark.circle") }
-        .buttonStyle(CircleButtonStyle(size: Self.size, foreground: .destructive))
         .accessibilityLabel("Retry Download")
     case .downloading(let percent):
       Menu {
@@ -132,7 +148,6 @@ struct CollectionActions: View {
       } label: {
         DownloadRing(percent: percent)
       }
-      .buttonStyle(style)
       .accessibilityLabel("Downloading, \(percent) percent")
     case .done:
       Menu {
@@ -143,8 +158,15 @@ struct CollectionActions: View {
       } label: {
         Image(systemName: "checkmark.circle.fill")
       }
-      .buttonStyle(CircleButtonStyle(size: Self.size, foreground: .downloaded))
       .accessibilityLabel("Downloaded")
+    }
+  }
+
+  private var downloadColor: Color {
+    switch downloadState {
+    case .none, .downloading: palette.accent
+    case .failed: .destructive
+    case .done: .downloaded
     }
   }
 
