@@ -71,7 +71,7 @@ struct LibraryView: View {
       .padding(.top, 8)
       .padding(.bottom, 24)
     }
-    .tabRootNavigationBar()
+    .toolbar(.hidden, for: .navigationBar)
     .refreshable { await refresh() }
     .task(id: chip) { load() }
     // An album being downloaded shows up with its first song, in Downloads
