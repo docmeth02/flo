@@ -34,6 +34,7 @@ struct LibraryView: View {
   @EnvironmentObject private var downloadSession: DownloadSession
   @ObservedObject private var stars = StarStore.shared
   @Environment(\.palette) private var palette
+  @Environment(\.contentWidth) private var width
 
   @ObservedObject private var radios = AppModel.shared.radios
   // Kept by the tabs, so Home can open a chip.
@@ -114,7 +115,7 @@ struct LibraryView: View {
           count: counted(artists.count, "artist"),
           orders: ArtistOrder.allCases.map { ($0, $0.label) }, order: $artistOrder)
         LazyPlatter {
-          ForEach(artists) { artist in
+          ForEach(Array(artists.enumerated()), id: \.element.id) { index, artist in
             NavigationLink(value: Route.artist(artist)) {
               ItemRow(
                 art: .glyph(.artist), title: artist.name,
@@ -125,7 +126,7 @@ struct LibraryView: View {
             }
             .buttonStyle(.plain)
             .itemMenu(.artist(artist))
-            .hairlineAbove(artist.id != artists.first?.id)
+            .platterRow(index)
           }
         }
       }
@@ -139,13 +140,13 @@ struct LibraryView: View {
           count: counted(playlists.count, "playlist"),
           orders: PlaylistOrder.allCases.map { ($0, $0.label) }, order: $playlistOrder)
         LazyPlatter {
-          ForEach(playlists) { playlist in
+          ForEach(Array(playlists.enumerated()), id: \.element.id) { index, playlist in
             NavigationLink(value: Route.playlist(playlist)) {
               PlaylistRow(playlist: playlist) { Chevron() }
             }
             .buttonStyle(.plain)
             .itemMenu(.playlist(playlist))
-            .hairlineAbove(playlist.id != playlists.first?.id)
+            .platterRow(index)
           }
         }
         ListFooter("Playlists you make in Navidrome show up here.")
@@ -156,7 +157,7 @@ struct LibraryView: View {
       ) {
         ListHeader(count: counted(radios.radios.count, "station"))
         LazyPlatter {
-          ForEach(radios.radios) { radio in
+          ForEach(Array(radios.radios.enumerated()), id: \.element.id) { index, radio in
             Button {
               scene.play(radio)
             } label: {
@@ -165,7 +166,7 @@ struct LibraryView: View {
             }
             .buttonStyle(.plain)
             .itemMenu(.radio(radio))
-            .hairlineAbove(radio.id != radios.radios.first?.id)
+            .platterRow(index)
           }
         }
       }
@@ -216,6 +217,9 @@ struct LibraryView: View {
           }
           .buttonStyle(PlatterButtonStyle(height: 50))
         }
+        // As wide as an album's buttons, not the column's.
+        .frame(maxWidth: PageLayout.isWide(width) ? 300 : .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
       }
       LazyPlatter {
         ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
@@ -226,9 +230,9 @@ struct LibraryView: View {
           } trailing: {
             heart
           }
-          .hairlineAbove(index > 0)
+          .platterRow(index)
         }
-        ForEach(albums) { album in
+        ForEach(Array(albums.enumerated()), id: \.element.id) { index, album in
           NavigationLink(value: Route.album(album)) {
             ItemRow(
               art: .cover(albumId: album.id), title: album.name,
@@ -239,9 +243,9 @@ struct LibraryView: View {
           }
           .buttonStyle(.plain)
           .itemMenu(.album(album))
-          .hairlineAbove(!songs.isEmpty || album.id != albums.first?.id)
+          .platterRow(songs.count + index)
         }
-        ForEach(artists) { artist in
+        ForEach(Array(artists.enumerated()), id: \.element.id) { index, artist in
           NavigationLink(value: Route.artist(artist)) {
             ItemRow(art: .glyph(.artist), title: artist.name, subtitle: "Artist", artSize: 46) {
               heart
@@ -249,7 +253,7 @@ struct LibraryView: View {
           }
           .buttonStyle(.plain)
           .itemMenu(.artist(artist))
-          .hairlineAbove(!songs.isEmpty || !albums.isEmpty || artist.id != artists.first?.id)
+          .platterRow(songs.count + albums.count + index)
         }
       }
     }
@@ -282,9 +286,10 @@ struct LibraryView: View {
           }
           .buttonStyle(.plain)
         }
-        ForEach(albums) { album in
+        let cachedRows = cachedSongs.isEmpty ? 0 : 1
+        ForEach(Array(albums.enumerated()), id: \.element.id) { index, album in
           DownloadRow(album: album, songCount: songCounts[album.id, default: 0])
-            .hairlineAbove(!cachedSongs.isEmpty || album.id != albums.first?.id)
+            .platterRow(cachedRows + index)
         }
       }
       // The setting, not the files: earlier downloads keep their bitrate.
