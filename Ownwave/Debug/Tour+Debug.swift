@@ -12,7 +12,7 @@
   extension AppTabs {
     func debugTourStep() async -> TourStep? {
       guard let name = ProcessInfo.processInfo.environment["FLO_DEBUG_TOUR"],
-        let step = TourStep.allCases.first(where: { "\($0)" == name })
+        let step = TourStep.steps.first(where: { "\($0)" == name })
       else { return nil }
       try? await Task.sleep(for: .seconds(4))
       debugLog("tour hook: \(name)")

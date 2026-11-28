@@ -143,7 +143,7 @@ private struct TourOverlay: View {
   private var card: some View {
     let isLast = step.next == nil
     return VStack(alignment: .leading, spacing: 6) {
-      Text("\(step.rawValue + 1) of \(TourStep.allCases.count)")
+      Text(step.position)
         .font(.counter)
         .tracking(0.1 * 11)
         .textCase(.uppercase)

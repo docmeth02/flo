@@ -5,8 +5,8 @@
 
 import Foundation
 
-/// The first-run tour's six steps, each pointing at one element of the app.
-enum TourStep: Int, CaseIterable {
+/// The first-run tour's steps, each pointing at one element of the app.
+enum TourStep: CaseIterable {
   case play, rate, why, peek, taste, send
 
   /// Set once the tour ended, so it starts by itself only once.
@@ -38,8 +38,17 @@ enum TourStep: Int, CaseIterable {
     }
   }
 
+  /// The steps this device shows: without a watch to pair, the tour ends
+  /// before sending music to one.
+  static let steps = allCases.filter { $0 != .send || WatchLink.isSupported }
+
   /// The steps whose element is on Now Playing, which covers the tabs.
   var isOnNowPlaying: Bool { self == .rate || self == .why || self == .peek }
 
-  var next: TourStep? { TourStep(rawValue: rawValue + 1) }
+  /// "2 of 6", counted over the steps this device shows.
+  var position: String { "\((Self.steps.firstIndex(of: self) ?? 0) + 1) of \(Self.steps.count)" }
+
+  var next: TourStep? {
+    Self.steps.firstIndex(of: self).flatMap { Self.steps.dropFirst($0 + 1).first }
+  }
 }

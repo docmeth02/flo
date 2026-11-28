@@ -134,7 +134,7 @@ struct SettingsView: View {
     .onChange(of: downloadBitRate) { WatchLink.shared.updateWatch() }
     .onChange(of: downloadOverCellular) {
       DownloadSession.shared.cellularAccessChanged()
-      WatchSend.shared.cellularAccessChanged()
+      if WatchLink.isSupported { WatchSend.shared.cellularAccessChanged() }
       WatchLink.shared.updateWatch()
     }
     .onChange(of: cacheLimit) {

@@ -29,8 +29,10 @@ struct OwnwaveApp: App {
     // First, since an intent can run right after a launch it caused.
     PlayRequest.handler = { try await AppModel.shared.perform($0) }
     AppLaunch.warmUp()
-    _ = WatchSend.shared
-    WatchLink.shared.activate()
+    if WatchLink.isSupported {
+      _ = WatchSend.shared
+      WatchLink.shared.activate()
+    }
     WidgetPublisher.shared.start()
   }
 

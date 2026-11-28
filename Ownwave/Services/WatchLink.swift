@@ -11,6 +11,10 @@ import WatchConnectivity
 @MainActor final class WatchLink: ObservableObject {
   static let shared = WatchLink()
 
+  /// This device can pair a watch; an iPad cannot. Without it nothing here
+  /// touches WatchConnectivity and the screens offer nothing of the watch.
+  nonisolated static let isSupported = WCSession.isSupported()
+
   enum SignInPhase: Equatable {
     case idle, sending
     case failed(String)
@@ -40,7 +44,8 @@ import WatchConnectivity
     didSet { if Self.songs(of: sends) != Self.songs(of: oldValue) { updateWatch() } }
   }
 
-  private let session = WCSession.default
+  // Lazy: the default session must not be touched where it is unsupported.
+  private lazy var session = WCSession.default
   private let receiver = Receiver()
   private var signInDeadline: Task<Void, Never>?
 
@@ -50,7 +55,7 @@ import WatchConnectivity
   private init() {}
 
   func activate() {
-    guard WCSession.isSupported() else { return }
+    guard Self.isSupported else { return }
     session.delegate = receiver
     session.activate()
     AppModel.onLogout {
@@ -70,7 +75,8 @@ import WatchConnectivity
   /// Files can go to the watch: `transferFile` on an inactive session is a
   /// programmer error.
   var canTransfer: Bool {
-    session.activationState == .activated && session.isPaired && session.isWatchAppInstalled
+    Self.isSupported && session.activationState == .activated && session.isPaired
+      && session.isWatchAppInstalled
   }
 
   // MARK: - Sign-in
@@ -126,7 +132,8 @@ import WatchConnectivity
   /// Tells the watch the phone's settings, whether to follow them, and the
   /// albums on their way.
   func updateWatch() {
-    guard session.activationState == .activated, session.isWatchAppInstalled else { return }
+    guard Self.isSupported, session.activationState == .activated, session.isWatchAppInstalled
+    else { return }
     let phone = Link.PhoneState(
       share: UserDefaultsManager.shareWatchSettings,
       streamingBitRate: UserDefaultsManager.cellularBitRate,

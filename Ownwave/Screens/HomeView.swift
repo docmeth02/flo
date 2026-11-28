@@ -65,11 +65,13 @@ struct HomeView: View {
     HStack(spacing: 8) {
       Wordmark()
       Spacer()
-      NavigationLink(value: Route.watch) {
-        Image(systemName: "applewatch")
+      if WatchLink.isSupported {
+        NavigationLink(value: Route.watch) {
+          Image(systemName: "applewatch")
+        }
+        .buttonStyle(CircleButtonStyle(size: 38))
+        .accessibilityLabel("Watch")
       }
-      .buttonStyle(CircleButtonStyle(size: 38))
-      .accessibilityLabel("Watch")
       NavigationLink(value: Route.settings) {
         Image(systemName: "gearshape")
       }
