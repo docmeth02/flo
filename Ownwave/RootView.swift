@@ -252,8 +252,11 @@ struct AppTabs: View {
       // One presentation at a time: the sheet cannot open over the cover.
       scene.isNowPlayingPresented = false
       scene.isSettingsPresented = true
-    } else if paths[tab]?.last != .settings {
-      push(.settings)
+    } else {
+      // Also from under Now Playing, and once: Settings may already be on
+      // the stack, with Server over it.
+      scene.isNowPlayingPresented = false
+      if paths[tab]?.contains(.settings) != true { push(.settings) }
     }
   }
 

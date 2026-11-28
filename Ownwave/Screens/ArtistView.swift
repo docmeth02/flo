@@ -48,7 +48,7 @@ struct ArtistView: View {
             Columns(ratio: 1.15, spacing: 28) {
               topSongsSection
             } trailing: {
-              albumsSection(columns: 3)
+              albumsSection(columns: width < Self.threeColumnWidth ? 2 : 3)
             }
           } else {
             if !topSongs.isEmpty { topSongsSection }
@@ -141,6 +141,9 @@ struct ArtistView: View {
       }
     }
   }
+
+  /// Below this the column beside Top Songs holds two albums to a row.
+  private static let threeColumnWidth: CGFloat = 780
 
   /// Albums `columns` to a row, or without a count as many as fit.
   private func albumsSection(columns: Int? = nil) -> some View {

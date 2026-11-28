@@ -679,7 +679,12 @@ private struct StatTile: View {
       VStack(alignment: .leading, spacing: 8) {
         RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 20, height: 4)
         Text("\(value)").font(.pageTitle.monospacedDigit())
-        Text(label).font(.rowSubtitle).foregroundStyle(palette.secondary).lineLimit(1)
+        Text(label)
+          .font(.rowSubtitle)
+          .foregroundStyle(palette.secondary)
+          .lineLimit(1)
+          // The narrowest wide column leaves a tile less than its label.
+          .minimumScaleFactor(0.8)
       }
       // Fills a tile stretched to the cards beside the stats.
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
