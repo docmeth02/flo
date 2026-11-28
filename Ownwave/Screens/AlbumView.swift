@@ -14,6 +14,7 @@ struct AlbumView: View {
   // Redraws the track hearts when a song is liked from its menu.
   @ObservedObject private var stars = StarStore.shared
   @Environment(\.palette) private var palette
+  @Environment(\.contentWidth) private var width
 
   @StateObject private var loader = CollectionSongs()
   @State private var shades: CoverShades?
@@ -44,23 +45,52 @@ struct AlbumView: View {
     return parts.joined(separator: " · ")
   }
 
+  private var isWide: Bool { PageLayout.isWide(width) }
+
   var body: some View {
-    ScrollView {
-      VStack(spacing: 18) {
-        CoverArt(albumId: album.id, radius: 16)
-          .frame(width: 236, height: 236)
-          .shadow(color: .black.opacity(0.35), radius: 20, y: 18)
-        titleBlock
-        CollectionActions(album: loadedAlbum, tint: tint, reload: loader.reload)
-        tracks
+    Group {
+      if isWide {
+        HeaderColumns {
+          VStack(alignment: .leading, spacing: 0) {
+            HeaderCover(cover: CoverArt(albumId: album.id, radius: 14), title: album.name)
+            artistName.font(.body.weight(.semibold)).padding(.top, 6)
+            Text(meta)
+              .font(.rowSubtitle)
+              .foregroundStyle(palette.secondary)
+              .padding(.top, 4)
+            actions.padding(.top, 18)
+          }
+        } songs: {
+          tracks
+        }
+        .background(alignment: .top) {
+          LinearGradient(
+            colors: [shades?.background ?? palette.surface, palette.background],
+            startPoint: .top, endPoint: .bottom
+          )
+          .frame(height: 520)
+          .ignoresSafeArea()
+        }
+      } else {
+        ScrollView {
+          VStack(spacing: 18) {
+            CoverArt(albumId: album.id, radius: 16)
+              .frame(width: 236, height: 236)
+              .shadow(color: .black.opacity(0.35), radius: 20, y: 18)
+            titleBlock
+            actions
+            tracks
+          }
+          .pageMargins()
+          .padding(.bottom, 24)
+          .background(alignment: .top) { BlurredBackdrop(albumId: album.id, height: 430) }
+        }
       }
-      .pageMargins()
-      .padding(.bottom, 24)
-      .background(alignment: .top) { BlurredBackdrop(albumId: album.id, height: 430) }
     }
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
-      ToolbarItem(placement: .topBarTrailing) {
+      // Last, after the download button of a wide column.
+      ToolbarItem(placement: .primaryAction) {
         Menu {
           ItemMenuItems(target: .album(loadedAlbum))
         } label: {
@@ -80,14 +110,7 @@ struct AlbumView: View {
         .font(.heroTitle)
         .multilineTextAlignment(.center)
       HStack(spacing: 0) {
-        if let artist {
-          NavigationLink(value: Route.artist(artist)) {
-            Text(album.albumArtist).fontWeight(.semibold).foregroundStyle(tint)
-          }
-          .buttonStyle(.plain)
-        } else {
-          Text(album.albumArtist)
-        }
+        artistName
         if !meta.isEmpty { Text(" · " + meta) }
       }
       .font(.rowSubtitle)
@@ -96,20 +119,45 @@ struct AlbumView: View {
     }
   }
 
+  /// In the cover's tint when it opens the artist.
+  @ViewBuilder private var artistName: some View {
+    if let artist {
+      NavigationLink(value: Route.artist(artist)) {
+        Text(album.albumArtist).fontWeight(.semibold).foregroundStyle(tint)
+      }
+      .buttonStyle(.plain)
+    } else {
+      Text(album.albumArtist)
+    }
+  }
+
+  private var actions: some View {
+    CollectionActions(album: loadedAlbum, tint: tint, reload: loader.reload)
+  }
+
   // MARK: - Tracks
 
+  /// On a platter, or in a wide column bare under the cover's gradient.
   @ViewBuilder private var tracks: some View {
     if !loader.songs.isEmpty {
-      Platter {
-        ForEach(Array(loader.songs.enumerated()), id: \.element.id) { index, song in
-          TrackRow(
-            number: song.trackNumber, song: song, tint: tint,
-            menu: .song(song, context: album.name, isFromPlaylist: false)
-          ) {
-            scene.play(loadedAlbum, startingAt: index)
-          }
-        }
+      if isWide {
+        VStack(spacing: 0) { trackRows }
+      } else {
+        Platter { trackRows }
       }
+    }
+  }
+
+  private var trackRows: some View {
+    ForEach(Array(loader.songs.enumerated()), id: \.element.id) { index, song in
+      TrackRow(
+        number: song.trackNumber, song: song, tint: tint,
+        menu: .song(song, context: album.name, isFromPlaylist: false)
+      ) {
+        scene.play(loadedAlbum, startingAt: index)
+      }
+      // The platter draws its own.
+      .hairlineAbove(isWide && index > 0)
     }
   }
 }
