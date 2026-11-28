@@ -12,7 +12,8 @@ import SwiftUI
 @MainActor
 final class SceneModel: ObservableObject {
   @Published var isNowPlayingPresented = false
-  /// Now Playing shows Up Next instead of the player.
+  /// Now Playing shows Up Next: the pager's second page, or the panel under
+  /// the player opened.
   @Published var showsQueue = false
   /// Settings as a sheet, in a regular width window.
   @Published var isSettingsPresented = false
@@ -58,9 +59,14 @@ final class SceneModel: ObservableObject {
   /// was the signed-out account's.
   private func signedOut() {
     tour = nil
+    closePresentations()
+    dismissToast()
+  }
+
+  /// Closes Now Playing and the Settings sheet.
+  func closePresentations() {
     isNowPlayingPresented = false
     isSettingsPresented = false
-    dismissToast()
   }
 
   /// Shows `text` at the bottom for a few seconds, with Undo when given.

@@ -7,11 +7,10 @@
   import SwiftUI
 
   // Simulator verification only. FLO_DEBUG_SCREEN=home|library|taste|search|
-  // settings|server|watch|watchalbums|recent|album|artist|playlist|nowplaying|
-  // widgets|login-error opens that screen
-  // once the library answered (album, artist and playlist: the first of each,
-  // or the one named by FLO_DEBUG_SCREEN_ID), for screenshots; =toast shows a
-  // long toast with Undo.
+  // settings|server|watch|watchalbums|recent|album|artist|playlist|nowplaying
+  // opens that screen once the library answered (album, artist and playlist:
+  // the first of each, or the one named by FLO_DEBUG_SCREEN_ID), for
+  // screenshots; =toast shows a long toast with Undo.
   extension AppTabs {
     // FLO_DEBUG_INTENT=1 runs the Play Something intent three seconds after
     // launch, FLO_DEBUG_INTENT=artist:<name> the Play Artist intent for the
@@ -62,7 +61,7 @@
       let actions = MenuActions(player: app.player, pins: PinStore.shared, stars: StarStore.shared)
       switch value {
       case "album":
-        let album = await app.albums.album(
+        let album = await albums.album(
           id: song.albumId, name: song.albumName, artist: song.artist)
         debugLog("menu action hook: opens album \(album.name)")
         push(.album(album))
@@ -105,19 +104,18 @@
       case "watchalbums": pushOnHome(.watchAlbums)
       case "watch":
         // FLO_DEBUG_WATCH=demo takes its albums from the list a second later.
-        let albums = app.albums
         albums.albums = await albums.loadedOrCached(albums.albums, .albums)
         pushOnHome(.watch)
       case "album":
-        let albums: [Album] = (try? await LibraryAPI.getAlbum()) ?? []
-        if let album = pick(albums) { pushOnHome(.album(album)) }
+        let listed: [Album] = (try? await LibraryAPI.getAlbum()) ?? []
+        if let album = pick(listed) { pushOnHome(.album(album)) }
       case "artist":
         let artists: [Artist] = (try? await LibraryAPI.getArtists()) ?? []
         if let artist = pick(artists) { pushOnHome(.artist(artist)) }
       case "playlist":
         let playlists: [Playlist] = (try? await LibraryAPI.getPlaylists()) ?? []
         guard let playlist = pick(playlists) else { break }
-        if isRegular, app.albums.playlists.contains(where: { $0.id == playlist.id }) {
+        if isRegular, albums.playlists.contains(where: { $0.id == playlist.id }) {
           tab = .playlist(playlist.id)
         } else {
           pushOnHome(.playlist(playlist))

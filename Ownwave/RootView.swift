@@ -115,7 +115,7 @@ struct AppTabs: View {
 
   @EnvironmentObject var app: AppModel
   @EnvironmentObject var scene: SceneModel
-  @EnvironmentObject private var albums: AlbumViewModel
+  @EnvironmentObject var albums: AlbumViewModel
   @ObservedObject private var handoff = WatchLink.shared.handoff
   @Environment(\.palette) private var palette
   @Environment(\.horizontalSizeClass) private var sizeClass
@@ -125,12 +125,16 @@ struct AppTabs: View {
   @SceneStorage("libraryChip") var libraryChip = LibraryChip.albums
   @AppStorage(TourStep.seenKey) private var tourSeen = false
   @AppStorage(PlaylistOrder.storageKey) private var playlistOrder = PlaylistOrder.initial
+  // The last sort, so a redraw sorts again only when the list or order changed.
+  @State private var playlistSort = SortMemo<PlaylistOrder>()
 
   /// Sidebar and sections; the size class, not the device, decides.
   var isRegular: Bool { sizeClass == .regular }
 
   /// The sidebar's playlists, in the order the Library lists them.
-  private var playlists: [Playlist] { isRegular ? playlistOrder.sorted(albums.playlists) : [] }
+  private var playlists: [Playlist] {
+    isRegular ? playlistSort.sorted(albums.playlists, by: playlistOrder) : []
+  }
 
   /// `tab` as the shell in use has it. Until `adapt` or a playlist's removal
   /// catches up, `tab` can name a tab the shell hides, which the system
@@ -206,8 +210,7 @@ struct AppTabs: View {
     .onReceive(scene.requests) { request in
       switch request {
       case .search:
-        scene.isNowPlayingPresented = false
-        scene.isSettingsPresented = false
+        scene.closePresentations()
         show(.search)
       case .settings: openSettings()
       }
@@ -326,13 +329,12 @@ struct AppTabs: View {
     case "album":
       let id = url.lastPathComponent
       Task {
-        let albums: [Album] = await app.albums.loadedOrCached(app.albums.albums, .albums)
+        let listed: [Album] = await albums.loadedOrCached(albums.albums, .albums)
         guard
-          let album = app.albums.recentAlbums.first(where: { $0.id == id })
-            ?? albums.first(where: { $0.id == id })
+          let album = albums.recentAlbums.first(where: { $0.id == id })
+            ?? listed.first(where: { $0.id == id })
         else { return }
-        scene.isNowPlayingPresented = false
-        scene.isSettingsPresented = false
+        scene.closePresentations()
         tab = .home
         paths[.home, default: []].append(.album(album))
       }
