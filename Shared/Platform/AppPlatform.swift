@@ -76,7 +76,7 @@ enum AppPlatform {
     static let largestStreamCache: Int64 = 5_368_709_120
     static let keepsStartThroughInterruptions = false
 
-    @MainActor private static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+    @MainActor static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
     private static let path: NWPathMonitor = {
       let monitor = NWPathMonitor()

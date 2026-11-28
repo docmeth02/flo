@@ -147,6 +147,8 @@ struct NowPlayingView: View {
     HStack(spacing: 44) {
       PlayerPage(song: song, tint: tint, style: .column, close: { dismiss() })
         .frame(width: 440)
+        .contentShape(Rectangle())
+        .gesture(playerDrag)
       VStack(spacing: 0) {
         HStack(spacing: 8) {
           Text("Up Next").font(.sectionTitle)
@@ -181,6 +183,10 @@ struct NowPlayingView: View {
       .padding(.top, 10)
       // Clear of the closed panel, which the cover shrinks for.
       .padding(.bottom, hasQueue ? panelHeight + 40 : 24)
+      // Dimmed under the open queue, its controls take no touch.
+      .accessibilityHidden(scene.showsQueue)
+      .contentShape(Rectangle())
+      .gesture(playerDrag)
       .overlay {
         if scene.showsQueue {
           Color.black.opacity(0.3)
@@ -673,7 +679,7 @@ private struct UnderPanel: View {
 
   private var summary: String {
     let count = player.upNext.count
-    return count > 0 ? "\(counted(count, "song")) · \(player.sourceName)" : player.sourceName
+    return count > 0 ? "\(counted(count, "song")) · \(player.upNextSource)" : player.upNextSource
   }
 
   /// The songs that play next, as the list shows them, without its handles.

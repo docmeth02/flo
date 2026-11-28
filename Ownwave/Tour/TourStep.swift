@@ -23,14 +23,18 @@ enum TourStep: CaseIterable {
     }
   }
 
-  var text: String {
+  @MainActor var text: String {
     switch self {
     case .play:
       "One tap starts a smart mix built from your listening history. Siri, the Action button and the watch start the same mix."
     case .rate:
       "One star keeps a song out of every mix. Five stars brings it up more often."
     case .why: "Each song in a smart mix shows why it was picked."
-    case .peek: "Pull up past the player to see and edit the queue."
+    case .peek:
+      // An iPad shows the queue beside or under the player.
+      AppPlatform.isPad
+        ? "What plays next. Drag a song to move it in the queue, swipe it away to remove it."
+        : "Pull up past the player to see and edit the queue."
     case .taste:
       "What Play Something learns from: 60 days of plays, likes, ratings and skips. Plays, likes and ratings live on your server, so the watch uses the same taste. Anything here can be undone."
     case .send:
