@@ -16,6 +16,7 @@ struct HomeView: View {
   @Environment(\.palette) private var palette
   @Environment(\.openLibrary) private var openLibrary
   @Environment(\.openSettings) private var openSettings
+  @Environment(\.contentWidth) private var width
 
   @ObservedObject private var radios = AppModel.shared.radios
   @ObservedObject private var queueSync = PlayQueueSync.shared
@@ -31,11 +32,13 @@ struct HomeView: View {
     pins.targets(albums: albums, artists: artists, playlists: playlists, radios: radios.radios)
   }
 
+  private var isWide: Bool { PageLayout.isWide(width) }
+
   var body: some View {
     ScrollView {
       VStack(spacing: 26) {
         header
-        playCard
+        if isWide { cards } else { playCard }
         pinnedSection
         recentSection
         likedSection
@@ -101,16 +104,36 @@ struct HomeView: View {
     .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
   }
 
+  /// The wide column's cards: the loaded song beside Play Something, the
+  /// queue another device saved above them, and Play Something across the
+  /// width while nothing is loaded.
+  private var cards: some View {
+    VStack(spacing: 16) {
+      if let offer = queueSync.offer {
+        ContinueCard(offer: offer)
+          .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+      }
+      if player.nowPlaying != nil {
+        Columns(ratio: 1.7) {
+          NowPlayingCard()
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        } trailing: {
+          playSomethingCard
+        }
+      } else {
+        playSomethingCard
+      }
+    }
+  }
+
   private var playSomething: some View {
-    Button {
-      Task { await scene.playSomething() }
-    } label: {
+    playSomethingButton {
       HStack(spacing: 12) {
         Image(systemName: "sparkles")
           .font(.system(size: 20, weight: .semibold))
           .foregroundStyle(palette.accent)
         VStack(alignment: .leading, spacing: 1) {
-          Text(player.isGeneratingMix ? "Building mix…" : "Play Something")
+          Text(playSomethingTitle)
             .font(.brand(16, relativeTo: .headline))
             .foregroundStyle(palette.text)
           Text("New mix from your whole taste")
@@ -119,26 +142,79 @@ struct HomeView: View {
         }
         .lineLimit(1)
         Spacer(minLength: 0)
-        Group {
-          if player.isGeneratingMix {
-            ProgressView()
-          } else {
-            Image(systemName: "play.fill")
-          }
-        }
-        .font(.system(size: 15, weight: .semibold))
-        .foregroundStyle(palette.accent)
-        .frame(width: 36, height: 36)
-        .background(palette.surface2, in: Circle())
+        playSomethingGlyph
+          .font(.system(size: 15, weight: .semibold))
+          .foregroundStyle(palette.accent)
+          .frame(width: 36, height: 36)
+          .background(palette.surface2, in: Circle())
       }
       .padding(.leading, 14)
       .padding(.trailing, 12)
       .padding(.vertical, 10)
       .contentShape(Rectangle())
     }
+  }
+
+  /// Play Something on a card of its own: its glyph on top, the title and
+  /// the play button at the foot, as tall as the card beside it.
+  private var playSomethingCard: some View {
+    playSomethingButton {
+      VStack(alignment: .leading, spacing: 0) {
+        Image(systemName: "sparkles")
+          .font(.system(size: 21, weight: .semibold))
+          .foregroundStyle(palette.accent)
+          .frame(width: 44, height: 44)
+          .background(palette.surface2, in: Circle())
+        Spacer(minLength: 16)
+        HStack(alignment: .bottom, spacing: 10) {
+          VStack(alignment: .leading, spacing: 2) {
+            Text(playSomethingTitle)
+              .font(.brand(18, relativeTo: .headline))
+              .foregroundStyle(palette.text)
+              .lineLimit(1)
+            // Two lines beside the play button in a narrow card.
+            Text("New mix from your whole taste")
+              .font(.rowSubtitle)
+              .foregroundStyle(palette.secondary)
+              .lineLimit(2)
+          }
+          Spacer(minLength: 0)
+          playSomethingGlyph
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(palette.ink)
+            .tint(palette.ink)
+            .frame(width: 40, height: 40)
+            .background(palette.fill, in: Circle())
+        }
+      }
+      .padding(18)
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+      .background(palette.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+      .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+  }
+
+  private func playSomethingButton(@ViewBuilder label: () -> some View) -> some View {
+    Button {
+      Task { await scene.playSomething() }
+    } label: {
+      label()
+    }
     .buttonStyle(.plain)
     .disabled(player.isGeneratingMix)
     .tourAnchor(.play)
+  }
+
+  private var playSomethingTitle: String {
+    player.isGeneratingMix ? "Building mix…" : "Play Something"
+  }
+
+  @ViewBuilder private var playSomethingGlyph: some View {
+    if player.isGeneratingMix {
+      ProgressView()
+    } else {
+      Image(systemName: "play.fill")
+    }
   }
 
   @ViewBuilder private var pinnedSection: some View {
@@ -147,7 +223,10 @@ struct HomeView: View {
       VStack(spacing: 12) {
         SectionTitle("Pinned")
         LazyVGrid(
-          columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 8
+          columns: isWide
+            ? [GridItem(.adaptive(minimum: 220), spacing: 12)]
+            : Array(repeating: GridItem(.flexible(), spacing: 8), count: 2),
+          spacing: isWide ? 12 : 8
         ) {
           ForEach(pinned) { PinLink(target: $0) }
         }
@@ -165,15 +244,33 @@ struct HomeView: View {
             .foregroundStyle(palette.accent)
             .padding(.trailing, 4)
         }
-        ScrollView(.horizontal, showsIndicators: false) {
-          HStack(alignment: .top, spacing: 12) {
-            ForEach(albumViewModel.recentAlbums.prefix(10)) { AlbumTile(album: $0, width: 144) }
+        if isWide {
+          // One row, as many covers as fit; See all has the rest.
+          let count = Self.recentColumns(in: width)
+          LazyVGrid(
+            columns: Array(repeating: GridItem(.flexible(), spacing: 16), count: count),
+            alignment: .leading
+          ) {
+            ForEach(albumViewModel.recentAlbums.prefix(count)) { AlbumTile(album: $0) }
           }
-          .pageMargins()
+        } else {
+          ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: 12) {
+              ForEach(albumViewModel.recentAlbums.prefix(10)) { AlbumTile(album: $0, width: 144) }
+            }
+            .pageMargins()
+          }
+          .pageMargins(outset: true)
         }
-        .pageMargins(outset: true)
       }
     }
+  }
+
+  /// The covers of at least 120 pt, 16 apart, that fit in one row: six in
+  /// the column beside the sidebar, five in a portrait window.
+  private static func recentColumns(in width: CGFloat) -> Int {
+    let room = width - 2 * PageLayout.margin(width)
+    return max(1, Int((room + 16) / (120 + 16)))
   }
 
   @ViewBuilder private var likedSection: some View {
@@ -203,7 +300,8 @@ struct HomeView: View {
             .padding(.trailing, 4)
         }
         Platter(flows: true) {
-          ForEach(Array(songs.prefix(3).enumerated()), id: \.element.id) { index, song in
+          ForEach(Array(songs.prefix(isWide ? 6 : 3).enumerated()), id: \.element.id) {
+            index, song in
             let menu = MenuTarget.song(
               song, context: SongCollection.Name.liked, isFromPlaylist: false)
             SongRow(song: song, menu: menu) {
@@ -224,15 +322,19 @@ private struct NowPlayingCard: View {
   @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var player: PlayerViewModel
   @Environment(\.palette) private var palette
+  @Environment(\.contentWidth) private var width
 
   @State private var shades: CoverShades?
 
   var body: some View {
     let albumId = player.nowPlayingAlbumId
     let tint = shades?.tint ?? palette.accent
-    HStack(spacing: 14) {
+    // Beside Play Something in a wide column: a larger cover and title, and
+    // Resume as a pill instead of across the card.
+    let isWide = PageLayout.isWide(width)
+    HStack(spacing: isWide ? 18 : 14) {
       CoverArt(albumId: albumId, url: player.coverArt, radius: 14)
-        .frame(width: 108, height: 108)
+        .frame(width: isWide ? 120 : 108, height: isWide ? 120 : 108)
       VStack(alignment: .leading, spacing: 0) {
         PlaybackLabel(
           clock: player.clock, isPlaying: player.isPlaying,
@@ -240,11 +342,11 @@ private struct NowPlayingCard: View {
         )
         .foregroundStyle(tint)
         Text(player.nowPlaying?.songName ?? "")
-          .font(.brand(20, relativeTo: .title3))
+          .font(.brand(isWide ? 24 : 20, relativeTo: .title3))
           .foregroundStyle(palette.text)
           .padding(.top, 5)
         Text(player.nowPlaying?.artistName ?? "")
-          .font(.rowSubtitle)
+          .font(isWide ? .callout : .rowSubtitle)
           .foregroundStyle(tint)
         Spacer(minLength: 10)
         Button {
@@ -252,15 +354,23 @@ private struct NowPlayingCard: View {
         } label: {
           Label(
             player.isPlaying ? "Pause" : "Resume",
-            systemImage: player.isPlaying ? "pause.fill" : "play.fill")
+            systemImage: player.isPlaying ? "pause.fill" : "play.fill"
+          )
+          .padding(.horizontal, isWide ? 22 : 0)
         }
         .buttonStyle(FillButtonStyle(tint: tint, height: 40))
+        .fixedSize(horizontal: isWide, vertical: false)
       }
       .lineLimit(1)
       .frame(maxHeight: .infinity)
     }
     .fixedSize(horizontal: false, vertical: true)
-    .padding(14)
+    .padding(isWide ? 16 : 14)
+    // Its column's width, and as tall as Play Something beside it should that
+    // grow.
+    .frame(
+      maxWidth: isWide ? .infinity : nil, maxHeight: isWide ? .infinity : nil, alignment: .leading
+    )
     .background(shades?.background ?? palette.surface2)
     .contentShape(Rectangle())
     .onTapGesture { scene.showNowPlaying() }

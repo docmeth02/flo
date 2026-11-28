@@ -24,6 +24,7 @@ struct TasteView: View {
   @EnvironmentObject private var albumViewModel: AlbumViewModel
   @Environment(\.palette) private var palette
   @Environment(\.openLibrary) private var openLibrary
+  @Environment(\.contentWidth) private var width
   @ObservedObject private var mixes = RecommendationLog.shared
   @ObservedObject private var ratings = RatingStore.shared
 
@@ -44,8 +45,7 @@ struct TasteView: View {
   var body: some View {
     ScrollView {
       VStack(spacing: 18) {
-        PageTitle("Your Taste")
-        segments
+        titleRow
         if let summary {
           content(summary)
         } else {
@@ -73,6 +73,26 @@ struct TasteView: View {
     #if DEBUG
       .onAppear { applyDebugSegment() }
     #endif
+  }
+
+  /// The title over the chips; in a wide column the chips sit at the title's
+  /// trailing edge, as long as they fit there.
+  @ViewBuilder private var titleRow: some View {
+    if PageLayout.isWide(width) {
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 16) {
+          PageTitle("Your Taste")
+          segments.fixedSize()
+        }
+        VStack(spacing: 18) {
+          PageTitle("Your Taste")
+          segments
+        }
+      }
+    } else {
+      PageTitle("Your Taste")
+      segments
+    }
   }
 
   private var segments: some View {
@@ -118,11 +138,12 @@ struct TasteView: View {
     }
   }
 
-  /// The segment's rows on one platter, or its empty text there.
+  /// The segment's rows on one platter, in two columns in a wide column, or
+  /// its empty text there.
   @ViewBuilder private func list(
     isEmpty: Bool, empty: String, @ViewBuilder rows: () -> some View
   ) -> some View {
-    Platter {
+    Platter(flows: !isEmpty) {
       if isEmpty {
         Text(empty)
           .font(.rowSubtitle)
@@ -242,31 +263,71 @@ private struct TasteProfile: View {
   let open: (TasteSegment) -> Void
 
   @Environment(\.palette) private var palette
+  @Environment(\.contentWidth) private var width
 
   var body: some View {
-    VStack(spacing: 12) {
-      RecipeCard(recipe: summary.recipe, size: summary.recipeSize).tourAnchor(.taste)
-      soundCard
-      VarietyCard()
-      LazyVGrid(
-        columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 2), spacing: 12
-      ) {
-        StatTile(value: likedCount, label: "Liked", color: .liked, action: openLiked)
-        StatTile(value: summary.boosted.count, label: "Boosted", color: .warning) {
-          open(.boosted)
+    // A wide column pairs the cards, each pair as tall as its taller card.
+    if PageLayout.isWide(width) {
+      VStack(spacing: 16) {
+        Columns(spacing: 16) {
+          recipeCard(fillsHeight: true)
+        } trailing: {
+          VarietyCard().tasteCard(fillsHeight: true)
         }
-        StatTile(value: summary.avoided.count, label: "Avoided", color: .destructive) {
-          open(.avoided)
+        Columns(ratio: 1.35, spacing: 16) {
+          soundCard(isWide: true)
+        } trailing: {
+          VStack(spacing: 12) {
+            HStack(spacing: 12) {
+              stats[0]
+              stats[1]
+            }
+            HStack(spacing: 12) {
+              stats[2]
+              stats[3]
+            }
+          }
         }
-        // Skips make a song less likely for a while; nothing is held back.
-        StatTile(value: summary.skips.count, label: "Skipped lately", color: palette.secondary) {
-          open(.skips)
+      }
+    } else {
+      VStack(spacing: 12) {
+        recipeCard(fillsHeight: false)
+        soundCard(isWide: false)
+        VarietyCard().tasteCard(fillsHeight: false)
+        LazyVGrid(
+          columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 2), spacing: 12
+        ) {
+          ForEach(stats.indices, id: \.self) { stats[$0] }
         }
       }
     }
   }
 
-  private var soundCard: some View {
+  private func recipeCard(fillsHeight: Bool) -> some View {
+    RecipeCard(recipe: summary.recipe, size: summary.recipeSize)
+      .tasteCard(fillsHeight: fillsHeight)
+      .tourAnchor(.taste)
+  }
+
+  private var stats: [StatTile] {
+    [
+      StatTile(value: likedCount, label: "Liked", color: .liked, action: openLiked),
+      StatTile(value: summary.boosted.count, label: "Boosted", color: .warning) {
+        open(.boosted)
+      },
+      StatTile(value: summary.avoided.count, label: "Avoided", color: .destructive) {
+        open(.avoided)
+      },
+      // Skips make a song less likely for a while; nothing is held back.
+      StatTile(value: summary.skips.count, label: "Skipped lately", color: palette.secondary) {
+        open(.skips)
+      },
+    ]
+  }
+
+  /// The treemap stays narrow on a phone; in a wide column it takes the
+  /// card's width.
+  private func soundCard(isWide: Bool) -> some View {
     VStack(spacing: 10) {
       CardHeader(title: "Your sound", meta: "Last 60 days").padding(.horizontal, 2)
       let artists = Array(summary.top.prefix(5))
@@ -278,12 +339,20 @@ private struct TasteProfile: View {
           .padding(.horizontal, 2)
       } else {
         Treemap(artists: artists)
-          .frame(maxWidth: 338)
-          .frame(height: 220)
+          .frame(maxWidth: isWide ? nil : 338)
+          .frame(height: isWide ? 260 : 220)
       }
     }
     .padding(EdgeInsets(top: 18, leading: 16, bottom: 16, trailing: 16))
-    .onPlatter()
+    .tasteCard(fillsHeight: isWide)
+  }
+}
+
+extension View {
+  /// A Taste card's platter; beside another card it takes that one's height,
+  /// its content at the top.
+  fileprivate func tasteCard(fillsHeight: Bool) -> some View {
+    frame(maxHeight: fillsHeight ? .infinity : nil, alignment: .top).onPlatter()
   }
 }
 
@@ -353,7 +422,6 @@ private struct VarietyCard: View {
         .fixedSize(horizontal: false, vertical: true)
     }
     .padding(EdgeInsets(top: 18, leading: 16, bottom: 16, trailing: 16))
-    .onPlatter()
     .sensoryFeedback(.selection, trigger: variety)
     .onChange(of: variety) { WatchLink.shared.updateWatch() }
   }
@@ -469,7 +537,6 @@ private struct RecipeCard: View {
     }
     .padding(18)
     .frame(maxWidth: .infinity, alignment: .leading)
-    .onPlatter()
   }
 
   /// One segment per kind in the mix, as wide as its share.
@@ -611,7 +678,8 @@ private struct StatTile: View {
         Text("\(value)").font(.pageTitle.monospacedDigit())
         Text(label).font(.rowSubtitle).foregroundStyle(palette.secondary).lineLimit(1)
       }
-      .frame(maxWidth: .infinity, alignment: .leading)
+      // Fills a tile stretched to the cards beside the stats.
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
       .padding(16)
       .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
       .contentShape(Rectangle())
