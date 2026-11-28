@@ -346,9 +346,8 @@ private struct UpNextHeader: View {
           Text("Up Next").font(.sectionTitle).frame(maxWidth: .infinity, alignment: .leading)
           Text(meta).font(.meta).foregroundStyle(palette.secondary)
         }
-        .padding(.bottom, 16)
       }
-      if let song = player.nowPlaying { current(song) }
+      if let song = player.nowPlaying { current(song).padding(.top, mode.isPanel ? 0 : 16) }
       if count > 0 {
         Text("Next · \(counted(count, "song"))")
           .font(.counter)
@@ -369,7 +368,17 @@ private struct UpNextHeader: View {
     }
   }
 
-  private func current(_ song: QueueEntity) -> some View {
+  /// The song playing on glass; a panel is glass already, so there it sits
+  /// on its cover's shade.
+  @ViewBuilder private func current(_ song: QueueEntity) -> some View {
+    let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+    switch mode {
+    case .page: card(song).glassEffect(.regular, in: shape)
+    case .panel(let backdrop): card(song).background(backdrop, in: shape)
+    }
+  }
+
+  private func card(_ song: QueueEntity) -> some View {
     HStack(spacing: 12) {
       CoverArt(albumId: player.nowPlayingAlbumId, url: player.coverArt, radius: 8)
         .frame(width: 52, height: 52)
@@ -397,15 +406,6 @@ private struct UpNextHeader: View {
     .padding(.trailing, 8)
     .contentShape(Rectangle())
     .onTapGesture { close?() }
-    .background(backdrop, in: Self.card)
-    .glassEffect(mode.isPanel ? .identity : .regular, in: Self.card)
-  }
-
-  private static let card = RoundedRectangle(cornerRadius: 16, style: .continuous)
-
-  /// A panel is glass already, so the song playing sits on its cover's shade.
-  private var backdrop: Color {
-    if case .panel(let backdrop) = mode { backdrop } else { .clear }
   }
 }
 
