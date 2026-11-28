@@ -31,7 +31,7 @@
         }
         debugLog(
           "intent hook: played \(AppModel.shared.player.nowPlaying?.songName ?? "-"), "
-            + "now playing shown \(AppModel.shared.isNowPlayingPresented)")
+            + "now playing shown \(scene.isNowPlayingPresented)")
       } catch let failure as PlayFailure {
         debugLog("intent hook: says \(String(localized: failure.localizedStringResource))")
       } catch {
@@ -74,79 +74,60 @@
         debugLog("menu action hook: \(actions.ratingTitle(action, on: target)) \(song.title)")
         let toast = await actions.perform(action, on: target)
         debugLog("menu action hook: says \(toast ?? "nothing")")
-        if let toast { app.show(toast) }
+        if let toast { scene.show(toast) }
       default: break
       }
     }
 
+    // FLO_DEBUG_LIBRARY=albums|artists|playlists|radios|liked|downloads opens
+    // that list with FLO_DEBUG_SCREEN=library: the chip, or in a regular width
+    // window its sidebar tab, which FLO_DEBUG_SCREEN=playlist selects there
+    // too. Settings opens as the gear opens it.
     func runDebugScreen() async {
       let env = ProcessInfo.processInfo.environment
       guard let screen = env["FLO_DEBUG_SCREEN"] else { return }
       let id = env["FLO_DEBUG_SCREEN_ID"]
-      try? await Task.sleep(for: .seconds(2))
+      // A size class change meanwhile starts the hook over.
+      guard (try? await Task.sleep(for: .seconds(2))) != nil else { return }
       func pick<T: Identifiable>(_ items: [T]) -> T? where T.ID == String {
         id.flatMap { id in items.first { $0.id == id } } ?? items.first
       }
+      func pushOnHome(_ route: Route) { paths[.home, default: []].append(route) }
       switch screen {
-      case "library": tab = .library
+      case "library":
+        openLibrary(env["FLO_DEBUG_LIBRARY"].flatMap(LibraryChip.init) ?? libraryChip)
       case "taste": tab = .taste
       case "search": tab = .search
-      case "settings": paths[.home, default: NavigationPath()].append(Route.settings)
-      case "server":
-        paths[.home, default: NavigationPath()].append(
-          Route.server(version: nil, username: ServerAccount.username))
-      case "recent": paths[.home, default: NavigationPath()].append(Route.recent)
-      case "watchalbums": paths[.home, default: NavigationPath()].append(Route.watchAlbums)
+      case "settings": openSettings()
+      case "server": pushOnHome(.server(version: nil, username: ServerAccount.username))
+      case "recent": pushOnHome(.recent)
+      case "watchalbums": pushOnHome(.watchAlbums)
       case "watch":
         // FLO_DEBUG_WATCH=demo takes its albums from the list a second later.
         let albums = app.albums
         albums.albums = await albums.loadedOrCached(albums.albums, .albums)
-        paths[.home, default: NavigationPath()].append(Route.watch)
+        pushOnHome(.watch)
       case "album":
         let albums: [Album] = (try? await LibraryAPI.getAlbum()) ?? []
-        if let album = pick(albums) {
-          paths[.home, default: NavigationPath()].append(Route.album(album))
-        }
+        if let album = pick(albums) { pushOnHome(.album(album)) }
       case "artist":
         let artists: [Artist] = (try? await LibraryAPI.getArtists()) ?? []
-        if let artist = pick(artists) {
-          paths[.home, default: NavigationPath()].append(Route.artist(artist))
-        }
+        if let artist = pick(artists) { pushOnHome(.artist(artist)) }
       case "playlist":
         let playlists: [Playlist] = (try? await LibraryAPI.getPlaylists()) ?? []
-        if let playlist = pick(playlists) {
-          paths[.home, default: NavigationPath()].append(Route.playlist(playlist))
+        guard let playlist = pick(playlists) else { break }
+        if isRegular, app.albums.playlists.contains(where: { $0.id == playlist.id }) {
+          tab = .playlist(playlist.id)
+        } else {
+          pushOnHome(.playlist(playlist))
         }
-      case "nowplaying": app.isNowPlayingPresented = true
-      case "widgets": WidgetGallery.present()
-      case "login-error": presentLoginError()
+      case "nowplaying": scene.showNowPlaying()
       default: break
       }
       debugLog("screen hook: \(screen)")
     }
-
-    /// The sign-in screen as a rejected sign-in leaves it, over the signed-in
-    /// app, so the simulator keeps its login.
-    private func presentLoginError() {
-      let auth = AuthViewModel()
-      auth.serverUrl = "https://music.example.com"
-      auth.username = "anna"
-      auth.password = "password"
-      auth.loginError = .invalidCredentials(message: "")
-      let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-      guard var top = scene?.keyWindow?.rootViewController else { return }
-      while let presented = top.presentedViewController { top = presented }
-      let palette = top.traitCollection.userInterfaceStyle == .dark ? Palette.dark : Palette.light
-      let host = UIHostingController(
-        rootView: LoginView()
-          .environmentObject(auth)
-          .environment(\.palette, palette)
-          .tint(palette.accent)
-          .foregroundStyle(palette.text))
-      host.modalPresentationStyle = .fullScreen
-      top.present(host, animated: false)
-    }
   }
+
   @MainActor private enum DebugMenuAction {
     static var hasRun = false
   }

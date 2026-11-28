@@ -8,7 +8,7 @@ import SwiftUI
 struct AlbumView: View {
   let album: Album
 
-  @EnvironmentObject private var app: AppModel
+  @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var player: PlayerViewModel
   @EnvironmentObject private var albumViewModel: AlbumViewModel
   // Redraws the track hearts when a song is liked from its menu.
@@ -54,7 +54,7 @@ struct AlbumView: View {
         CollectionActions(album: loadedAlbum, tint: tint, reload: loader.reload)
         tracks
       }
-      .padding(.horizontal, 16)
+      .pageMargins()
       .padding(.bottom, 24)
       .background(alignment: .top) { BlurredBackdrop(albumId: album.id, height: 430) }
     }
@@ -106,7 +106,7 @@ struct AlbumView: View {
             number: song.trackNumber, song: song, tint: tint,
             menu: .song(song, context: album.name, isFromPlaylist: false)
           ) {
-            app.play(loadedAlbum, startingAt: index)
+            scene.play(loadedAlbum, startingAt: index)
           }
         }
       }

@@ -58,16 +58,15 @@ struct AlbumTile: View {
   }
 }
 
-/// Albums two to a row, as the Library and Recently Played show them.
+/// Albums as many to a row as fit, two on every iPhone, as the Library and
+/// Recently Played show them.
 struct AlbumGrid: View {
   let albums: [Album]
-  /// The albums on the phone, marked as downloaded.
+  /// The albums on the device, marked as downloaded.
   var downloaded: Set<String> = []
 
   var body: some View {
-    LazyVGrid(
-      columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 2), spacing: 18
-    ) {
+    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 14)], spacing: 18) {
       ForEach(albums) { album in
         AlbumTile(album: album, mark: downloaded.contains(album.id) ? .downloaded : nil)
       }

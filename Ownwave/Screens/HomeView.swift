@@ -7,6 +7,7 @@ import SwiftUI
 
 struct HomeView: View {
   @EnvironmentObject private var app: AppModel
+  @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var player: PlayerViewModel
   @EnvironmentObject private var albumViewModel: AlbumViewModel
   @EnvironmentObject private var pins: PinStore
@@ -14,6 +15,7 @@ struct HomeView: View {
   @ObservedObject private var stars = StarStore.shared
   @Environment(\.palette) private var palette
   @Environment(\.openLibrary) private var openLibrary
+  @Environment(\.openSettings) private var openSettings
 
   @ObservedObject private var radios = AppModel.shared.radios
   @ObservedObject private var queueSync = PlayQueueSync.shared
@@ -38,7 +40,7 @@ struct HomeView: View {
         recentSection
         likedSection
       }
-      .padding(.horizontal, 16)
+      .pageMargins()
       .padding(.top, 8)
       .padding(.bottom, 24)
     }
@@ -72,7 +74,9 @@ struct HomeView: View {
         .buttonStyle(CircleButtonStyle(size: 38))
         .accessibilityLabel("Watch")
       }
-      NavigationLink(value: Route.settings) {
+      Button {
+        openSettings()
+      } label: {
         Image(systemName: "gearshape")
       }
       .buttonStyle(CircleButtonStyle(size: 38))
@@ -99,7 +103,7 @@ struct HomeView: View {
 
   private var playSomething: some View {
     Button {
-      Task { await app.playSomething() }
+      Task { await scene.playSomething() }
     } label: {
       HStack(spacing: 12) {
         Image(systemName: "sparkles")
@@ -165,9 +169,9 @@ struct HomeView: View {
           HStack(alignment: .top, spacing: 12) {
             ForEach(albumViewModel.recentAlbums.prefix(10)) { AlbumTile(album: $0, width: 144) }
           }
-          .padding(.horizontal, 16)
+          .pageMargins()
         }
-        .padding(.horizontal, -16)
+        .pageMargins(outset: true)
       }
     }
   }
@@ -179,14 +183,14 @@ struct HomeView: View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
           SectionTitle("Liked")
           Button {
-            app.shuffle(SongCollection.liked(songs))
+            scene.shuffle(SongCollection.liked(songs))
           } label: {
             Image(systemName: "shuffle")
           }
           .buttonStyle(CircleButtonStyle(size: 32, foreground: palette.accent))
           .accessibilityLabel("Shuffle Liked Songs")
           Button {
-            app.play(SongCollection.liked(songs))
+            scene.play(SongCollection.liked(songs))
           } label: {
             Image(systemName: "play.fill")
           }
@@ -198,12 +202,12 @@ struct HomeView: View {
             .padding(.leading, 4)
             .padding(.trailing, 4)
         }
-        Platter {
+        Platter(flows: true) {
           ForEach(Array(songs.prefix(3).enumerated()), id: \.element.id) { index, song in
             let menu = MenuTarget.song(
               song, context: SongCollection.Name.liked, isFromPlaylist: false)
             SongRow(song: song, menu: menu) {
-              app.play(SongCollection.liked(songs), startingAt: index)
+              scene.play(SongCollection.liked(songs), startingAt: index)
             } trailing: {
               Image(systemName: "heart.fill").foregroundStyle(Color.liked)
             }
@@ -217,7 +221,7 @@ struct HomeView: View {
 /// The loaded song on its cover's shade: its state and time, Resume or
 /// Pause, and a tap anywhere else opens the player.
 private struct NowPlayingCard: View {
-  @EnvironmentObject private var app: AppModel
+  @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var player: PlayerViewModel
   @Environment(\.palette) private var palette
 
@@ -259,8 +263,8 @@ private struct NowPlayingCard: View {
     .padding(14)
     .background(shades?.background ?? palette.surface2)
     .contentShape(Rectangle())
-    .onTapGesture { app.isNowPlayingPresented = true }
-    .accessibilityAction(named: "Open Player") { app.isNowPlayingPresented = true }
+    .onTapGesture { scene.showNowPlaying() }
+    .accessibilityAction(named: "Open Player") { scene.showNowPlaying() }
     .coverShades($shades, albumId: albumId, url: player.coverArt)
   }
 }
@@ -270,7 +274,7 @@ private struct NowPlayingCard: View {
 private struct ContinueCard: View {
   let offer: PlayQueueSync.Offer
 
-  @EnvironmentObject private var app: AppModel
+  @EnvironmentObject private var scene: SceneModel
   @Environment(\.palette) private var palette
 
   @State private var shades: CoverShades?
@@ -308,9 +312,9 @@ private struct ContinueCard: View {
     .padding(.vertical, 12)
     .background(shades?.background ?? palette.surface2)
     .contentShape(Rectangle())
-    .onTapGesture { app.adopt(offer) }
+    .onTapGesture { scene.adopt(offer) }
     .accessibilityElement(children: .combine)
-    .accessibilityAction(named: "Continue") { app.adopt(offer) }
+    .accessibilityAction(named: "Continue") { scene.adopt(offer) }
     // The combined element hides the × button.
     .accessibilityAction(named: "Dismiss") { PlayQueueSync.shared.dismiss(offer) }
     .coverShades($shades, albumId: song.albumId)
@@ -345,7 +349,7 @@ private struct PlaybackLabel: View {
 private struct PinLink: View {
   let target: MenuTarget
 
-  @EnvironmentObject private var app: AppModel
+  @EnvironmentObject private var scene: SceneModel
   @Environment(\.palette) private var palette
 
   private let height: CGFloat = 56
@@ -358,7 +362,7 @@ private struct PinLink: View {
       case .playlist(let playlist): NavigationLink(value: Route.playlist(playlist)) { row }
       case .radio(let radio):
         Button {
-          app.play(radio)
+          scene.play(radio)
         } label: {
           row
         }

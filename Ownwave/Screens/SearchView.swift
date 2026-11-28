@@ -11,6 +11,7 @@ import SwiftUI
 /// items come first in their section, marked with a pin.
 struct SearchView: View {
   @EnvironmentObject private var app: AppModel
+  @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var albums: AlbumViewModel
   @EnvironmentObject private var player: PlayerViewModel
   @EnvironmentObject private var pins: PinStore
@@ -62,13 +63,13 @@ struct SearchView: View {
           }
         }
       }
-      .padding(.horizontal, 16)
+      .pageMargins()
       .padding(.top, 4)
       .padding(.bottom, 24)
     }
     .safeAreaInset(edge: .top, spacing: 0) {
       field
-        .padding(.horizontal, 16)
+        .pageMargins()
         .padding(.top, 8)
         .padding(.bottom, 12)
         .background(palette.background)
@@ -202,9 +203,9 @@ struct SearchView: View {
               }
             }
           }
-          .padding(.horizontal, 16)
+          .pageMargins()
         }
-        .padding(.horizontal, -16)
+        .pageMargins(outset: true)
       }
     }
     rows("Artists", artists)
@@ -395,7 +396,7 @@ struct SearchView: View {
 
   private func play(_ song: Song) {
     remember(query)
-    app.play(SongCollection.search(song))
+    scene.play(SongCollection.search(song))
   }
 
   /// The album's songs as Play Next would queue them: from the library or
@@ -411,15 +412,15 @@ struct SearchView: View {
         serverReachable: ConnectivityMonitor.shared.canReachServer
       ).songs
       guard !Task.isCancelled, app.player.userStarts == starts else { return }
-      guard !album.songs.isEmpty else { return app.show(.notAvailableOffline) }
-      app.play(album)
+      guard !album.songs.isEmpty else { return scene.show(.notAvailableOffline) }
+      scene.play(album)
     }
   }
 
   /// Artist Radio as the artist's screen starts it.
   private func startRadio(_ artist: Artist) {
     remember(query)
-    radio.start(artist, app: app)
+    radio.start(artist, in: scene)
   }
 
   #if DEBUG

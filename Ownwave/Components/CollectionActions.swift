@@ -18,6 +18,7 @@ struct CollectionActions: View {
   private let reload: () -> Void
 
   @EnvironmentObject private var app: AppModel
+  @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var albumViewModel: AlbumViewModel
   @EnvironmentObject private var downloads: DownloadSession
   @EnvironmentObject private var pins: PinStore
@@ -46,13 +47,13 @@ struct CollectionActions: View {
     VStack(spacing: 18) {
       HStack(spacing: 10) {
         Button {
-          app.play(collection)
+          scene.play(collection)
         } label: {
           Label("Play", systemImage: "play.fill")
         }
         .buttonStyle(FillButtonStyle(tint: tint, height: Self.size))
         Button {
-          app.shuffle(collection)
+          scene.shuffle(collection)
         } label: {
           Image(systemName: "shuffle")
         }
@@ -79,7 +80,7 @@ struct CollectionActions: View {
     let isPinned = actions.isPinned(target) ?? false
     return Button {
       Task {
-        if let text = await actions.perform(.pin, on: target) { app.show(text) }
+        if let text = await actions.perform(.pin, on: target) { scene.show(text) }
       }
     } label: {
       Image(systemName: isPinned ? "pin.fill" : "pin")
@@ -174,9 +175,9 @@ struct CollectionActions: View {
 
   private func download() {
     if case .playlist(let playlist) = target {
-      app.download(playlist)
+      scene.download(playlist)
     } else {
-      app.download(collection)
+      scene.download(collection)
     }
   }
 

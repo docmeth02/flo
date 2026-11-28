@@ -8,7 +8,7 @@ import SwiftUI
 /// The tab bar's accessory: the song playing, which opens Now Playing, or
 /// Play Something while nothing is queued. The system draws the glass.
 struct MiniPlayer: View {
-  @EnvironmentObject private var app: AppModel
+  @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var player: PlayerViewModel
   @Environment(\.palette) private var palette
   @Environment(\.tabViewBottomAccessoryPlacement) private var placement
@@ -50,12 +50,12 @@ struct MiniPlayer: View {
     .padding(.leading, isInline ? 6 : 9)
     .padding(.trailing, 8)
     .contentShape(Rectangle())
-    .onTapGesture { app.isNowPlayingPresented = true }
+    .onTapGesture { scene.showNowPlaying() }
   }
 
   private var playSomething: some View {
     Button {
-      Task { await app.playSomething() }
+      Task { await scene.playSomething() }
     } label: {
       HStack(spacing: 10) {
         Image(systemName: "sparkles").foregroundStyle(palette.accent)

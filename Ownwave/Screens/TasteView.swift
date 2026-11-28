@@ -18,6 +18,7 @@ enum TasteSegment: String, CaseIterable, Identifiable {
 /// back here.
 struct TasteView: View {
   @EnvironmentObject private var app: AppModel
+  @EnvironmentObject private var scene: SceneModel
   // Liked follows the heart of the song playing.
   @EnvironmentObject private var player: PlayerViewModel
   @EnvironmentObject private var albumViewModel: AlbumViewModel
@@ -51,7 +52,7 @@ struct TasteView: View {
           StateView(kind: .loading)
         }
       }
-      .padding(.horizontal, 16)
+      .pageMargins()
       .padding(.top, 8)
       .padding(.bottom, 24)
     }
@@ -62,13 +63,13 @@ struct TasteView: View {
     .task(
       id: Inputs(
         mixPlayedAt: mixes.played.first?.at, songRatings: ratings.ratings,
-        artistRatings: ratings.artistRatings, isNowPlayingShown: app.isNowPlayingPresented)
+        artistRatings: ratings.artistRatings, isNowPlayingShown: scene.isNowPlayingPresented)
     ) {
       albumViewModel.fetch(.starredSongs, maxAge: ListState.reloadAfter)
       await reload()
     }
     // The tour's step here points at the recipe on Profile.
-    .onChange(of: app.tour, initial: true) { if $1 == .taste { segment = .profile } }
+    .onChange(of: scene.tour, initial: true) { if $1 == .taste { segment = .profile } }
     #if DEBUG
       .onAppear { applyDebugSegment() }
     #endif
@@ -172,7 +173,7 @@ struct TasteView: View {
     rate(row, 0)
     summary?.boosted.removeAll { $0.kind == row.kind && $0.id == row.id }
     summary?.avoided.removeAll { $0.kind == row.kind && $0.id == row.id }
-    app.show("\(toast) · \(row.title)") {
+    scene.show("\(toast) · \(row.title)") {
       // Taking back the change avoids nothing new.
       rate(row, stars, skipsPlaying: false)
       Task { await reload() }
@@ -187,12 +188,12 @@ struct TasteView: View {
     }
   }
 
-  /// Skips live in this iPhone's journal only, so the toast says so.
+  /// Skips live in this device's journal only, so the toast says so.
   private func forget(_ skip: TasteSummary.Skip) {
     let rows = PlaybackJournal.shared.forgetSkips(songId: skip.songId)
-    guard !rows.isEmpty else { return app.show("Could not undo the skip") }
+    guard !rows.isEmpty else { return scene.show("Could not undo the skip") }
     summary?.skips.removeAll { $0.id == skip.id }
-    app.show("Skip undone on this iPhone · \(skip.title)") {
+    scene.show("Skip undone on this \(AppPlatform.deviceName) · \(skip.title)") {
       PlaybackJournal.shared.restoreSkips(rows)
       Task { await reload() }
     }

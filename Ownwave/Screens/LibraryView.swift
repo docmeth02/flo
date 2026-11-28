@@ -11,10 +11,23 @@ enum LibraryChip: String, CaseIterable, Identifiable {
 
   var id: Self { self }
   var title: String { rawValue.capitalized }
+
+  /// Its tab in the sidebar.
+  var systemImage: String {
+    switch self {
+    case .albums: Glyph.album
+    case .artists: Glyph.artist
+    case .playlists: Glyph.playlist
+    case .radios: Glyph.radio
+    case .liked: "heart"
+    case .downloads: "arrow.down.circle"
+    }
+  }
 }
 
 struct LibraryView: View {
   @EnvironmentObject private var app: AppModel
+  @EnvironmentObject private var scene: SceneModel
   // Liked follows the heart of the song playing.
   @EnvironmentObject private var player: PlayerViewModel
   @EnvironmentObject private var albumViewModel: AlbumViewModel
@@ -23,9 +36,11 @@ struct LibraryView: View {
   @Environment(\.palette) private var palette
 
   @ObservedObject private var radios = AppModel.shared.radios
-  // Kept by the tabs, so Home can open a chip. Not private: the debug launch
-  // hook picks the chip.
+  // Kept by the tabs, so Home can open a chip.
   @Binding var chip: LibraryChip
+  /// One list as a tab of the sidebar's Library section: named after its
+  /// chip, without the chips.
+  var isSection = false
   @State private var cachedSongs: [Song] = []
   /// Songs on the phone per downloaded album, counted when Downloads shows
   /// and when the list or an album changes.
@@ -43,13 +58,15 @@ struct LibraryView: View {
   var body: some View {
     ScrollView {
       VStack(spacing: 16) {
-        PageTitle("Library")
-        ChipBar(
-          options: LibraryChip.allCases.map { ($0, $0.title, $0 == .liked ? "heart.fill" : nil) },
-          selection: $chip)
+        PageTitle(isSection ? chip.title : "Library")
+        if !isSection {
+          ChipBar(
+            options: LibraryChip.allCases.map { ($0, $0.title, $0 == .liked ? "heart.fill" : nil) },
+            selection: $chip)
+        }
         content
       }
-      .padding(.horizontal, 16)
+      .pageMargins()
       .padding(.top, 8)
       .padding(.bottom, 24)
     }
@@ -72,9 +89,6 @@ struct LibraryView: View {
       songCounts = DownloadStore.downloadedSongCounts()
       measureDownloads()
     }
-    #if DEBUG
-      .onAppear { applyDebugChip() }
-    #endif
   }
 
   @ViewBuilder private var content: some View {
@@ -144,7 +158,7 @@ struct LibraryView: View {
         LazyPlatter {
           ForEach(radios.radios) { radio in
             Button {
-              app.play(radio)
+              scene.play(radio)
             } label: {
               ItemRow(
                 art: .glyph(.radio), title: radio.name, subtitle: "Internet radio", artSize: 46)
@@ -190,13 +204,13 @@ struct LibraryView: View {
       if !songs.isEmpty {
         HStack(spacing: 10) {
           Button {
-            app.play(SongCollection.liked(songs))
+            scene.play(SongCollection.liked(songs))
           } label: {
             Label("Play", systemImage: "play.fill")
           }
           .buttonStyle(FillButtonStyle(height: 50))
           Button {
-            app.shuffle(SongCollection.liked(songs))
+            scene.shuffle(SongCollection.liked(songs))
           } label: {
             Label("Shuffle", systemImage: "shuffle").foregroundStyle(palette.accent)
           }
@@ -208,7 +222,7 @@ struct LibraryView: View {
           let menu = MenuTarget.song(
             song, context: SongCollection.Name.liked, isFromPlaylist: false)
           SongRow(song: song, menu: menu, subtitle: "\(song.artist) · song", artSize: 46) {
-            app.play(SongCollection.liked(songs), startingAt: index)
+            scene.play(SongCollection.liked(songs), startingAt: index)
           } trailing: {
             heart
           }
@@ -345,7 +359,7 @@ private struct DownloadRow: View {
   let album: Album
   let songCount: Int
 
-  @EnvironmentObject private var app: AppModel
+  @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var downloads: DownloadSession
   @Environment(\.palette) private var palette
 
@@ -357,7 +371,7 @@ private struct DownloadRow: View {
       // A failed album retries in place.
       if failed {
         Button {
-          app.download(album)
+          scene.download(album)
         } label: {
           row
         }
@@ -416,7 +430,7 @@ private struct DownloadRow: View {
 private struct CachedSongsView: View {
   let songs: [Song]
 
-  @EnvironmentObject private var app: AppModel
+  @EnvironmentObject private var scene: SceneModel
   @Environment(\.palette) private var palette
 
   var body: some View {
@@ -426,13 +440,14 @@ private struct CachedSongsView: View {
           let menu = MenuTarget.song(
             song, context: SongCollection.Name.cached, isFromPlaylist: false)
           SongRow(song: song, menu: menu) {
-            app.play(SongCollection.cached(songs), startingAt: index)
+            scene.play(SongCollection.cached(songs), startingAt: index)
           } trailing: {
             ItemMenuButton(target: menu)
           }
         }
       }
-      .padding(16)
+      .pageMargins()
+      .padding(.vertical, 16)
     }
     .containerBackground(palette.background, for: .navigation)
     .navigationTitle("Cached")

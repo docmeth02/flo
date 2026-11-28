@@ -22,9 +22,9 @@ struct ChipBar<Value: Hashable>: View {
             chip(option).id(option.value)
           }
         }
-        .padding(.horizontal, 16)
+        .pageMargins()
       }
-      .padding(.horizontal, -16)
+      .pageMargins(outset: true)
       .onAppear { proxy.scrollTo(selection) }
       .onChange(of: selection) { withAnimation { proxy.scrollTo(selection) } }
     }

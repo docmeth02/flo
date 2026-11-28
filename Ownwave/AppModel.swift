@@ -5,9 +5,9 @@
 
 import SwiftUI
 
-/// Owns the view models for the app's whole life, so intents and widgets can
-/// reach the player without a view, and the state every screen shares: the
-/// Now Playing cover, the toast and the first-run tour.
+/// Owns the view models for the app's whole life, so intents, widgets and
+/// the car reach the player without a view. Each window presents what it
+/// shows through its own `SceneModel`.
 @MainActor
 final class AppModel: ObservableObject {
   static let shared = AppModel()
@@ -18,26 +18,11 @@ final class AppModel: ObservableObject {
   /// The stations, one list for every screen and the car.
   let radios = RadiosViewModel()
 
-  @Published var isNowPlayingPresented = false
-  @Published private(set) var toast: Toast?
-  /// The first-run tour's step on screen; nil while no tour runs. The tabs
-  /// take the tour to each step's screen.
-  @Published var tour: TourStep?
-
-  struct Toast: Identifiable, Equatable {
-    let id = UUID()
-    let text: String
-    let undo: (() -> Void)?
-
-    static func == (a: Toast, b: Toast) -> Bool { a.id == b.id }
-  }
-
-  private var toastDismissal: Task<Void, Never>?
+  /// The window that became active last, where a toast without a window of
+  /// its own shows.
+  weak var front: SceneModel?
 
   private init() {
-    // A logout ends a tour; `tourSeen` is only set at its end, so it starts
-    // over after the next login instead of halfway.
-    Self.onLogout { AppModel.shared.tour = nil }
     // The next account must not see this one's stations.
     Self.onLogout { AppModel.shared.radios.reset() }
     PlayQueueSync.shared.attach(player)
@@ -50,21 +35,10 @@ final class AppModel: ObservableObject {
     }
   }
 
-  /// Shows `text` at the bottom for a few seconds, with Undo when given.
+  /// Shows `text` in the window in front: for the watch link and the queue,
+  /// which belong to no window.
   func show(_ text: String, undo: (() -> Void)? = nil) {
-    let toast = Toast(text: text, undo: undo)
-    self.toast = toast
-    toastDismissal?.cancel()
-    toastDismissal = Task {
-      try? await Task.sleep(for: .seconds(3.8))
-      guard !Task.isCancelled, self.toast == toast else { return }
-      self.toast = nil
-    }
-  }
-
-  func dismissToast() {
-    toastDismissal?.cancel()
-    toast = nil
+    front?.show(text, undo: undo)
   }
 
   /// The liked lists for the screens and the car, by the view model's rule.
@@ -72,77 +46,9 @@ final class AppModel: ObservableObject {
   var likedAlbums: [Album] { albums.likedAlbums }
   var likedArtists: [Artist] { albums.likedArtists }
 
-  /// Downloads the songs of an album the phone does not have yet.
-  func download(_ album: Album) {
-    Task { announce(await CollectionDownload.start(album)) }
-  }
-
-  /// Downloads a playlist with its mosaic cover.
-  func download(_ playlist: Playlist) {
-    Task { announce(await CollectionDownload.start(playlist)) }
-  }
-
-  private func announce(_ outcome: CollectionDownload.Outcome) {
-    switch outcome {
-    case .ready:
-      let bitRate = UserDefaultsManager.downloadBitRate
-      if AppPlatform.isOnCellular, !UserDefaultsManager.downloadOverCellular {
-        show("Downloads when on Wi-Fi")
-      } else {
-        show("Downloading \(TranscodingSettings.phrase(bitRate))")
-      }
-    case .unavailable: show(.notAvailableOffline)
-    case .downloaded: show("Already on this iPhone")
-    case .accountChanged, .underway: break
-    }
-  }
-
-  // MARK: - Playing
-
-  // Each shows the player once something plays.
-
-  func play(_ item: some Playable, startingAt index: Int = 0) {
-    if player.playItem(item: item, startingAt: index) { isNowPlayingPresented = true }
-  }
-
-  func shuffle(_ item: some Playable) {
-    if player.shuffleItem(item: item) { isNowPlayingPresented = true }
-  }
-
-  func playSomething() async {
-    if await player.playSomething() { isNowPlayingPresented = true }
-  }
-
-  /// Takes over the queue another device saved, at its position, or says
-  /// why its song cannot play here now.
-  func adopt(_ offer: PlayQueueSync.Offer) {
-    switch PlayQueueSync.shared.adopt(offer) {
-    case .playing: isNowPlayingPresented = true
-    case .unplayable(let reason): show(reason)
-    case .dropped: break
-    }
-  }
-
-  /// Top songs online, else the artist's songs on the phone.
-  func playArtist(id: String, name: String) async {
-    if await player.playArtist(id: id, name: name) { isNowPlayingPresented = true }
-  }
-
-  /// Songs similar to the artist's; the outcome tells why none played.
-  func playArtistRadio(_ artist: Artist) async -> PlayerViewModel.RadioOutcome {
-    let outcome = await player.playArtistRadio(id: artist.id, name: artist.name)
-    if outcome == .played { isNowPlayingPresented = true }
-    return outcome
-  }
-
   /// A station is a live stream, so none plays while streaming is off on
   /// cellular.
   var isRadioBlocked: Bool { TranscodingSettings.streamingBitRate == nil }
-
-  func play(_ radio: Radio) {
-    guard !isRadioBlocked else { return show(.streamingBlocked) }
-    if player.playRadioItem(radio: radio) { isNowPlayingPresented = true }
-  }
 
   /// Plays what Siri, Shortcuts, the Action Button or a widget asked for
   /// while the intent waits, so it also plays on a locked phone. The player is

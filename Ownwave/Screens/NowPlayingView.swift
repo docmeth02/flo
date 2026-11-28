@@ -11,7 +11,7 @@ import SwiftUI
 /// scrolls on its own, and pulling down at its top returns to the player
 /// through the system's own bounce.
 struct NowPlayingView: View {
-  @EnvironmentObject private var app: AppModel
+  @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var player: PlayerViewModel
   @Environment(\.palette) private var palette
   @Environment(\.dismiss) private var dismiss
@@ -21,7 +21,6 @@ struct NowPlayingView: View {
   static let threshold: CGFloat = 70
 
   @State private var shades: CoverShades?
-  @State private var showsQueue = false
   /// The damped drag on the player; positive toward the queue. A gesture
   /// state, so an interrupted pull (the phone locked mid-drag) springs back.
   @GestureState(resetTransaction: Transaction(animation: .spring(duration: 0.4)))
@@ -50,16 +49,16 @@ struct NowPlayingView: View {
               tint: shades?.tint ?? palette.accent,
               insets: EdgeInsets(
                 top: insets.top, leading: 0, bottom: insets.bottom + 24, trailing: 0),
-              isShown: showsQueue, showPlayer: { show(queue: false) }
+              isShown: scene.showsQueue, showPlayer: { show(queue: false) }
             )
             .ignoresSafeArea()
             .frame(height: page)
           }
         }
-        .offset(y: (showsQueue ? -page : 0) - drag)
+        .offset(y: (scene.showsQueue ? -page : 0) - drag)
         .frame(height: page, alignment: .top)
         .ignoresSafeArea()
-        .onChange(of: player.isLiveRadio) { if $1 { showsQueue = false } }
+        .onChange(of: player.isLiveRadio) { if $1 { scene.showsQueue = false } }
         #if DEBUG
           .task { await runDebugUpNext { show(queue: true) } }
         #endif
@@ -87,8 +86,8 @@ struct NowPlayingView: View {
     }
     // The tabs' toast and tour sit under this cover. A step of the tabs shows
     // here too while something else opened the cover, not while it closes.
-    .toastOverlay(app.toast, bottom: 24)
-    .tourOverlay(app.tour.flatMap { $0.isOnNowPlaying || app.isNowPlayingPresented ? $0 : nil })
+    .toastOverlay(scene.toast, bottom: 24)
+    .tourOverlay(scene.tour.flatMap { $0.isOnNowPlaying || scene.isNowPlayingPresented ? $0 : nil })
     .coverShades($shades, albumId: albumId, url: player.coverArt)
     .onChange(of: player.nowPlaying != nil, initial: true) { _, playing in
       if !playing { dismiss() }
@@ -118,7 +117,7 @@ struct NowPlayingView: View {
   }
 
   private func show(queue: Bool) {
-    withAnimation(.smooth(duration: 0.5)) { showsQueue = queue }
+    withAnimation(.smooth(duration: 0.5)) { scene.showsQueue = queue }
   }
 
   /// The design's resistance: the farther the finger, the less the player
@@ -139,7 +138,7 @@ private struct PlayerPage: View {
   let close: () -> Void
   let showQueue: () -> Void
 
-  @EnvironmentObject private var app: AppModel
+  @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var player: PlayerViewModel
   @ObservedObject private var ratings = RatingStore.shared
   @ObservedObject private var mixes = RecommendationLog.shared
@@ -235,7 +234,7 @@ private struct PlayerPage: View {
     Button {
       let liked = !player.isStarred
       player.toggleStar()
-      app.show(liked ? "Liked" : "Removed from Liked")
+      scene.show(liked ? "Liked" : "Removed from Liked")
     } label: {
       Image(systemName: player.isStarred ? "heart.fill" : "heart")
         .font(.system(size: 20, weight: .semibold))
@@ -404,8 +403,8 @@ private struct PlayerPage: View {
     // Read before the rating: an Avoid skips the song at once.
     let skips = player.leavesForAnotherSong
     player.rateNowPlaying(value)
-    if value == RatingStore.avoid { app.show(skips ? "Avoided · skipped" : "Avoided") }
-    if value == RatingStore.boost { app.show("Boosted") }
+    if value == RatingStore.avoid { scene.show(skips ? "Avoided · skipped" : "Avoided") }
+    if value == RatingStore.boost { scene.show("Boosted") }
   }
 
   private var peek: some View {

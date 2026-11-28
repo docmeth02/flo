@@ -8,7 +8,7 @@ import SwiftUI
 struct PlaylistView: View {
   let playlist: Playlist
 
-  @EnvironmentObject private var app: AppModel
+  @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var albumViewModel: AlbumViewModel
   @Environment(\.palette) private var palette
 
@@ -44,13 +44,13 @@ struct PlaylistView: View {
               PlaylistTrackRow(
                 song: song, menu: .song(song, context: playlist.name, isFromPlaylist: true)
               ) {
-                app.play(Album(from: loaded), startingAt: index)
+                scene.play(Album(from: loaded), startingAt: index)
               }
             }
           }
         }
       }
-      .padding(.horizontal, 16)
+      .pageMargins()
       .padding(.bottom, 24)
     }
     .navigationBarTitleDisplayMode(.inline)
