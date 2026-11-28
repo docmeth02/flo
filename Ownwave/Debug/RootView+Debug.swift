@@ -20,14 +20,22 @@
     // scaled to fit, so the landscape artboards can be shot on a portrait
     // simulator: iPadOS ignores orientation requests and simctl cannot
     // rotate.
-    @ViewBuilder func debugCanvas() -> some View {
-      let size = ProcessInfo.processInfo.environment["FLO_DEBUG_CANVAS"]?
+    func debugCanvas() -> some View {
+      debugScaled(sizeIn: "FLO_DEBUG_CANVAS") { $0.frame(width: $1.width, height: $1.height) }
+    }
+
+    /// While the environment variable `key` holds <width>x<height>: the view
+    /// as `layout` lays it out at that size, scaled to fit the room it has.
+    @ViewBuilder func debugScaled(
+      sizeIn key: String, layout: (Self, CGSize) -> some View
+    ) -> some View {
+      let size = ProcessInfo.processInfo.environment[key]?
         .split(separator: "x").compactMap { Double($0) }
       if let size, size.count == 2 {
+        let laidOut = layout(self, CGSize(width: size[0], height: size[1]))
         GeometryReader { proxy in
           let scale = min(proxy.size.width / size[0], proxy.size.height / size[1])
-          self
-            .frame(width: size[0], height: size[1])
+          laidOut
             .scaleEffect(scale)
             .frame(width: proxy.size.width, height: proxy.size.height)
         }

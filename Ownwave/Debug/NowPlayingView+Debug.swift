@@ -22,39 +22,14 @@
     }
   }
 
-  // FLO_DEBUG_RADIO=1 plays the first internet radio station from the mini
-  // player a few seconds after launch, which opens Now Playing on it; with
-  // FLO_DEBUG_PAUSE_AFTER=1 it pauses at once. The station replaces the queue.
-  extension MiniPlayer {
-    func runDebugRadio(in scene: SceneModel) async {
-      guard ProcessInfo.processInfo.environment["FLO_DEBUG_RADIO"] == "1" else { return }
-      let radios = AppModel.shared.radios
-      await radios.refresh()
-      try? await Task.sleep(for: .seconds(3))
-      guard let radio = radios.radios.first else { return debugLog("radio hook: no station") }
-      scene.play(radio)
-      debugLog("radio hook: \(radio.name)")
-    }
-  }
-
   extension View {
-    @ViewBuilder func debugPlayerSize() -> some View {
-      let size = ProcessInfo.processInfo.environment["FLO_DEBUG_PLAYER_SIZE"]?
-        .split(separator: "x").compactMap { Double($0) }
-      if let size, size.count == 2 {
-        GeometryReader { proxy in
-          let scale = min(proxy.size.width / size[0], proxy.size.height / size[1])
-          self
-            .safeAreaPadding(.top, 24)
-            .safeAreaPadding(.bottom, 20)
-            .frame(width: size[0], height: size[1])
-            .clipped()
-            .scaleEffect(scale)
-            .frame(width: proxy.size.width, height: proxy.size.height)
-        }
-        .ignoresSafeArea()
-      } else {
-        self
+    func debugPlayerSize() -> some View {
+      debugScaled(sizeIn: "FLO_DEBUG_PLAYER_SIZE") {
+        $0
+          .safeAreaPadding(.top, 24)
+          .safeAreaPadding(.bottom, 20)
+          .frame(width: $1.width, height: $1.height)
+          .clipped()
       }
     }
   }
