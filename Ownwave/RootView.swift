@@ -180,9 +180,9 @@ struct AppTabs: View {
           Tab(playlist.name, systemImage: Glyph.playlist, value: TabID.playlist(playlist.id)) {
             stack(.playlist(playlist.id)) { PlaylistView(playlist: playlist) }
           }
-          .tabPlacement(.sidebarOnly)
         }
       }
+      .tabPlacement(.sidebarOnly)
       .hidden(!isRegular)
     }
     .tabViewStyle(.sidebarAdaptable)
