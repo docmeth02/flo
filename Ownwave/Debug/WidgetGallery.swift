@@ -5,7 +5,6 @@
 
 #if DEBUG
   import SwiftUI
-  import UIKit
   import WidgetKit
 
   // Simulator verification only: simctl cannot place widgets, so
@@ -64,16 +63,6 @@
         ? [Color(hex: 0x3A2E5C), Color(hex: 0x0B0A14)]
         : [Color(hex: 0xD9CFF2), Color(hex: 0xF3F1FA)]
       return LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom).ignoresSafeArea()
-    }
-
-    /// Covers whatever the app shows, from the debug screen hook.
-    @MainActor static func present() {
-      let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-      guard var top = scene?.keyWindow?.rootViewController else { return }
-      while let presented = top.presentedViewController { top = presented }
-      let host = UIHostingController(rootView: WidgetGallery())
-      host.modalPresentationStyle = .fullScreen
-      top.present(host, animated: false)
     }
   }
 #endif

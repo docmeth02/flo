@@ -9,13 +9,22 @@ struct LoginView: View {
   @EnvironmentObject private var auth: AuthViewModel
   @Environment(\.palette) private var palette
   @FocusState private var focus: Field?
+  @State private var scrollPosition = ScrollPosition(idType: String.self)
 
   private enum Field {
     case server, username, password
   }
 
+  /// The form's width in a wide window.
+  private static let wideColumn: CGFloat = 440
+  /// Brought into view over the keyboard in a wide window.
+  private static let submitID = "submit"
+
   var body: some View {
     GeometryReader { proxy in
+      // A wide window keeps the form in a centred column, the button right
+      // under the fields instead of at the foot.
+      let isWide = PageLayout.isWide(proxy.size.width)
       ScrollView {
         VStack(spacing: 0) {
           VStack(spacing: 6) {
@@ -27,7 +36,7 @@ struct LoginView: View {
             Text("Sign in to your Navidrome server")
               .foregroundStyle(palette.secondary)
           }
-          .padding(.top, 92)
+          .padding(.top, isWide ? 72 : 92)
 
           VStack(spacing: 12) {
             field(.server, "Server URL") {
@@ -62,7 +71,7 @@ struct LoginView: View {
               .padding(.top, 10)
           }
 
-          Spacer(minLength: 32)
+          if !isWide { Spacer(minLength: 32) }
 
           Button(action: submit) {
             HStack(spacing: 8) {
@@ -76,18 +85,30 @@ struct LoginView: View {
           }
           .buttonStyle(FillButtonStyle())
           .disabled(!auth.canSubmit)
+          .padding(.top, isWide ? 40 : 0)
+          .id(Self.submitID)
           Text("Requires Navidrome 0.64 or newer")
             .font(.meta)
             .foregroundStyle(palette.secondary)
             .padding(.top, 14)
         }
-        .padding(.horizontal, 20)
+        // Its rows are what `scrollPosition` can scroll to.
+        .scrollTargetLayout()
+        .padding(.horizontal, isWide ? (proxy.size.width - Self.wideColumn) / 2 : 20)
         .padding(.bottom, 12)
-        // The button sits at the bottom, and the whole scrolls once the
-        // keyboard leaves too little room.
-        .frame(minHeight: proxy.size.height)
+        // In a narrow window the button sits at the bottom, and the whole scrolls
+        // once the keyboard leaves too little room.
+        .frame(minHeight: proxy.size.height, alignment: .top)
       }
       .scrollBounceBehavior(.basedOnSize)
+      .scrollPosition($scrollPosition)
+      // The keyboard took room: in a wide window, where the button follows
+      // the fields, it is brought into view above the keyboard with the last
+      // field. An earlier field keeps its own place in view.
+      .onChange(of: proxy.size.height) {
+        guard isWide, focus == .password else { return }
+        withAnimation { scrollPosition.scrollTo(id: Self.submitID, anchor: .bottom) }
+      }
     }
     .scrollDismissesKeyboard(.interactively)
     .background(alignment: .top) { glow }

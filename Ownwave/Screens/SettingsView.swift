@@ -6,8 +6,10 @@
 import SwiftUI
 
 struct SettingsView: View {
-  @EnvironmentObject private var app: AppModel
-  @ObservedObject private var connectivity = ConnectivityMonitor.shared
+  /// In a sheet, whose bar carries the title.
+  var isSheet = false
+
+  @EnvironmentObject private var scene: SceneModel
   @ObservedObject private var queueSync = PlayQueueSync.shared
   @Environment(\.palette) private var palette
 
@@ -48,9 +50,9 @@ struct SettingsView: View {
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 0) {
-        PageTitle("Settings")
+        if !isSheet { PageTitle("Settings") }
         NavigationLink(value: Route.server(version: serverVersion, username: username)) {
-          server
+          ServerCard(version: serverVersion, username: username) { Chevron() }
         }
         .buttonStyle(.plain)
         .padding(.top, 14)
@@ -88,7 +90,7 @@ struct SettingsView: View {
             picker("Cellular bitrate", Self.limits, offered($cellularBitRate))
           }
           .disabled(!streamOnCellular)
-          // Original as on the watch: the phone has room for lossless files.
+          // Original as on the watch: the device has room for lossless files.
           SettingsRow("Downloads", systemImage: "arrow.down.circle") {
             picker("Downloads", Self.limitsWithOriginal, offered($downloadBitRate))
           }
@@ -108,7 +110,9 @@ struct SettingsView: View {
           }
           Button {
             tourSeen = false
-            app.tour = .play
+            // The tour leads through the tabs, which the sheet would cover.
+            scene.isSettingsPresented = false
+            scene.startTour(at: .play)
           } label: {
             SettingsRow("Show the tour again", systemImage: "flag") { Chevron() }
           }
@@ -121,7 +125,7 @@ struct SettingsView: View {
           .buttonStyle(.plain)
         }
       }
-      .padding(.horizontal, 16)
+      .pageMargins()
       .padding(.bottom, 24)
     }
     .navigationBarTitleDisplayMode(.inline)
@@ -134,7 +138,7 @@ struct SettingsView: View {
     .onChange(of: downloadBitRate) { WatchLink.shared.updateWatch() }
     .onChange(of: downloadOverCellular) {
       DownloadSession.shared.cellularAccessChanged()
-      WatchSend.shared.cellularAccessChanged()
+      if WatchLink.isSupported { WatchSend.shared.cellularAccessChanged() }
       WatchLink.shared.updateWatch()
     }
     .onChange(of: cacheLimit) {
@@ -161,29 +165,6 @@ struct SettingsView: View {
     } message: {
       Text("Downloaded albums have to be downloaded again.")
     }
-  }
-
-  /// The server, its version and the user; opens the Server screen.
-  private var server: some View {
-    HStack(spacing: 12) {
-      GlyphTile(systemImage: "server.rack", radius: 12).frame(width: 44, height: 44)
-      VStack(alignment: .leading, spacing: 1) {
-        Text(ServerAccount.host).font(.rowTitle.weight(.semibold))
-        HStack(spacing: 6) {
-          StatusDot(isOn: connectivity.isServerReachable)
-          Text(ServerAccount.line(version: serverVersion, username: username))
-        }
-        .font(.rowSubtitle)
-        .foregroundStyle(palette.secondary)
-      }
-      .lineLimit(1)
-      Spacer(minLength: 0)
-      Chevron()
-    }
-    .padding(.vertical, 12)
-    .padding(.horizontal, 14)
-    .onPlatter()
-    .contentShape(Rectangle())
   }
 
   /// What the cache and the downloads take of the room left, the cache
@@ -259,6 +240,40 @@ struct SettingsView: View {
   }
 }
 
+/// The server, its version and the user, and whether it answers: the top of
+/// Settings, which opens the Server screen, and the sidebar's foot, which
+/// opens Settings.
+struct ServerCard<Trailing: View>: View {
+  let version: String?
+  let username: String
+  @ViewBuilder var trailing: Trailing
+
+  @ObservedObject private var connectivity = ConnectivityMonitor.shared
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    HStack(spacing: 12) {
+      GlyphTile(systemImage: "server.rack", radius: 12).frame(width: 44, height: 44)
+      VStack(alignment: .leading, spacing: 1) {
+        Text(ServerAccount.host).font(.rowTitle.weight(.semibold))
+        HStack(spacing: 6) {
+          StatusDot(isOn: connectivity.isServerReachable)
+          Text(ServerAccount.line(version: version, username: username))
+        }
+        .font(.rowSubtitle)
+        .foregroundStyle(palette.secondary)
+      }
+      .lineLimit(1)
+      Spacer(minLength: 0)
+      trailing
+    }
+    .padding(.vertical, 12)
+    .padding(.horizontal, 14)
+    .onPlatter()
+    .contentShape(Rectangle())
+  }
+}
+
 /// The sizes rows share, so hairlines and rows without an icon line up with
 /// the titles.
 private enum RowMetrics {
@@ -326,7 +341,7 @@ struct SettingsRow<Control: View>: View {
   }
 }
 
-/// The cache and the downloads against the room left on the iPhone, as one
+/// The cache and the downloads against the room left on the device, as one
 /// bar with a legend.
 private struct StorageBar: View {
   let sizes: StorageUsage

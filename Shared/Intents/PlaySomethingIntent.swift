@@ -128,7 +128,7 @@ struct PlayFailure: Error, CustomLocalizedStringResourceConvertible {
   let localizedStringResource: LocalizedStringResource
 
   static let signedOut = PlayFailure(
-    localizedStringResource: "Sign in to Ownwave on your iPhone first.")
+    localizedStringResource: "Sign in to Ownwave first.")
   static let nothingPlayed = PlayFailure(
     localizedStringResource: "Ownwave couldn't start playing.")
 }

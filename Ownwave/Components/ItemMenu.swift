@@ -11,6 +11,7 @@ struct ItemMenuItems: View {
   let target: MenuTarget
 
   @EnvironmentObject private var app: AppModel
+  @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var pins: PinStore
   @ObservedObject private var stars = StarStore.shared
   @ObservedObject private var watch = WatchLink.shared
@@ -46,7 +47,7 @@ struct ItemMenuItems: View {
         Button("Go to Artist", systemImage: Glyph.artist) {
           Task {
             guard let artist = await target.artistToOpen() else {
-              return app.show(MenuActions.artistNotFound)
+              return scene.show(MenuActions.artistNotFound)
             }
             openRoute(.artist(artist))
           }
@@ -60,10 +61,10 @@ struct ItemMenuItems: View {
       }
     }
     if case .playlist(let playlist) = target {
-      Button("Download", systemImage: "arrow.down.circle") { app.download(playlist) }
+      Button("Download", systemImage: "arrow.down.circle") { scene.download(playlist) }
     }
     if case .album(let album) = target {
-      Button("Download", systemImage: "arrow.down.circle") { app.download(album) }
+      Button("Download", systemImage: "arrow.down.circle") { scene.download(album) }
       if watch.isAppInstalled, !album.isPlaylist {
         Button("Send to Watch", systemImage: "applewatch") { watch.send(album) }
       }
@@ -75,7 +76,7 @@ struct ItemMenuItems: View {
   {
     Button(title, systemImage: systemImage) {
       Task {
-        if let text = await actions.perform(action, on: target) { app.show(text) }
+        if let text = await actions.perform(action, on: target) { scene.show(text) }
       }
     }
   }
@@ -106,8 +107,8 @@ extension View {
     contextMenu { ItemMenuItems(target: target) }
   }
 
-  /// The toast, `bottom` points above the bottom edge.
-  func toastOverlay(_ toast: AppModel.Toast?, bottom: CGFloat) -> some View {
+  /// The toast, `bottom` points above the safe area's bottom edge.
+  func toastOverlay(_ toast: SceneModel.Toast?, bottom: CGFloat) -> some View {
     overlay(alignment: .bottom) {
       if let toast {
         ToastView(toast: toast)
@@ -121,18 +122,21 @@ extension View {
 
 /// The toast at the bottom, with Undo when the action can be taken back.
 struct ToastView: View {
-  let toast: AppModel.Toast
+  let toast: SceneModel.Toast
 
-  @EnvironmentObject private var app: AppModel
+  @EnvironmentObject private var scene: SceneModel
   @Environment(\.palette) private var palette
 
   var body: some View {
     HStack(spacing: 12) {
-      Text(toast.text).font(.rowSubtitle.weight(.medium)).foregroundStyle(palette.text)
+      Text(toast.text)
+        .font(.rowSubtitle.weight(.medium))
+        .foregroundStyle(palette.text)
+        .lineLimit(2)
       Spacer(minLength: 0)
       if let undo = toast.undo {
         Button("Undo") {
-          app.dismissToast()
+          scene.dismissToast()
           undo()
         }
         .font(.rowSubtitle.weight(.semibold))
@@ -140,8 +144,13 @@ struct ToastView: View {
       }
     }
     .padding(.horizontal, 18)
-    .frame(height: 50)
+    .padding(.vertical, 8)
+    .frame(minHeight: 50)
+    .frame(maxWidth: Self.maxWidth)
     .glassEffect(.regular, in: Capsule())
     .padding(.horizontal, 16)
   }
+
+  /// On an iPad a toast stays a line's length, not the window's.
+  private static let maxWidth: CGFloat = 520
 }

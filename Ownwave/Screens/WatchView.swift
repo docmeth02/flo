@@ -8,7 +8,7 @@ import SwiftUI
 /// The paired watch: whether it answers, its room, its sign-in, whether it
 /// follows this phone's settings, what it holds, and albums to send.
 struct WatchView: View {
-  @EnvironmentObject private var app: AppModel
+  @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var albumViewModel: AlbumViewModel
   @EnvironmentObject private var player: PlayerViewModel
   @ObservedObject private var link = WatchLink.shared
@@ -43,13 +43,13 @@ struct WatchView: View {
           .padding(.horizontal, 4)
         }
       }
-      .padding(.horizontal, 16)
+      .pageMargins()
       .padding(.bottom, 24)
     }
     .scrollPosition($position)
     .navigationBarTitleDisplayMode(.inline)
     // The tour's last step points at the albums to send, below the fold.
-    .onChange(of: app.tour == .send && !suggestions.isEmpty, initial: true) {
+    .onChange(of: scene.tour == .send && !suggestions.isEmpty, initial: true) {
       if $1 { withAnimation { position.scrollTo(id: TourStep.send, anchor: .top) } }
     }
     .onChange(of: shareSettings) {
@@ -190,9 +190,9 @@ struct WatchView: View {
           HStack(alignment: .top, spacing: 12) {
             ForEach(albums) { ShelfTile(album: $0) }
           }
-          .padding(.horizontal, 16)
+          .pageMargins()
         }
-        .padding(.horizontal, -16)
+        .pageMargins(outset: true)
       }
     }
   }

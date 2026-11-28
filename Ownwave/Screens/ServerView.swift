@@ -42,7 +42,7 @@ struct ServerView: View {
             .buttonStyle(.plain)
         }
       }
-      .padding(.horizontal, 16)
+      .pageMargins()
       .padding(.bottom, 24)
     }
     .navigationBarTitleDisplayMode(.inline)
@@ -51,7 +51,7 @@ struct ServerView: View {
       Button("Cancel", role: .cancel) {}
       Button("Sign Out", role: .destructive) { auth.logout() }
     } message: {
-      Text("You will need to sign in again. Downloads stay on this iPhone.")
+      Text("You will need to sign in again. Downloads stay on this \(AppPlatform.deviceName).")
     }
   }
 

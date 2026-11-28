@@ -111,12 +111,12 @@
         }
       }
     },
-    "Sign in to Ownwave on your iPhone first.": {
+    "Sign in to Ownwave first.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Melde dich zuerst auf deinem iPhone bei Ownwave an."
+            "value": "Melde dich zuerst bei Ownwave an."
           }
         }
       }

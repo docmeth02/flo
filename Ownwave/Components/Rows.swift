@@ -92,23 +92,39 @@ extension View {
 }
 
 /// Rows on one platter with hairlines between them, as the design groups
-/// lists.
+/// lists. A list whose order matters little `flows` into two columns in a
+/// wide column, the first half on the left.
 struct Platter<Content: View>: View {
+  var flows = false
   @ViewBuilder var content: Content
 
   @Environment(\.palette) private var palette
+  @Environment(\.contentWidth) private var width
 
   var body: some View {
-    VStack(spacing: 0) {
-      Group(subviews: content) { rows in
-        ForEach(rows) { row in
-          if row.id != rows.first?.id { palette.hairline.frame(height: 1).padding(.leading, 12) }
-          row
+    Group(subviews: content) { rows in
+      if flows, PageLayout.isWide(width) {
+        let half = (rows.count + 1) / 2
+        Columns(spacing: 24) {
+          column(rows[..<half])
+        } trailing: {
+          column(rows[half...])
         }
+      } else {
+        column(rows[...])
       }
     }
     .padding(.horizontal, 12)
     .onPlatter()
+  }
+
+  private func column(_ rows: SubviewsCollection.SubSequence) -> some View {
+    VStack(spacing: 0) {
+      ForEach(rows) { row in
+        if row.id != rows.first?.id { palette.hairline.frame(height: 1).padding(.leading, 12) }
+        row
+      }
+    }
   }
 }
 

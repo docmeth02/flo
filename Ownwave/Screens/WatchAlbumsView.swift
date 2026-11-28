@@ -38,7 +38,7 @@ struct WatchAlbumsView: View {
           }
         }
       }
-      .padding(.horizontal, 16)
+      .pageMargins()
       .padding(.bottom, 24)
     }
     .navigationBarTitleDisplayMode(.inline)

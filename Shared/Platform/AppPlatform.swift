@@ -17,6 +17,9 @@ import AVFoundation
 enum AppPlatform {
   #if os(watchOS)
     static let name = "watchOS"
+    /// The name queue sync saves under, so each kind of device tells its
+    /// saves from another's.
+    static let syncClient = "watchOS"
     static let didBecomeActive = WKApplication.didBecomeActiveNotification
     static let willResignActive = WKApplication.willResignActiveNotification
     /// Cover tiles are 36 to 100 points at 2x, so 200 px is the largest the
@@ -58,7 +61,12 @@ enum AppPlatform {
       AVAudioSession.sharedInstance().activate(options: [], completionHandler: done)
     }
   #else
+    /// The platform in the transcode ClientInfo, on an iPad too.
     static let name = "iOS"
+    /// An iPad saves under a name of its own, so the iPhone offers its queue.
+    @MainActor static let syncClient = isPad ? "iPadOS" : "iOS"
+    /// This device inside a sentence: "on this iPad".
+    @MainActor static let deviceName = isPad ? "iPad" : "iPhone"
     static let didBecomeActive = UIApplication.didBecomeActiveNotification
     static let willResignActive = UIApplication.willResignActiveNotification
     /// Now Playing's cover is 322 points wide at 3x.
@@ -67,6 +75,8 @@ enum AppPlatform {
     static let recentAlbumCount = 24
     static let largestStreamCache: Int64 = 5_368_709_120
     static let keepsStartThroughInterruptions = false
+
+    @MainActor static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
     private static let path: NWPathMonitor = {
       let monitor = NWPathMonitor()

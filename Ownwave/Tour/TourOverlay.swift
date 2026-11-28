@@ -42,7 +42,7 @@ private struct TourOverlay: View {
   let step: TourStep
   let anchors: [TourStep: Anchor<CGRect>]
 
-  @EnvironmentObject private var app: AppModel
+  @EnvironmentObject private var scene: SceneModel
   @Environment(\.palette) private var palette
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   // The step the spotlight and card show. It follows `step` after the screen
@@ -55,6 +55,7 @@ private struct TourOverlay: View {
   private static let gap: CGFloat = 14
   /// Less room than this beside the element puts the card in the middle.
   private static let minRoom: CGFloat = 200
+  private static let wideCardWidth: CGFloat = 420
 
   var body: some View {
     // The outer reader only tells the safe area the overlay itself ignores.
@@ -134,6 +135,13 @@ private struct TourOverlay: View {
         edges.bottom = size.height - min(bottom, hole.minY - Self.gap)
       }
     }
+    // A wide window keeps the card narrow, under or over its element.
+    if PageLayout.isWide(size.width) {
+      let half = Self.wideCardWidth / 2
+      let center = min(max(hole?.midX ?? size.width / 2, 16 + half), size.width - 16 - half)
+      edges.leading = center - half
+      edges.trailing = size.width - center - half
+    }
     return
       card
       .frame(maxHeight: size.height - edges.top - edges.bottom, alignment: alignment)
@@ -143,7 +151,7 @@ private struct TourOverlay: View {
   private var card: some View {
     let isLast = step.next == nil
     return VStack(alignment: .leading, spacing: 6) {
-      Text("\(step.rawValue + 1) of \(TourStep.allCases.count)")
+      Text(step.position)
         .font(.counter)
         .tracking(0.1 * 11)
         .textCase(.uppercase)
@@ -158,7 +166,7 @@ private struct TourOverlay: View {
       }
       HStack {
         if !isLast {
-          Button("Skip tour") { app.tour = nil }
+          Button("Skip tour") { scene.tour = nil }
             .font(.rowSubtitle.weight(.semibold))
             .foregroundStyle(palette.secondary)
             .padding(.vertical, 10)
@@ -166,7 +174,7 @@ private struct TourOverlay: View {
         }
         Spacer()
         Button {
-          app.tour = step.next
+          scene.tour = step.next
         } label: {
           Text(isLast ? "Done" : "Next").padding(.horizontal, 22)
         }

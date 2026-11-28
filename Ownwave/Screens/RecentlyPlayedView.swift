@@ -21,7 +21,7 @@ struct RecentlyPlayedView: View {
             downloaded: Set(albumViewModel.downloadedAlbums.map(\.id)))
         }
       }
-      .padding(.horizontal, 16)
+      .pageMargins()
       .padding(.bottom, 24)
     }
     .navigationBarTitleDisplayMode(.inline)

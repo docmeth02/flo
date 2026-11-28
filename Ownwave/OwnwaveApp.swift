@@ -6,7 +6,7 @@
 import SwiftUI
 import UIKit
 
-/// Hands each background session's events to its owner: the phone's
+/// Hands each background session's events to its owner: the device's
 /// downloads or the songs on their way to the watch.
 final class AppDelegate: NSObject, UIApplicationDelegate {
   func application(
@@ -29,14 +29,53 @@ struct OwnwaveApp: App {
     // First, since an intent can run right after a launch it caused.
     PlayRequest.handler = { try await AppModel.shared.perform($0) }
     AppLaunch.warmUp()
-    _ = WatchSend.shared
-    WatchLink.shared.activate()
+    if WatchLink.isSupported {
+      _ = WatchSend.shared
+      WatchLink.shared.activate()
+    }
     WidgetPublisher.shared.start()
   }
 
   var body: some Scene {
     WindowGroup {
       RootView()
+    }
+    .commands { KeyCommands() }
+  }
+}
+
+/// The hardware keyboard's shortcuts: the transport on the app's player,
+/// Search and Settings in the window in front.
+private struct KeyCommands: Commands {
+  @ObservedObject private var player = AppModel.shared.player
+  @ObservedObject private var auth = AppModel.shared.auth
+  @FocusedObject private var scene: SceneModel?
+
+  var body: some Commands {
+    CommandMenu("Playback") {
+      // As Now Playing's buttons; a station has no songs to skip.
+      Group {
+        Button(player.isPlaying ? "Pause" : "Play", action: player.togglePlayback)
+          .keyboardShortcut(.space, modifiers: [])
+        Group {
+          Button("Next") { player.nextSong(userInitiated: true) }
+            .keyboardShortcut(.rightArrow)
+          Button("Previous", action: player.prevSong)
+            .keyboardShortcut(.leftArrow)
+        }
+        .disabled(player.isLiveRadio)
+      }
+      .disabled(!auth.isLoggedIn || player.nowPlaying == nil)
+    }
+    CommandGroup(after: .textEditing) {
+      Button("Search") { scene?.requests.send(.search) }
+        .keyboardShortcut("f")
+        .disabled(scene == nil || !auth.isLoggedIn)
+    }
+    CommandGroup(replacing: .appSettings) {
+      Button("Settings") { scene?.requests.send(.settings) }
+        .keyboardShortcut(",")
+        .disabled(scene == nil || !auth.isLoggedIn)
     }
   }
 }

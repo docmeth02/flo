@@ -6,19 +6,32 @@
 import SwiftUI
 
 /// The tab bar's accessory: the song playing, which opens Now Playing, or
-/// Play Something while nothing is queued. The system draws the glass.
+/// Play Something while nothing is queued. The system draws the glass, as
+/// wide as the column; on an iPad the content keeps a pill's width in its
+/// middle instead of spreading over it.
 struct MiniPlayer: View {
-  @EnvironmentObject private var app: AppModel
+  @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var player: PlayerViewModel
   @Environment(\.palette) private var palette
   @Environment(\.tabViewBottomAccessoryPlacement) private var placement
 
+  private static let maxWidth: CGFloat = 600
+
   var body: some View {
-    if let song = player.nowPlaying {
-      nowPlaying(song)
-    } else {
-      playSomething
+    Group {
+      if let song = player.nowPlaying {
+        nowPlaying(song)
+          .frame(maxWidth: Self.maxWidth)
+          .frame(maxWidth: .infinity)
+          .contentShape(Rectangle())
+          .onTapGesture { scene.showNowPlaying() }
+      } else {
+        playSomething.frame(maxWidth: Self.maxWidth)
+      }
     }
+    #if DEBUG
+      .task { await runDebugRadio(in: scene) }
+    #endif
   }
 
   private func nowPlaying(_ song: QueueEntity) -> some View {
@@ -49,13 +62,11 @@ struct MiniPlayer: View {
     .buttonStyle(.plain)
     .padding(.leading, isInline ? 6 : 9)
     .padding(.trailing, 8)
-    .contentShape(Rectangle())
-    .onTapGesture { app.isNowPlayingPresented = true }
   }
 
   private var playSomething: some View {
     Button {
-      Task { await app.playSomething() }
+      Task { await scene.playSomething() }
     } label: {
       HStack(spacing: 10) {
         Image(systemName: "sparkles").foregroundStyle(palette.accent)
