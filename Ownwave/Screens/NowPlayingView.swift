@@ -148,7 +148,7 @@ struct NowPlayingView: View {
       PlayerPage(song: song, tint: tint, style: .column, close: { dismiss() })
         .frame(width: 440)
         .contentShape(Rectangle())
-        .gesture(playerDrag)
+        .gesture(closeDrag)
       VStack(spacing: 0) {
         HStack(spacing: 8) {
           Text("Up Next").font(.sectionTitle)
@@ -221,6 +221,12 @@ struct NowPlayingView: View {
           dismiss()
         }
       }
+  }
+
+  /// A pull down closes, beside a queue that needs no pull up.
+  private var closeDrag: some Gesture {
+    DragGesture(minimumDistance: 10)
+      .onEnded { if damped($0) < -Self.threshold { dismiss() } }
   }
 
   private func damped(_ value: DragGesture.Value) -> CGFloat {

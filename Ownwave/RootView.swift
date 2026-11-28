@@ -52,7 +52,7 @@ enum Appearance: String, CaseIterable {
 
 /// One window: the tabs, or the sign-in while signed out.
 struct RootView: View {
-  @ObservedObject private var app = AppModel.shared
+  private let app = AppModel.shared
   @ObservedObject private var auth = AppModel.shared.auth
   @StateObject private var scene = SceneModel()
   @AppStorage(Appearance.storageKey) private var appearance = Appearance.system
@@ -130,7 +130,7 @@ struct AppTabs: View {
   var isRegular: Bool { sizeClass == .regular }
 
   /// The sidebar's playlists, in the order the Library lists them.
-  private var playlists: [Playlist] { playlistOrder.sorted(albums.playlists) }
+  private var playlists: [Playlist] { isRegular ? playlistOrder.sorted(albums.playlists) : [] }
 
   /// `tab` as the shell in use has it. Until `adapt` or a playlist's removal
   /// catches up, `tab` can name a tab the shell hides, which the system
@@ -246,8 +246,10 @@ struct AppTabs: View {
   /// it opens: an open Settings stays as it is when the window changes.
   func openSettings() {
     if isRegular {
+      // One presentation at a time: the sheet cannot open over the cover.
+      scene.isNowPlayingPresented = false
       scene.isSettingsPresented = true
-    } else {
+    } else if paths[tab]?.last != .settings {
       push(.settings)
     }
   }

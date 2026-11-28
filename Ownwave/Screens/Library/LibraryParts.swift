@@ -67,12 +67,17 @@ struct AlbumGrid: View {
   /// The albums on the device, marked as downloaded.
   var downloaded: Set<String> = []
 
+  /// The narrowest tile: two fit in a 320 pt window and on every iPhone,
+  /// five beside the sidebar.
+  static let minimumTile: CGFloat = 136
+
   @Environment(\.contentWidth) private var width
 
   var body: some View {
     let wide = PageLayout.isWide(width)
     LazyVGrid(
-      columns: [GridItem(.adaptive(minimum: 136), spacing: wide ? 18 : 14)], spacing: wide ? 22 : 18
+      columns: [GridItem(.adaptive(minimum: Self.minimumTile), spacing: wide ? 18 : 14)],
+      spacing: wide ? 22 : 18
     ) {
       ForEach(albums) { album in
         AlbumTile(album: album, mark: downloaded.contains(album.id) ? .downloaded : nil)

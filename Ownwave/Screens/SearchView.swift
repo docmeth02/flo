@@ -192,7 +192,7 @@ struct SearchView: View {
     let besideTop = isWide && top != nil ? Array(songs.prefix(Self.songsBesideTop)) : []
 
     if let top {
-      if isWide {
+      if !besideTop.isEmpty {
         Columns(ratio: 0.8, spacing: 24) {
           section("Top result") { tallTopCard(top) }
         } trailing: {

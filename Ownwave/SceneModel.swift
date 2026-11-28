@@ -80,9 +80,10 @@ final class SceneModel: ObservableObject {
     toast = nil
   }
 
-  /// Opens Now Playing, on Up Next when `queue`.
-  func showNowPlaying(queue: Bool = false) {
-    showsQueue = queue
+  /// Opens Now Playing on the player, in place of Settings.
+  func showNowPlaying() {
+    isSettingsPresented = false
+    showsQueue = false
     isNowPlayingPresented = true
   }
 

@@ -33,7 +33,7 @@ enum TourStep: CaseIterable {
     case .peek:
       // An iPad shows the queue beside or under the player.
       AppPlatform.isPad
-        ? "What plays next. Drag a song to move it in the queue, swipe it away to remove it."
+        ? "What plays next. Drag a song to move it or swipe it away; with the iPad upright, tap Up Next first to open the queue."
         : "Pull up past the player to see and edit the queue."
     case .taste:
       "What Play Something learns from: 60 days of plays, likes, ratings and skips. Plays, likes and ratings live on your server, so the watch uses the same taste. Anything here can be undone."

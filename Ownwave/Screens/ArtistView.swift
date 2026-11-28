@@ -82,6 +82,9 @@ struct ArtistView: View {
       Text(artist.name)
         .font(isWide ? Self.wideName : .pageTitle)
         .tracking(-0.02 * (isWide ? 56 : 34))
+        // At the wide size a long name shrinks before it fills the screen.
+        .lineLimit(isWide ? 2 : nil)
+        .minimumScaleFactor(isWide ? 0.5 : 1)
         .foregroundStyle(tint)
       Text(meta)
         .font(.rowSubtitle)
@@ -145,7 +148,7 @@ struct ArtistView: View {
       SectionTitle("Albums")
       LazyVGrid(
         columns: columns.map { Array(repeating: GridItem(.flexible(), spacing: 14), count: $0) }
-          ?? [GridItem(.adaptive(minimum: 136), spacing: 14)],
+          ?? [GridItem(.adaptive(minimum: AlbumGrid.minimumTile), spacing: 14)],
         spacing: 14
       ) {
         ForEach(albums) { album in
