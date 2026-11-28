@@ -103,9 +103,10 @@ struct LoginView: View {
       .scrollBounceBehavior(.basedOnSize)
       .scrollPosition($scrollPosition)
       // The keyboard took room: in a wide window, where the button follows
-      // the fields, it is brought into view above the keyboard.
+      // the fields, it is brought into view above the keyboard with the last
+      // field. An earlier field keeps its own place in view.
       .onChange(of: proxy.size.height) {
-        guard isWide, focus != nil else { return }
+        guard isWide, focus == .password else { return }
         withAnimation { scrollPosition.scrollTo(id: Self.submitID, anchor: .bottom) }
       }
     }
