@@ -5,7 +5,7 @@
 
 import SwiftUI
 
-/// Searches the artists, albums, playlists and songs already on the phone,
+/// Searches the artists, albums, playlists and songs already on the device,
 /// so it works offline; the artist, album and playlist lists are refreshed
 /// as the Library does. The best match leads as the top result; pinned
 /// items come first in their section, marked with a pin.
@@ -94,7 +94,7 @@ struct SearchView: View {
       albums.fetch(.albums)
       albums.fetch(.playlists)
       // Read on every return, so a library synced meanwhile is searched. A
-      // new phone has no song library before its first mix, so Search syncs
+      // new device has no song library before its first mix, so Search syncs
       // it then.
       var library = await SmartPlaybackService.shared.loadCachedLibrary().songs
       if library.isEmpty, ConnectivityMonitor.shared.canReachServer {
@@ -213,7 +213,9 @@ struct SearchView: View {
       section("Albums") {
         if isWide {
           LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: 120), spacing: 16)], alignment: .leading,
+            columns: [
+              GridItem(.adaptive(minimum: AlbumGrid.smallTile), spacing: AlbumGrid.smallTileSpacing)
+            ], alignment: .leading,
             spacing: 18
           ) {
             ForEach(albumTargets) { albumTile($0) }

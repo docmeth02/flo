@@ -34,6 +34,9 @@ struct HomeView: View {
 
   private var isWide: Bool { PageLayout.isWide(width) }
 
+  /// The shape of Home's cards.
+  private static let card = RoundedRectangle(cornerRadius: 24, style: .continuous)
+
   var body: some View {
     ScrollView {
       VStack(spacing: 26) {
@@ -101,7 +104,7 @@ struct HomeView: View {
       playSomething
     }
     .background(palette.surface)
-    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+    .clipShape(Self.card)
   }
 
   /// The wide column's cards: the loaded song beside Play Something, the
@@ -110,13 +113,11 @@ struct HomeView: View {
   private var cards: some View {
     VStack(spacing: 16) {
       if let offer = queueSync.offer {
-        ContinueCard(offer: offer)
-          .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        ContinueCard(offer: offer).clipShape(Self.card)
       }
       if player.nowPlaying != nil {
         Columns(ratio: 1.7) {
-          NowPlayingCard()
-            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+          NowPlayingCard().clipShape(Self.card)
         } trailing: {
           playSomethingCard
         }
@@ -190,7 +191,7 @@ struct HomeView: View {
       .padding(18)
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
       .background(palette.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-      .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+      .contentShape(Self.card)
     }
   }
 
@@ -248,7 +249,8 @@ struct HomeView: View {
           // One row, as many covers as fit; See all has the rest.
           let count = Self.recentColumns(in: width)
           LazyVGrid(
-            columns: Array(repeating: GridItem(.flexible(), spacing: 16), count: count),
+            columns: Array(
+              repeating: GridItem(.flexible(), spacing: AlbumGrid.smallTileSpacing), count: count),
             alignment: .leading
           ) {
             ForEach(albumViewModel.recentAlbums.prefix(count)) { AlbumTile(album: $0) }
@@ -266,11 +268,12 @@ struct HomeView: View {
     }
   }
 
-  /// The covers of at least 120 pt, 16 apart, that fit in one row: six in
-  /// the column beside the sidebar, five in a portrait window.
+  /// The small covers that fit in one row: six in the column beside the
+  /// sidebar, five in a portrait window.
   private static func recentColumns(in width: CGFloat) -> Int {
     let room = width - 2 * PageLayout.margin(width)
-    return max(1, Int((room + 16) / (120 + 16)))
+    let spacing = AlbumGrid.smallTileSpacing
+    return max(1, Int((room + spacing) / (AlbumGrid.smallTile + spacing)))
   }
 
   @ViewBuilder private var likedSection: some View {

@@ -137,27 +137,19 @@ struct AlbumView: View {
 
   // MARK: - Tracks
 
-  /// On a platter, or in a wide column bare under the cover's gradient.
+  /// In a wide column they sit bare under the cover's gradient.
   @ViewBuilder private var tracks: some View {
     if !loader.songs.isEmpty {
-      if isWide {
-        VStack(spacing: 0) { trackRows }
-      } else {
-        Platter { trackRows }
+      TrackList {
+        ForEach(Array(loader.songs.enumerated()), id: \.element.id) { index, song in
+          TrackRow(
+            number: song.trackNumber, song: song, tint: tint,
+            menu: .song(song, context: album.name, isFromPlaylist: false)
+          ) {
+            scene.play(loadedAlbum, startingAt: index)
+          }
+        }
       }
-    }
-  }
-
-  private var trackRows: some View {
-    ForEach(Array(loader.songs.enumerated()), id: \.element.id) { index, song in
-      TrackRow(
-        number: song.trackNumber, song: song, tint: tint,
-        menu: .song(song, context: album.name, isFromPlaylist: false)
-      ) {
-        scene.play(loadedAlbum, startingAt: index)
-      }
-      // The platter draws its own.
-      .hairlineAbove(isWide && index > 0)
     }
   }
 }

@@ -84,27 +84,18 @@ struct PlaylistView: View {
     CollectionActions(playlist: loaded, reload: loader.reload)
   }
 
-  /// On a platter, or in a wide column bare beside the header.
   @ViewBuilder private var songs: some View {
     if !loader.songs.isEmpty {
-      if isWide {
-        VStack(spacing: 0) { songRows }
-      } else {
-        Platter { songRows }
+      TrackList {
+        // A playlist can hold a song twice.
+        ForEach(Array(loader.songs.enumerated()), id: \.offset) { index, song in
+          PlaylistTrackRow(
+            song: song, menu: .song(song, context: playlist.name, isFromPlaylist: true)
+          ) {
+            scene.play(Album(from: loaded), startingAt: index)
+          }
+        }
       }
-    }
-  }
-
-  private var songRows: some View {
-    // A playlist can hold a song twice.
-    ForEach(Array(loader.songs.enumerated()), id: \.offset) { index, song in
-      PlaylistTrackRow(
-        song: song, menu: .song(song, context: playlist.name, isFromPlaylist: true)
-      ) {
-        scene.play(Album(from: loaded), startingAt: index)
-      }
-      // The platter draws its own.
-      .hairlineAbove(isWide && index > 0)
     }
   }
 }

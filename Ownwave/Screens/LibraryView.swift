@@ -43,7 +43,7 @@ struct LibraryView: View {
   /// chip, without the chips.
   var isSection = false
   @State private var cachedSongs: [Song] = []
-  /// Songs on the phone per downloaded album, counted when Downloads shows
+  /// Songs on the device per downloaded album, counted when Downloads shows
   /// and when the list or an album changes.
   @State private var songCounts: [String: Int] = [:]
   /// The downloads folder, measured as Settings measures it.
@@ -218,7 +218,7 @@ struct LibraryView: View {
           .buttonStyle(PlatterButtonStyle(height: 50))
         }
         // As wide as an album's buttons, not the column's.
-        .frame(maxWidth: PageLayout.isWide(width) ? 300 : .infinity)
+        .frame(maxWidth: PageLayout.isWide(width) ? PageLayout.headerColumn : .infinity)
         .frame(maxWidth: .infinity, alignment: .leading)
       }
       LazyPlatter {

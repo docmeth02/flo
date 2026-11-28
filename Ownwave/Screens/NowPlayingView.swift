@@ -25,7 +25,7 @@ struct NowPlayingView: View {
 
   @State private var shades: CoverShades?
   /// The damped drag on the player; positive toward the queue. A gesture
-  /// state, so an interrupted pull (the phone locked mid-drag) springs back.
+  /// state, so an interrupted pull (the device locked mid-drag) springs back.
   @GestureState(resetTransaction: Transaction(animation: .spring(duration: 0.4)))
   private var drag: CGFloat = 0
   /// The closed panel's height under the player, which the player keeps
@@ -45,9 +45,13 @@ struct NowPlayingView: View {
     /// wide window.
     case under
 
+    /// The narrowest landscape window with room for the panel beside the
+    /// player.
+    private static let besideWidth: CGFloat = 900
+
     init(_ size: CGSize, hasQueue: Bool) {
       let isTall = size.height >= size.width
-      if hasQueue, !isTall, size.width >= 900 {
+      if hasQueue, !isTall, size.width >= Self.besideWidth {
         self = .beside
       } else if PageLayout.isWide(size.width), isTall || !hasQueue {
         self = .under
@@ -151,17 +155,15 @@ struct NowPlayingView: View {
         .gesture(closeDrag)
       VStack(spacing: 0) {
         HStack(spacing: 8) {
-          Text("Up Next").font(.sectionTitle)
-          Spacer(minLength: 8)
-          Text(player.upNextSource).font(.meta).foregroundStyle(palette.secondary).lineLimit(1)
+          PanelTitle(detail: player.upNextSource)
           RoutePicker()
           SongMenu(song: song)
         }
-        .padding(.horizontal, EdgeInsets.panelMargin)
+        .padding(.horizontal, UpNextPanel.margin)
         .padding(.top, 16)
         .tourAnchor(.peek)
         UpNextList(
-          tint: tint, mode: .panel(backdrop: backdropTop), insets: .upNextPanel(top: 12),
+          tint: tint, mode: .panel(backdrop: backdropTop), insets: UpNextPanel.listInsets(top: 12),
           close: nil)
       }
       .upNextPanel()
@@ -292,11 +294,11 @@ private struct PlayerPage: View {
     }
   }
 
-  /// The cover's largest side: the phone's, the design's beside the queue,
-  /// and its portrait one.
+  /// The cover's largest side: a narrow column's, the design's beside the
+  /// queue, and its portrait one.
   private var coverSide: CGFloat {
     switch style {
-    case .page: 345
+    case .page: CoverColumn.narrowWidth
     case .column: 400
     case .wide: 580
     }
@@ -636,7 +638,7 @@ private struct UnderPanel: View {
       header
       if isOpen {
         UpNextList(
-          tint: tint, mode: .panel(backdrop: backdrop), insets: .upNextPanel(top: 4),
+          tint: tint, mode: .panel(backdrop: backdrop), insets: UpNextPanel.listInsets(top: 4),
           close: { show(false) }
         )
         .transition(.opacity)
@@ -665,14 +667,10 @@ private struct UnderPanel: View {
       Capsule()
         .fill(palette.secondary.opacity(0.45))
         .frame(width: 40, height: 5)
-      HStack(alignment: .firstTextBaseline) {
-        Text("Up Next").font(.sectionTitle)
-        Spacer(minLength: 8)
-        Text(summary).font(.meta).foregroundStyle(palette.secondary).lineLimit(1)
-      }
+      HStack(alignment: .firstTextBaseline) { PanelTitle(detail: summary) }
     }
     .padding(.top, 10)
-    .padding(.horizontal, EdgeInsets.panelMargin)
+    .padding(.horizontal, UpNextPanel.margin)
     .padding(.bottom, 6)
     .contentShape(Rectangle())
     .onTapGesture { show(!isOpen) }
@@ -692,14 +690,7 @@ private struct UnderPanel: View {
   private var preview: some View {
     let next = Array(player.upNext.prefix(Self.shown))
     return VStack(alignment: .leading, spacing: 0) {
-      if next.isEmpty {
-        Text(UpNextList.endOfQueue)
-          .font(.rowSubtitle)
-          .foregroundStyle(palette.secondary)
-          .multilineTextAlignment(.center)
-          .frame(maxWidth: .infinity)
-          .padding(.vertical, 20)
-      }
+      if next.isEmpty { EndOfQueue().padding(.vertical, 20) }
       ForEach(next, id: \.objectID) { entry in
         if entry != next.first {
           Rectangle()
@@ -712,7 +703,7 @@ private struct UnderPanel: View {
           .padding(.horizontal, UpNextRow.margin)
       }
     }
-    .padding(.horizontal, EdgeInsets.panelMargin)
+    .padding(.horizontal, UpNextPanel.margin)
     .padding(.bottom, 8)
   }
 
@@ -728,6 +719,31 @@ private struct UnderPanel: View {
   }
 }
 
+/// "Up Next" and a line about the queue, spread across an Up Next panel's
+/// title row; the row brings its alignment and what follows them.
+private struct PanelTitle: View {
+  let detail: String
+
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    Text("Up Next").font(.sectionTitle)
+    Spacer(minLength: 8)
+    Text(detail).font(.meta).foregroundStyle(palette.secondary).lineLimit(1)
+  }
+}
+
+/// The Up Next panel's measures.
+private enum UpNextPanel {
+  /// The side margin, for the panel's header and its list.
+  static let margin: CGFloat = 20
+
+  /// The list's insets, under the panel's header.
+  static func listInsets(top: CGFloat) -> EdgeInsets {
+    EdgeInsets(top: top, leading: margin, bottom: 20, trailing: margin)
+  }
+}
+
 extension View {
   /// The Up Next panel's glass, inside which its list scrolls.
   fileprivate func upNextPanel() -> some View {
@@ -736,24 +752,16 @@ extension View {
   }
 }
 
-extension EdgeInsets {
-  /// The Up Next panel's side margin, for its header and its list.
-  fileprivate static let panelMargin: CGFloat = 20
-
-  /// The list's insets in an Up Next panel, under the panel's header.
-  fileprivate static func upNextPanel(top: CGFloat) -> EdgeInsets {
-    EdgeInsets(top: top, leading: panelMargin, bottom: 20, trailing: panelMargin)
-  }
-}
-
 /// The cover over the song's controls in a column as wide as the cover. The
 /// cover takes the height the controls leave, up to its largest side, so a
 /// short window shrinks it before any control clips; the controls keep a
-/// phone's width at least.
+/// narrow column's width at least.
 private struct CoverColumn: Layout {
   let spacing: CGFloat
 
-  private static let minWidth: CGFloat = 345
+  /// A narrow column's width: the cover's largest side there, and the
+  /// least width of the controls under a larger cover.
+  static let narrowWidth: CGFloat = 345
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
     let (side, width) = measure(proposal, subviews)
@@ -786,11 +794,11 @@ private struct CoverColumn: Layout {
   ) {
     guard let cover = subviews.first else { return (0, 0) }
     let available = proposal.replacingUnspecifiedDimensions(
-      by: CGSize(width: Self.minWidth, height: .infinity))
+      by: CGSize(width: Self.narrowWidth, height: .infinity))
     let largest = cover.sizeThatFits(ProposedViewSize(width: available.width, height: nil)).width
     let room = available.height - controlsHeight(min(largest, available.width), subviews)
     let side = max(min(largest, room), 0)
-    return (side, min(max(side, Self.minWidth), available.width))
+    return (side, min(max(side, Self.narrowWidth), available.width))
   }
 
   private func controlsHeight(_ width: CGFloat, _ subviews: Subviews) -> CGFloat {
@@ -853,7 +861,7 @@ private struct Scrubber: View {
   @State private var dragged: Double?
   // Decided when a drag starts: sideways seeks, up or down is the pager's.
   @State private var seeks: Bool?
-  // A gesture state, so a drag the system cancels (the phone locked
+  // A gesture state, so a drag the system cancels (the device locked
   // mid-drag) lets go of the knob without seeking.
   @GestureState private var isDragging = false
 

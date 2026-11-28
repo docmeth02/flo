@@ -71,13 +71,18 @@ struct AlbumGrid: View {
   /// five beside the sidebar.
   static let minimumTile: CGFloat = 136
 
+  /// The smaller covers of a wide column's single rows, Recently Played on
+  /// Home and Search's albums: at least this wide, `smallTileSpacing` apart.
+  static let smallTile: CGFloat = 120
+  static let smallTileSpacing: CGFloat = 16
+
   @Environment(\.contentWidth) private var width
 
   var body: some View {
-    let wide = PageLayout.isWide(width)
+    let isWide = PageLayout.isWide(width)
     LazyVGrid(
-      columns: [GridItem(.adaptive(minimum: Self.minimumTile), spacing: wide ? 18 : 14)],
-      spacing: wide ? 22 : 18
+      columns: [GridItem(.adaptive(minimum: Self.minimumTile), spacing: isWide ? 18 : 14)],
+      spacing: isWide ? 22 : 18
     ) {
       ForEach(albums) { album in
         AlbumTile(album: album, mark: downloaded.contains(album.id) ? .downloaded : nil)
@@ -207,13 +212,39 @@ struct HeaderColumns<Header: View, Songs: View>: View {
         header.padding(.bottom, 24)
       }
       .scrollBounceBehavior(.basedOnSize)
-      .frame(width: 300)
+      .frame(width: PageLayout.headerColumn)
       ScrollView {
         songs.padding(.bottom, 24)
       }
     }
     .pageMargins()
     .padding(.top, 16)
+  }
+}
+
+extension PageLayout {
+  /// The width of a `HeaderColumns` header, which Liked's Play and Shuffle
+  /// match in a wide column.
+  static let headerColumn: CGFloat = 300
+}
+
+/// An album's or playlist's songs: on a platter, or in a wide column bare
+/// beside the header, with the platter's hairline between them.
+struct TrackList<Rows: View>: View {
+  @ViewBuilder var rows: Rows
+
+  @Environment(\.contentWidth) private var width
+
+  var body: some View {
+    if PageLayout.isWide(width) {
+      Group(subviews: rows) { rows in
+        VStack(spacing: 0) {
+          ForEach(rows) { row in row.hairlineAbove(row.id != rows.first?.id) }
+        }
+      }
+    } else {
+      Platter { rows }
+    }
   }
 }
 

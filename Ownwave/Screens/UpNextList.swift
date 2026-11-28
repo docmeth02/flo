@@ -39,13 +39,6 @@ struct UpNextList: View {
   @Environment(\.palette) private var palette
   @Environment(\.colorScheme) private var scheme
 
-  /// What the queue's end says, here and on the panel under the player.
-  static var endOfQueue: String {
-    UserDefaultsManager.keepPlaying
-      ? "Nothing up next. Keep Playing will continue with Smart Shuffle."
-      : "Nothing up next."
-  }
-
   var body: some View {
     QueueCollection(
       upNext: Array(player.upNext), tint: tint, mode: mode,
@@ -358,12 +351,7 @@ private struct UpNextHeader: View {
           .padding(.top, 22)
           .padding(.bottom, 8)
       } else {
-        Text(UpNextList.endOfQueue)
-          .font(.rowSubtitle)
-          .foregroundStyle(palette.secondary)
-          .multilineTextAlignment(.center)
-          .frame(maxWidth: .infinity)
-          .padding(.top, 38)
+        EndOfQueue().padding(.top, 38)
       }
     }
   }
@@ -406,6 +394,25 @@ private struct UpNextHeader: View {
     .padding(.trailing, 8)
     .contentShape(Rectangle())
     .onTapGesture { close?() }
+  }
+}
+
+/// What the queue's end says, in the list and on the panel under the player.
+struct EndOfQueue: View {
+  @Environment(\.palette) private var palette
+
+  private var text: String {
+    UserDefaultsManager.keepPlaying
+      ? "Nothing up next. Keep Playing will continue with Smart Shuffle."
+      : "Nothing up next."
+  }
+
+  var body: some View {
+    Text(text)
+      .font(.rowSubtitle)
+      .foregroundStyle(palette.secondary)
+      .multilineTextAlignment(.center)
+      .frame(maxWidth: .infinity)
   }
 }
 

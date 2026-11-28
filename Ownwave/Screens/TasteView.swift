@@ -84,12 +84,15 @@ struct TasteView: View {
           PageTitle("Your Taste")
           segments.fixedSize()
         }
-        VStack(spacing: 18) {
-          PageTitle("Your Taste")
-          segments
-        }
+        stacked
       }
     } else {
+      stacked
+    }
+  }
+
+  private var stacked: some View {
+    VStack(spacing: 18) {
       PageTitle("Your Taste")
       segments
     }
@@ -325,7 +328,7 @@ private struct TasteProfile: View {
     ]
   }
 
-  /// The treemap stays narrow on a phone; in a wide column it takes the
+  /// The treemap stays narrow in a narrow column; in a wide one it takes the
   /// card's width.
   private func soundCard(isWide: Bool) -> some View {
     VStack(spacing: 10) {
