@@ -56,7 +56,7 @@ struct TasteView: View {
       .padding(.top, 8)
       .padding(.bottom, 24)
     }
-    .toolbar(.hidden, for: .navigationBar)
+    .tabRootNavigationBar()
     // A mix played while the tab is open changes the recipe, a rating the
     // lists, and Now Playing closes with what was skipped in it. The load
     // asks the server nothing.

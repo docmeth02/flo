@@ -31,6 +31,19 @@ extension View {
   /// `outset`, pulls a horizontal scroller out over them to the column's
   /// edges, its content keeping them.
   func pageMargins(outset: Bool = false) -> some View { modifier(PageMargins(outset: outset)) }
+
+  /// A tab's root screen, which draws its own title. Its navigation bar is
+  /// hidden in a compact window; in a regular one it stays, empty, since the
+  /// tab bar at the top sits in it and the screen has to start below.
+  func tabRootNavigationBar() -> some View { modifier(TabRootNavigationBar()) }
+}
+
+private struct TabRootNavigationBar: ViewModifier {
+  @Environment(\.horizontalSizeClass) private var sizeClass
+
+  func body(content: Content) -> some View {
+    content.toolbar(sizeClass == .regular ? .visible : .hidden, for: .navigationBar)
+  }
 }
 
 private struct MeasuresContentWidth: ViewModifier {

@@ -75,7 +75,7 @@ struct SearchView: View {
         .background(palette.background)
     }
     .scrollDismissesKeyboard(.immediately)
-    .toolbar(.hidden, for: .navigationBar)
+    .tabRootNavigationBar()
     .onAppear {
       #if DEBUG
         applyDebugQuery()

@@ -44,7 +44,7 @@ struct HomeView: View {
       .padding(.top, 8)
       .padding(.bottom, 24)
     }
-    .toolbar(.hidden, for: .navigationBar)
+    .tabRootNavigationBar()
     // Again as the lists arrive: right after signing in there is no cache to
     // read yet. And once the server answers, since a missing list is only
     // asked for then.
