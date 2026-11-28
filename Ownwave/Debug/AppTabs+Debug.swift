@@ -10,7 +10,8 @@
   // settings|server|watch|watchalbums|recent|album|artist|playlist|nowplaying|
   // widgets|login-error opens that screen
   // once the library answered (album, artist and playlist: the first of each,
-  // or the one named by FLO_DEBUG_SCREEN_ID), for screenshots.
+  // or the one named by FLO_DEBUG_SCREEN_ID), for screenshots; =toast shows a
+  // long toast with Undo.
   extension AppTabs {
     // FLO_DEBUG_INTENT=1 runs the Play Something intent three seconds after
     // launch, FLO_DEBUG_INTENT=artist:<name> the Play Artist intent for the
@@ -122,6 +123,10 @@
           pushOnHome(.playlist(playlist))
         }
       case "nowplaying": scene.showNowPlaying()
+      case "toast":
+        scene.show(
+          "Skip undone on this \(AppPlatform.deviceName) · Rondo of Nightmare (Live at Wembley)"
+        ) {}
       default: break
       }
       debugLog("screen hook: \(screen)")
