@@ -89,7 +89,7 @@ struct RemoteQueue: Equatable {
   /// A queue another device saved, for the user to take over or turn down.
   struct Offer: Equatable, Identifiable {
     let queue: RemoteQueue
-    /// "iPhone", "Apple Watch", or the client that saved it.
+    /// "iPhone", "iPad", "Apple Watch", or the client that saved it.
     let device: String
     let accountKey: String
 
@@ -132,8 +132,8 @@ struct RemoteQueue: Equatable {
   }
 
   /// The client name a save goes by, which the server keeps as its
-  /// `changedBy`: "Ownwave iOS", "Ownwave watchOS".
-  static let client = client(platform: AppPlatform.name)
+  /// `changedBy`: "Ownwave iOS", "Ownwave iPadOS", "Ownwave watchOS".
+  static let client = client(platform: AppPlatform.syncClient)
   static let debounce: Duration = .seconds(5)
   /// A fetch that is not asked for by the user waits this long after the last.
   static let fetchInterval: TimeInterval = 60
@@ -398,10 +398,12 @@ struct RemoteQueue: Equatable {
 extension PlayQueueSync {
   nonisolated static func client(platform: String) -> String { "\(AppMeta.name) \(platform)" }
 
-  /// "iPhone" or "Apple Watch" for a save by Ownwave, else the client's name.
+  /// "iPhone", "iPad" or "Apple Watch" for a save by Ownwave, else the
+  /// client's name.
   nonisolated static func device(_ changedBy: String) -> String {
     switch changedBy {
     case client(platform: "iOS"): "iPhone"
+    case client(platform: "iPadOS"): "iPad"
     case client(platform: "watchOS"): "Apple Watch"
     default: changedBy
     }

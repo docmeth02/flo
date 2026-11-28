@@ -52,6 +52,7 @@ final class QueueSyncTests: XCTestCase {
 
   private let watch = PlayQueueSync.client(platform: "watchOS")
   private let phone = PlayQueueSync.client(platform: "iOS")
+  private let pad = PlayQueueSync.client(platform: "iPadOS")
 
   private func remote(
     _ ids: [String], at index: Int = 0, position: Double = 133, changed: String = "t2",
@@ -64,10 +65,10 @@ final class QueueSyncTests: XCTestCase {
 
   private func decide(
     _ queue: RemoteQueue, playing: Bool = false, handled: String? = "t1",
-    tail: [String?] = ["x"], position: Double = 0
+    tail: [String?] = ["x"], position: Double = 0, here: String? = nil
   ) -> PlayQueueSync.Decision {
     PlayQueueSync.decide(
-      queue, client: phone, account: "k", isPlaying: playing, handled: handled, localTail: tail,
+      queue, client: here ?? phone, account: "k", isPlaying: playing, handled: handled, localTail: tail,
       localPosition: position)
   }
 
@@ -122,8 +123,23 @@ final class QueueSyncTests: XCTestCase {
 
   func testDevicesByClientName() {
     XCTAssertEqual(PlayQueueSync.device(phone), "iPhone")
+    XCTAssertEqual(PlayQueueSync.device(pad), "iPad")
     XCTAssertEqual(PlayQueueSync.device(watch), "Apple Watch")
     XCTAssertEqual(PlayQueueSync.device("feishin"), "feishin")
+  }
+
+  /// The iPhone and the iPad save under names of their own, so each offers
+  /// the other's queue and keeps its own to itself.
+  func testPhoneAndPadOfferEachOthersQueue() {
+    guard case .offer(let fromPad) = decide(remote(["a"], by: pad)) else {
+      return XCTFail("no offer of the iPad's queue")
+    }
+    XCTAssertEqual(fromPad.snapshot.entries.first?.contextName, "Continue from iPad")
+    guard case .offer(let fromPhone) = decide(remote(["a"], by: phone), here: pad) else {
+      return XCTFail("no offer of the iPhone's queue")
+    }
+    XCTAssertEqual(fromPhone.device, "iPhone")
+    XCTAssertEqual(reason(decide(remote(["a"], by: pad), here: pad)), .savedHere)
   }
 
   func testRemoteQueueFromTheServersAnswer() throws {
