@@ -66,7 +66,7 @@ struct AlbumGrid: View {
   var downloaded: Set<String> = []
 
   var body: some View {
-    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 14)], spacing: 18) {
+    LazyVGrid(columns: [GridItem(.adaptive(minimum: 136), spacing: 14)], spacing: 18) {
       ForEach(albums) { album in
         AlbumTile(album: album, mark: downloaded.contains(album.id) ? .downloaded : nil)
       }

@@ -205,7 +205,10 @@ struct AppTabs: View {
     .onChange(of: albums.playlists.map(\.id)) { leaveRemovedPlaylist($1) }
     .onReceive(scene.requests) { request in
       switch request {
-      case .search: tab = .search
+      case .search:
+        scene.isNowPlayingPresented = false
+        scene.isSettingsPresented = false
+        show(.search)
       case .settings: openSettings()
       }
     }
@@ -327,7 +330,9 @@ struct AppTabs: View {
             ?? albums.first(where: { $0.id == id })
         else { return }
         scene.isNowPlayingPresented = false
-        show(.home, .album(album))
+        scene.isSettingsPresented = false
+        tab = .home
+        paths[.home, default: []].append(.album(album))
       }
     default: break
     }

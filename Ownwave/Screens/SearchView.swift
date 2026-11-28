@@ -82,6 +82,8 @@ struct SearchView: View {
       #endif
       if query.isEmpty { isFieldFocused = true }
     }
+    // Command-F, also while the tab is in front.
+    .onReceive(scene.requests) { if $0 == .search { isFieldFocused = true } }
     .artistRadio(radio)
     .task {
       albums.fetch(.artists)

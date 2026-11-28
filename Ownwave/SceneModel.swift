@@ -44,17 +44,23 @@ final class SceneModel: ObservableObject {
   private var app: AppModel { .shared }
   private var player: PlayerViewModel { app.player }
   private var toastDismissal: Task<Void, Never>?
+  private var logout: AnyCancellable?
 
   init() {
-    // A logout ends a tour; `tourSeen` is only set at its end, so it starts
-    // over after the next login instead of halfway. What the window
-    // presented was the signed-out account's.
-    AppModel.onLogout { [weak self] in
-      self?.tour = nil
-      self?.isNowPlayingPresented = false
-      self?.isSettingsPresented = false
-      self?.dismissToast()
-    }
+    // Ends with the window, unlike `AppModel.onLogout`.
+    logout = NotificationCenter.default.publisher(for: .didLogout)
+      .receive(on: DispatchQueue.main)
+      .sink { [weak self] _ in MainActor.assumeIsolated { self?.signedOut() } }
+  }
+
+  /// A logout ends a tour; `tourSeen` is only set at its end, so it starts
+  /// over after the next login instead of halfway. What the window presented
+  /// was the signed-out account's.
+  private func signedOut() {
+    tour = nil
+    isNowPlayingPresented = false
+    isSettingsPresented = false
+    dismissToast()
   }
 
   /// Shows `text` at the bottom for a few seconds, with Undo when given.
