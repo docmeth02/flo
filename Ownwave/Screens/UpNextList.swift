@@ -7,30 +7,50 @@ import CoreData
 import SwiftUI
 import UIKit
 
-/// The second page: the song playing and the songs after it in play order on
-/// one platter, with drag handles to reorder them and a swipe to remove one
-/// with Undo. SwiftUI's List shows reorder handles only in edit mode, where
-/// swipe actions are off, so the page is a UIKit list of SwiftUI rows. The
-/// header and the playing song scroll with the rows, and a pull down at the
-/// top returns to the player.
+/// The song playing and the songs after it in play order, with drag handles
+/// to reorder them and a swipe to remove one with Undo. SwiftUI's List shows
+/// reorder handles only in edit mode, where swipe actions are off, so this is
+/// a UIKit list of SwiftUI rows. The playing song scrolls with the rows.
 struct UpNextList: View {
-  let tint: Color
-  /// What the page keeps clear at its top and bottom.
-  let insets: EdgeInsets
-  /// The list goes back to its top while the player shows.
-  let isShown: Bool
-  let showPlayer: () -> Void
+  enum Mode: Equatable {
+    /// Now Playing's second page, under a header that returns to the player,
+    /// with the rows on a platter. It goes back to its top while the player
+    /// shows.
+    case page(isShown: Bool)
+    /// A glass panel beside or under the player, which brings its own header;
+    /// the song playing sits on `backdrop`.
+    case panel(backdrop: Color)
 
-  @EnvironmentObject private var app: AppModel
+    var isPanel: Bool {
+      if case .panel = self { true } else { false }
+    }
+  }
+
+  let tint: Color
+  let mode: Mode
+  /// What the list keeps clear at its edges.
+  let insets: EdgeInsets
+  /// Back to the player: the page's chevron, a tap on the song playing, and
+  /// a pull down at the top. Nil where the player shows beside the list.
+  let close: (() -> Void)?
+
+  @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var player: PlayerViewModel
   @Environment(\.palette) private var palette
   @Environment(\.colorScheme) private var scheme
 
+  /// What the queue's end says, here and on the panel under the player.
+  static var endOfQueue: String {
+    UserDefaultsManager.keepPlaying
+      ? "Nothing up next. Keep Playing will continue with Smart Shuffle."
+      : "Nothing up next."
+  }
+
   var body: some View {
     QueueCollection(
-      upNext: Array(player.upNext), tint: tint,
-      palette: palette, scheme: scheme, insets: insets, isShown: isShown, app: app,
-      player: player, showPlayer: showPlayer)
+      upNext: Array(player.upNext), tint: tint, mode: mode,
+      palette: palette, scheme: scheme, insets: insets, scene: scene,
+      player: player, close: close)
   }
 }
 
@@ -39,13 +59,13 @@ struct UpNextList: View {
 private struct QueueCollection: UIViewRepresentable {
   let upNext: [QueueEntity]
   let tint: Color
+  let mode: UpNextList.Mode
   let palette: Palette
   let scheme: ColorScheme
   let insets: EdgeInsets
-  let isShown: Bool
-  let app: AppModel
+  let scene: SceneModel
   let player: PlayerViewModel
-  let showPlayer: () -> Void
+  let close: (() -> Void)?
 
   func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -91,10 +111,10 @@ private struct QueueCollection: UIViewRepresentable {
       guard let view = collectionView, let dataSource else { return }
       let inset = UIEdgeInsets(top: new.insets.top, left: 0, bottom: new.insets.bottom, right: 0)
       if view.contentInset != inset { view.contentInset = inset }
-      if old.isShown, !new.isShown {
+      if old.mode == .page(isShown: true), new.mode == .page(isShown: false) {
         view.setContentOffset(CGPoint(x: 0, y: -inset.top), animated: false)
       }
-      if old.scheme != new.scheme {
+      if old.scheme != new.scheme || old.insets != new.insets {
         view.setCollectionViewLayout(makeLayout(), animated: false)
       }
       applyQueue(animated: animated)
@@ -143,8 +163,10 @@ private struct QueueCollection: UIViewRepresentable {
         }
         let section = NSCollectionLayoutSection.list(using: config, layoutEnvironment: environment)
         section.contentInsetsReference = .none
-        section.contentInsets = NSDirectionalEdgeInsets(
-          top: 0, leading: 16, bottom: 0, trailing: 16)
+        if let self {
+          section.contentInsets = NSDirectionalEdgeInsets(
+            top: 0, leading: list.insets.leading, bottom: 0, trailing: list.insets.trailing)
+        }
         return section
       }
     }
@@ -156,7 +178,7 @@ private struct QueueCollection: UIViewRepresentable {
         [weak self] cell, _, _ in
         guard let self else { return }
         cell.contentConfiguration = UIHostingConfiguration {
-          UpNextHeader(tint: self.list.tint, showPlayer: self.list.showPlayer)
+          UpNextHeader(tint: self.list.tint, mode: self.list.mode, close: self.list.close)
             .environmentObject(self.list.player)
             .environment(\.palette, self.list.palette)
         }
@@ -167,11 +189,12 @@ private struct QueueCollection: UIViewRepresentable {
         [weak self] cell, _, id in
         guard let self, let entry = entries[id] else { return }
         let palette = list.palette
+        let isPanel = list.mode.isPanel
         cell.contentConfiguration = UIHostingConfiguration {
           UpNextRow(entry: entry, remove: { [weak self] in _ = self?.remove(id) })
             .environment(\.palette, palette)
         }
-        .margins(.horizontal, 12)
+        .margins(.horizontal, UpNextRow.margin)
         .margins(.vertical, 10)
         cell.accessories = [
           .reorder(
@@ -180,8 +203,12 @@ private struct QueueCollection: UIViewRepresentable {
         ]
         cell.configurationUpdateHandler = { cell, state in
           var background = UIBackgroundConfiguration.listCell()
+          let isPressed = state.isHighlighted || state.isSelected
+          // On a panel the rows sit on its glass.
           background.backgroundColor = UIColor(
-            state.isHighlighted || state.isSelected ? palette.surface2 : palette.surface)
+            isPanel
+              ? (isPressed ? palette.hairline : .clear)
+              : (isPressed ? palette.surface2 : palette.surface))
           cell.backgroundConfiguration = background
         }
       }
@@ -214,7 +241,7 @@ private struct QueueCollection: UIViewRepresentable {
       }
       // Undo puts the song back only into the queue it came from.
       let queue = player.queueReplacements
-      list.app.show("Removed from Up Next") {
+      list.scene.show("Removed from Up Next") {
         if player.queueReplacements == queue { player.undoRemove(removed) }
       }
       return true
@@ -287,17 +314,20 @@ private struct QueueCollection: UIViewRepresentable {
       _ scrollView: UIScrollView, withVelocity velocity: CGPoint,
       targetContentOffset: UnsafeMutablePointer<CGPoint>
     ) {
-      if scrollView.contentOffset.y + scrollView.contentInset.top < -NowPlayingView.threshold {
-        list.showPlayer()
+      if let close = list.close,
+        scrollView.contentOffset.y + scrollView.contentInset.top < -NowPlayingView.threshold
+      {
+        close()
       }
     }
   }
 }
 
-/// The page's header, the song playing and how many follow.
+/// The list's top: the page's header, the song playing and how many follow.
 private struct UpNextHeader: View {
   let tint: Color
-  let showPlayer: () -> Void
+  let mode: UpNextList.Mode
+  let close: (() -> Void)?
 
   @EnvironmentObject private var player: PlayerViewModel
   @Environment(\.palette) private var palette
@@ -310,12 +340,14 @@ private struct UpNextHeader: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      HStack(spacing: 12) {
-        GlassCircle(systemImage: "chevron.down", action: showPlayer)
-        Text("Up Next").font(.sectionTitle).frame(maxWidth: .infinity, alignment: .leading)
-        Text(meta).font(.meta).foregroundStyle(palette.secondary)
+      if case .page = mode, let close {
+        HStack(spacing: 12) {
+          GlassCircle(systemImage: "chevron.down", action: close)
+          Text("Up Next").font(.sectionTitle).frame(maxWidth: .infinity, alignment: .leading)
+          Text(meta).font(.meta).foregroundStyle(palette.secondary)
+        }
       }
-      if let song = player.nowPlaying { current(song).padding(.top, 16) }
+      if let song = player.nowPlaying { current(song).padding(.top, mode.isPanel ? 0 : 16) }
       if count > 0 {
         Text("Next · \(counted(count, "song"))")
           .font(.counter)
@@ -326,21 +358,27 @@ private struct UpNextHeader: View {
           .padding(.top, 22)
           .padding(.bottom, 8)
       } else {
-        Text(
-          UserDefaultsManager.keepPlaying
-            ? "Nothing up next. Keep Playing will continue with Smart Shuffle."
-            : "Nothing up next."
-        )
-        .font(.rowSubtitle)
-        .foregroundStyle(palette.secondary)
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
-        .padding(.top, 38)
+        Text(UpNextList.endOfQueue)
+          .font(.rowSubtitle)
+          .foregroundStyle(palette.secondary)
+          .multilineTextAlignment(.center)
+          .frame(maxWidth: .infinity)
+          .padding(.top, 38)
       }
     }
   }
 
-  private func current(_ song: QueueEntity) -> some View {
+  /// The song playing on glass; a panel is glass already, so there it sits
+  /// on its cover's shade.
+  @ViewBuilder private func current(_ song: QueueEntity) -> some View {
+    let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+    switch mode {
+    case .page: card(song).glassEffect(.regular, in: shape)
+    case .panel(let backdrop): card(song).background(backdrop, in: shape)
+    }
+  }
+
+  private func card(_ song: QueueEntity) -> some View {
     HStack(spacing: 12) {
       CoverArt(albumId: player.nowPlayingAlbumId, url: player.coverArt, radius: 8)
         .frame(width: 52, height: 52)
@@ -367,19 +405,21 @@ private struct UpNextHeader: View {
     .padding(.leading, 10)
     .padding(.trailing, 8)
     .contentShape(Rectangle())
-    .onTapGesture(perform: showPlayer)
-    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    .onTapGesture { close?() }
   }
 }
 
 /// A song in Up Next: cover, title, and the artist with the mix's short
-/// reason.
-private struct UpNextRow: View {
+/// reason. The panel under the player shows the first few without the
+/// list's actions.
+struct UpNextRow: View {
   let entry: QueueEntity
-  let remove: () -> Void
+  var remove: (() -> Void)?
 
   /// Where the titles start: the row's margin, the cover and the gap.
-  static let textInset: CGFloat = 12 + coverSize + 12
+  static let textInset: CGFloat = margin + coverSize + 12
+  /// The row's leading margin in the list.
+  static let margin: CGFloat = 12
   private static let coverSize: CGFloat = 44
 
   @ObservedObject private var mixes = RecommendationLog.shared
@@ -406,6 +446,8 @@ private struct UpNextRow: View {
     }
     .accessibilityElement(children: .combine)
     .accessibilityAddTraits(.isButton)
-    .accessibilityAction(named: "Remove", remove)
+    .accessibilityActions {
+      if let remove { Button("Remove", action: remove) }
+    }
   }
 }

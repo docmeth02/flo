@@ -5,11 +5,14 @@
 
 import SwiftUI
 
-/// The player, and one page down Up Next. The player follows a vertical
-/// drag through a rubber band, so the queue opens, and a pull down closes the
+/// The player and Up Next, arranged by the size the cover is given. In a
+/// narrow window Up Next is one page down: the player follows a vertical drag
+/// through a rubber band, so the queue opens, and a pull down closes the
 /// player, only past a point; short of it the player springs back. The queue
 /// scrolls on its own, and pulling down at its top returns to the player
-/// through the system's own bounce.
+/// through the system's own bounce. A wide window shows Up Next in a panel
+/// beside the player, a tall regular one in a panel under it that opens over
+/// the player's lower part.
 struct NowPlayingView: View {
   @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var player: PlayerViewModel
@@ -25,39 +28,45 @@ struct NowPlayingView: View {
   /// state, so an interrupted pull (the phone locked mid-drag) springs back.
   @GestureState(resetTransaction: Transaction(animation: .spring(duration: 0.4)))
   private var drag: CGFloat = 0
+  /// The closed panel's height under the player, which the player keeps
+  /// clear of.
+  @State private var panelHeight: CGFloat = 0
 
   private var albumId: String { player.nowPlayingAlbumId }
 
+  /// Where Up Next goes, from the window's size alone.
+  private enum Arrangement {
+    /// One page down, as on a phone.
+    case pager
+    /// In a panel beside the player.
+    case beside
+    /// In a panel under the player, in a window taller than wide; a
+    /// station, which has no queue, shows the player alone this way in any
+    /// wide window.
+    case under
+
+    init(_ size: CGSize, hasQueue: Bool) {
+      let isTall = size.height >= size.width
+      if hasQueue, !isTall, size.width >= 900 {
+        self = .beside
+      } else if PageLayout.isWide(size.width), isTall || !hasQueue {
+        self = .under
+      } else {
+        self = .pager
+      }
+    }
+  }
+
   var body: some View {
     GeometryReader { proxy in
-      let insets = proxy.safeAreaInsets
-      let page = proxy.size.height + insets.top + insets.bottom
       if let song = player.nowPlaying {
-        VStack(spacing: 0) {
-          PlayerPage(
-            song: song, tint: shades?.tint ?? palette.accent, isPastPeek: drag > Self.threshold,
-            close: { dismiss() }, showQueue: { show(queue: true) }
-          )
-          .padding(.top, insets.top)
-          .padding(.bottom, max(insets.bottom, 20))
-          .frame(height: page)
-          .contentShape(Rectangle())
-          .gesture(playerDrag)
-          // A station has no queue to show.
-          if !player.isLiveRadio {
-            UpNextList(
-              tint: shades?.tint ?? palette.accent,
-              insets: EdgeInsets(
-                top: insets.top, leading: 0, bottom: insets.bottom + 24, trailing: 0),
-              isShown: scene.showsQueue, showPlayer: { show(queue: false) }
-            )
-            .ignoresSafeArea()
-            .frame(height: page)
+        Group {
+          switch Arrangement(proxy.size, hasQueue: !player.isLiveRadio) {
+          case .pager: pager(song, proxy)
+          case .beside: beside(song)
+          case .under: under(song, height: proxy.size.height)
           }
         }
-        .offset(y: (scene.showsQueue ? -page : 0) - drag)
-        .frame(height: page, alignment: .top)
-        .ignoresSafeArea()
         .onChange(of: player.isLiveRadio) { if $1 { scene.showsQueue = false } }
         #if DEBUG
           .task { await runDebugUpNext { show(queue: true) } }
@@ -92,9 +101,107 @@ struct NowPlayingView: View {
     .onChange(of: player.nowPlaying != nil, initial: true) { _, playing in
       if !playing { dismiss() }
     }
+    #if DEBUG
+      .debugPlayerSize()
+    #endif
   }
 
   private var backdropTop: Color { shades?.background ?? palette.surface }
+
+  private var tint: Color { shades?.tint ?? palette.accent }
+
+  @ViewBuilder private func pager(_ song: QueueEntity, _ proxy: GeometryProxy) -> some View {
+    let insets = proxy.safeAreaInsets
+    let page = proxy.size.height + insets.top + insets.bottom
+    VStack(spacing: 0) {
+      PlayerPage(
+        song: song, tint: tint,
+        style: .page(isPastPeek: drag > Self.threshold, showQueue: { show(queue: true) }),
+        close: { dismiss() }
+      )
+      .padding(.top, insets.top)
+      .padding(.bottom, max(insets.bottom, 20))
+      .frame(height: page)
+      .contentShape(Rectangle())
+      .gesture(playerDrag)
+      // A station has no queue to show.
+      if !player.isLiveRadio {
+        UpNextList(
+          tint: tint, mode: .page(isShown: scene.showsQueue),
+          insets: EdgeInsets(
+            top: insets.top, leading: 16, bottom: insets.bottom + 24, trailing: 16),
+          close: { show(queue: false) }
+        )
+        .ignoresSafeArea()
+        .frame(height: page)
+      }
+    }
+    .offset(y: (scene.showsQueue ? -page : 0) - drag)
+    .frame(height: page, alignment: .top)
+    .ignoresSafeArea()
+  }
+
+  /// The design's 440 pt player column beside the Up Next panel, which holds
+  /// AirPlay and the song's menu.
+  private func beside(_ song: QueueEntity) -> some View {
+    HStack(spacing: 44) {
+      PlayerPage(song: song, tint: tint, style: .column, close: { dismiss() })
+        .frame(width: 440)
+      VStack(spacing: 0) {
+        HStack(spacing: 8) {
+          Text("Up Next").font(.sectionTitle)
+          Spacer(minLength: 8)
+          Text(player.upNextSource).font(.meta).foregroundStyle(palette.secondary).lineLimit(1)
+          RoutePicker()
+          SongMenu(song: song)
+        }
+        .padding(.horizontal, EdgeInsets.panelMargin)
+        .padding(.top, 16)
+        .tourAnchor(.peek)
+        UpNextList(
+          tint: tint, mode: .panel(backdrop: backdropTop), insets: .upNextPanel(top: 12),
+          close: nil)
+      }
+      .upNextPanel()
+    }
+    .padding(.leading, 56)
+    .padding(.trailing, 24)
+    .padding(.top, 10)
+    .padding(.bottom, 24)
+    .ignoresSafeArea(.container, edges: .bottom)
+  }
+
+  /// The player over the Up Next panel, which shows the next songs and opens
+  /// into the queue over the player's lower part. A station shows the player
+  /// alone.
+  private func under(_ song: QueueEntity, height: CGFloat) -> some View {
+    let hasQueue = !player.isLiveRadio
+    return PlayerPage(song: song, tint: tint, style: .wide, close: { dismiss() })
+      .padding(.horizontal, 40)
+      .padding(.top, 10)
+      // Clear of the closed panel, which the cover shrinks for.
+      .padding(.bottom, hasQueue ? panelHeight + 40 : 24)
+      .overlay {
+        if scene.showsQueue {
+          Color.black.opacity(0.3)
+            .ignoresSafeArea()
+            .onTapGesture { show(queue: false) }
+            .transition(.opacity)
+        }
+      }
+      .overlay(alignment: .bottom) {
+        if hasQueue {
+          // Open, it leaves the header and the cover's upper part in view.
+          UnderPanel(
+            tint: tint, backdrop: backdropTop, isOpen: scene.showsQueue,
+            openHeight: height * 0.62, closedHeight: $panelHeight, show: show(queue:)
+          )
+          .padding(.horizontal, 24)
+          .padding(.bottom, 24)
+          .ignoresSafeArea(.container, edges: .bottom)
+        }
+      }
+  }
 
   /// Up toward the queue, down to close; the scrubber's own drag wins on it.
   private var playerDrag: some Gesture {
@@ -129,97 +236,119 @@ struct NowPlayingView: View {
   }
 }
 
-/// The first page: cover, song, scrubber, transport, the row of shuffle,
-/// rating and repeat, why the mix picked the song, and the peek at Up Next.
+/// The player: cover, song, scrubber, transport, the row of shuffle, rating
+/// and repeat, and why the mix picked the song, under a header with the
+/// queue's source. Every arrangement shows these same parts.
 private struct PlayerPage: View {
+  enum Style {
+    /// The pager's first page, which ends in a peek at Up Next.
+    case page(isPastPeek: Bool, showQueue: () -> Void)
+    /// A column beside the Up Next panel, which holds AirPlay and the menu.
+    case column
+    /// The width of a regular window, over the Up Next panel.
+    case wide
+  }
+
   let song: QueueEntity
   let tint: Color
-  let isPastPeek: Bool
+  let style: Style
   let close: () -> Void
-  let showQueue: () -> Void
 
   @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var player: PlayerViewModel
   @ObservedObject private var ratings = RatingStore.shared
   @ObservedObject private var mixes = RecommendationLog.shared
-  @ObservedObject private var watch = WatchLink.shared
-  @ObservedObject private var handoff = WatchLink.shared.handoff
   @Environment(\.palette) private var palette
 
   var body: some View {
-    VStack(spacing: 16) {
-      header
-      CoverArt(albumId: player.nowPlayingAlbumId, url: player.coverArt, radius: 20)
-        .aspectRatio(1, contentMode: .fit)
-        .frame(maxWidth: 345)
-        .shadow(color: .black.opacity(0.35), radius: 25, y: 24)
-      titleRow
-      if player.isLiveRadio {
-        Text("Live")
-          .font(.meta.weight(.semibold))
-          .foregroundStyle(Color.liked)
-          .frame(height: 43)
-      } else {
-        Scrubber(
-          clock: player.clock, duration: song.duration, status: status, seek: player.seek(to:)
-        )
-        // A drag held past the song's end dies with its song.
-        .id(song.objectID)
+    switch style {
+    case .page(let isPastPeek, let showQueue):
+      VStack(spacing: 16) {
+        header
+        parts
+        Spacer(minLength: 0)
+        if !player.isLiveRadio { peek(isPastPeek: isPastPeek, showQueue: showQueue) }
       }
-      transport
-      if !player.isLiveRadio {
-        utilityRow
-        reason
-        Spacer(minLength: 0)
-        peek
-      } else {
-        Spacer(minLength: 0)
+      .padding(.horizontal, 24)
+    case .column, .wide:
+      VStack(spacing: 0) {
+        header
+        CoverColumn(spacing: 18) { parts }
+          .padding(.top, 18)
+          .frame(maxHeight: .infinity)
       }
     }
-    .padding(.horizontal, 24)
+  }
+
+  /// The cover's largest side: the phone's, the design's beside the queue,
+  /// and its portrait one.
+  private var coverSide: CGFloat {
+    switch style {
+    case .page: 345
+    case .column: 400
+    case .wide: 580
+    }
+  }
+
+  @ViewBuilder private var parts: some View {
+    CoverArt(albumId: player.nowPlayingAlbumId, url: player.coverArt, radius: 20)
+      .aspectRatio(1, contentMode: .fit)
+      .frame(maxWidth: coverSide)
+      .shadow(color: .black.opacity(0.35), radius: 25, y: 24)
+    titleRow
+    if player.isLiveRadio {
+      Text("Live")
+        .font(.meta.weight(.semibold))
+        .foregroundStyle(Color.liked)
+        .frame(height: 43)
+    } else {
+      Scrubber(
+        clock: player.clock, duration: song.duration, status: status, seek: player.seek(to:)
+      )
+      // A drag held past the song's end dies with its song.
+      .id(song.objectID)
+    }
+    transport
+    if !player.isLiveRadio {
+      utilityRow
+      reason
+    }
   }
 
   /// A station is neither queued nor liked like a song, so it has no •••
-  /// and AirPlay takes its place. With both, a clear slot on the left keeps
-  /// the pill centred.
+  /// and AirPlay takes its place. On the page, with both, a clear slot on
+  /// the left keeps the pill centred; elsewhere the pill follows the chevron.
   private var header: some View {
     HStack(spacing: 8) {
       GlassCircle(systemImage: "chevron.down", action: close)
-      if !player.isLiveRadio { Color.clear.frame(width: 40, height: 40) }
+      if isPage {
+        if !player.isLiveRadio { Color.clear.frame(width: 40, height: 40) }
+        Spacer(minLength: 0)
+        source
+      } else {
+        source.padding(.leading, 4)
+      }
       Spacer(minLength: 0)
-      source
-      Spacer(minLength: 0)
-      RoutePicker()
-      if !player.isLiveRadio {
-        Menu {
-          if watch.canHandOff { playOnWatch }
-          ItemMenuItems(
-            target: .song(
-              Song(from: song), context: song.contextName ?? "", isFromPlaylist: song.isFromPlaylist
-            ))
-        } label: {
-          GlassCircle.label("ellipsis")
-        }
+      if hasActions {
+        RoutePicker()
+        if !player.isLiveRadio { SongMenu(song: song) }
       }
     }
   }
 
-  private var playOnWatch: some View {
-    Section {
-      Button(
-        handoff.phase == .sending ? "Sending to Watch…" : "Play on Watch",
-        systemImage: "applewatch"
-      ) {
-        Task { await watch.playOnWatch() }
-      }
-      .disabled(handoff.phase == .sending)
-    }
+  private var isPage: Bool {
+    if case .page = style { true } else { false }
+  }
+
+  /// Beside the queue, its panel has AirPlay and the menu.
+  private var hasActions: Bool {
+    if case .column = style { false } else { true }
   }
 
   private var titleRow: some View {
     HStack(spacing: 12) {
       VStack(alignment: .leading, spacing: 2) {
-        Text(song.songName ?? "Unknown").font(.playerTitle)
+        Text(song.songName ?? "Unknown").font(isPage ? .playerTitle : .heroTitle)
         Text(song.artistName ?? "Unknown")
           .font(.rowTitle.weight(.regular))
           .foregroundStyle(tint)
@@ -407,7 +536,7 @@ private struct PlayerPage: View {
     if value == RatingStore.boost { scene.show("Boosted") }
   }
 
-  private var peek: some View {
+  private func peek(isPastPeek: Bool, showQueue: @escaping () -> Void) -> some View {
     Button(action: showQueue) {
       VStack(spacing: 6) {
         Capsule()
@@ -435,6 +564,227 @@ private struct PlayerPage: View {
   private var nextUp: String {
     guard let next = player.upNext.first else { return "End of queue" }
     return "\(next.songName ?? "Unknown") · \(next.artistName ?? "Unknown")"
+  }
+}
+
+/// The song's •••: Play on Watch while a watch can take it, then the item
+/// menu.
+private struct SongMenu: View {
+  let song: QueueEntity
+
+  @ObservedObject private var watch = WatchLink.shared
+  @ObservedObject private var handoff = WatchLink.shared.handoff
+
+  var body: some View {
+    Menu {
+      if watch.canHandOff { playOnWatch }
+      ItemMenuItems(
+        target: .song(
+          Song(from: song), context: song.contextName ?? "", isFromPlaylist: song.isFromPlaylist
+        ))
+    } label: {
+      GlassCircle.label("ellipsis")
+    }
+  }
+
+  private var playOnWatch: some View {
+    Section {
+      Button(
+        handoff.phase == .sending ? "Sending to Watch…" : "Play on Watch",
+        systemImage: "applewatch"
+      ) {
+        Task { await watch.playOnWatch() }
+      }
+      .disabled(handoff.phase == .sending)
+    }
+  }
+}
+
+/// Up Next under the player: the next few songs, or, open, the whole queue
+/// over the player's lower part. A tap or a pull up opens it; a tap on its
+/// header, a pull down there or at the list's top, and a tap outside close
+/// it.
+private struct UnderPanel: View {
+  let tint: Color
+  let backdrop: Color
+  let isOpen: Bool
+  let openHeight: CGFloat
+  /// The closed panel's height, for the player above it.
+  @Binding var closedHeight: CGFloat
+  let show: (_ queue: Bool) -> Void
+
+  @EnvironmentObject private var player: PlayerViewModel
+  @Environment(\.palette) private var palette
+
+  private static let shown = 3
+  private static let space = "panel"
+
+  var body: some View {
+    VStack(spacing: 0) {
+      header
+      if isOpen {
+        UpNextList(
+          tint: tint, mode: .panel(backdrop: backdrop), insets: .upNextPanel(top: 4),
+          close: { show(false) }
+        )
+        .transition(.opacity)
+      } else {
+        preview
+          .contentShape(Rectangle())
+          .onTapGesture { show(true) }
+          .gesture(pull)
+          // Its bottom is the closed panel's height, also while the panel
+          // grows or shrinks around it.
+          .onGeometryChange(for: CGFloat.self) {
+            $0.frame(in: .named(Self.space)).maxY
+          } action: {
+            closedHeight = $0
+          }
+          .transition(.opacity)
+      }
+    }
+    .frame(height: isOpen ? openHeight : nil, alignment: .top)
+    .coordinateSpace(.named(Self.space))
+    .upNextPanel()
+  }
+
+  private var header: some View {
+    VStack(spacing: 8) {
+      Capsule()
+        .fill(palette.secondary.opacity(0.45))
+        .frame(width: 40, height: 5)
+      HStack(alignment: .firstTextBaseline) {
+        Text("Up Next").font(.sectionTitle)
+        Spacer(minLength: 8)
+        Text(summary).font(.meta).foregroundStyle(palette.secondary).lineLimit(1)
+      }
+    }
+    .padding(.top, 10)
+    .padding(.horizontal, EdgeInsets.panelMargin)
+    .padding(.bottom, 6)
+    .contentShape(Rectangle())
+    .onTapGesture { show(!isOpen) }
+    .gesture(pull)
+    .tourAnchor(.peek)
+    .accessibilityElement(children: .combine)
+    .accessibilityAddTraits(.isButton)
+    .accessibilityHint(isOpen ? "Closes the queue" : "Opens the queue")
+  }
+
+  private var summary: String {
+    let count = player.upNext.count
+    return count > 0 ? "\(counted(count, "song")) · \(player.sourceName)" : player.sourceName
+  }
+
+  /// The songs that play next, as the list shows them, without its handles.
+  private var preview: some View {
+    let next = Array(player.upNext.prefix(Self.shown))
+    return VStack(alignment: .leading, spacing: 0) {
+      if next.isEmpty {
+        Text(UpNextList.endOfQueue)
+          .font(.rowSubtitle)
+          .foregroundStyle(palette.secondary)
+          .multilineTextAlignment(.center)
+          .frame(maxWidth: .infinity)
+          .padding(.vertical, 20)
+      }
+      ForEach(next, id: \.objectID) { entry in
+        if entry != next.first {
+          Rectangle()
+            .fill(palette.hairline)
+            .frame(height: 0.5)
+            .padding(.leading, UpNextRow.textInset)
+        }
+        UpNextRow(entry: entry)
+          .padding(.vertical, 10)
+          .padding(.horizontal, UpNextRow.margin)
+      }
+    }
+    .padding(.horizontal, EdgeInsets.panelMargin)
+    .padding(.bottom, 8)
+  }
+
+  private var pull: some Gesture {
+    DragGesture(minimumDistance: 10).onEnded { value in
+      let pulled = -value.translation.height
+      if pulled > NowPlayingView.threshold / 2 {
+        show(true)
+      } else if pulled < -NowPlayingView.threshold / 2 {
+        show(false)
+      }
+    }
+  }
+}
+
+extension View {
+  /// The Up Next panel's glass, inside which its list scrolls.
+  fileprivate func upNextPanel() -> some View {
+    let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+    return clipShape(shape).glassEffect(.regular, in: shape)
+  }
+}
+
+extension EdgeInsets {
+  /// The Up Next panel's side margin, for its header and its list.
+  fileprivate static let panelMargin: CGFloat = 20
+
+  /// The list's insets in an Up Next panel, under the panel's header.
+  fileprivate static func upNextPanel(top: CGFloat) -> EdgeInsets {
+    EdgeInsets(top: top, leading: panelMargin, bottom: 20, trailing: panelMargin)
+  }
+}
+
+/// The cover over the song's controls in a column as wide as the cover. The
+/// cover takes the height the controls leave, up to its largest side, so a
+/// short window shrinks it before any control clips; the controls keep a
+/// phone's width at least.
+private struct CoverColumn: Layout {
+  let spacing: CGFloat
+
+  private static let minWidth: CGFloat = 345
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let (side, width) = measure(proposal, subviews)
+    return CGSize(width: width, height: side + controlsHeight(width, subviews))
+  }
+
+  func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) {
+    guard let cover = subviews.first else { return }
+    let (side, width) = measure(proposal, subviews)
+    cover.place(
+      at: CGPoint(x: bounds.midX, y: bounds.minY), anchor: .top,
+      proposal: ProposedViewSize(width: side, height: side))
+    var y = bounds.minY + side
+    for control in subviews.dropFirst() {
+      y += spacing
+      let height = control.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+      control.place(
+        at: CGPoint(x: bounds.midX, y: y), anchor: .top,
+        proposal: ProposedViewSize(width: width, height: height))
+      y += height
+    }
+  }
+
+  /// The cover's side and the column's width. The cover's own frame caps
+  /// its side.
+  private func measure(_ proposal: ProposedViewSize, _ subviews: Subviews) -> (
+    side: CGFloat, width: CGFloat
+  ) {
+    guard let cover = subviews.first else { return (0, 0) }
+    let available = proposal.replacingUnspecifiedDimensions(
+      by: CGSize(width: Self.minWidth, height: .infinity))
+    let largest = cover.sizeThatFits(ProposedViewSize(width: available.width, height: nil)).width
+    let room = available.height - controlsHeight(min(largest, available.width), subviews)
+    let side = max(min(largest, room), 0)
+    return (side, min(max(side, Self.minWidth), available.width))
+  }
+
+  private func controlsHeight(_ width: CGFloat, _ subviews: Subviews) -> CGFloat {
+    subviews.dropFirst().reduce(0) {
+      $0 + spacing + $1.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+    }
   }
 }
 
