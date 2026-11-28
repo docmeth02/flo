@@ -35,8 +35,8 @@ final class AppModel: ObservableObject {
     }
   }
 
-  /// Shows `text` in the window in front: for the watch link and the queue,
-  /// which belong to no window.
+  /// Shows `text` in the window in front: for the watch link and the
+  /// handoff, which belong to no window.
   func show(_ text: String, undo: (() -> Void)? = nil) {
     front?.show(text, undo: undo)
   }
@@ -51,9 +51,9 @@ final class AppModel: ObservableObject {
   var isRadioBlocked: Bool { TranscodingSettings.streamingBitRate == nil }
 
   /// Plays what Siri, Shortcuts, the Action Button or a widget asked for
-  /// while the intent waits, so it also plays on a locked phone. The player is
-  /// called directly, as the car does, so Now Playing does not open over the
-  /// lock screen.
+  /// while the intent waits, so it also plays on a locked device. The player
+  /// is called directly, as the car does, so Now Playing does not open over
+  /// the lock screen.
   func perform(_ request: PlayRequest) async throws {
     // Signed out, a stale cache would build a mix the app cannot play.
     guard auth.isLoggedIn else { throw PlayFailure.signedOut }

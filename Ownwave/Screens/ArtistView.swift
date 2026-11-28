@@ -110,7 +110,7 @@ struct ArtistView: View {
           .overlay { if radio.isLoading { ProgressView() } }
           .padding(.horizontal, isWide ? 20 : 0)
       }
-      // Top songs online, else the artist's songs on the phone, as Siri plays
+      // Top songs online, else the artist's songs on the device, as Siri plays
       // an artist.
       Button {
         Task { await scene.playArtist(id: artist.id, name: artist.name) }

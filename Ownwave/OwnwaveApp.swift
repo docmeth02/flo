@@ -6,7 +6,7 @@
 import SwiftUI
 import UIKit
 
-/// Hands each background session's events to its owner: the phone's
+/// Hands each background session's events to its owner: the device's
 /// downloads or the songs on their way to the watch.
 final class AppDelegate: NSObject, UIApplicationDelegate {
   func application(

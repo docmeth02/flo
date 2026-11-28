@@ -90,7 +90,7 @@ struct SettingsView: View {
             picker("Cellular bitrate", Self.limits, offered($cellularBitRate))
           }
           .disabled(!streamOnCellular)
-          // Original as on the watch: the phone has room for lossless files.
+          // Original as on the watch: the device has room for lossless files.
           SettingsRow("Downloads", systemImage: "arrow.down.circle") {
             picker("Downloads", Self.limitsWithOriginal, offered($downloadBitRate))
           }
@@ -341,7 +341,7 @@ struct SettingsRow<Control: View>: View {
   }
 }
 
-/// The cache and the downloads against the room left on the iPhone, as one
+/// The cache and the downloads against the room left on the device, as one
 /// bar with a legend.
 private struct StorageBar: View {
   let sizes: StorageUsage

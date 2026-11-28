@@ -68,7 +68,8 @@ final class QueueSyncTests: XCTestCase {
     tail: [String?] = ["x"], position: Double = 0, here: String? = nil
   ) -> PlayQueueSync.Decision {
     PlayQueueSync.decide(
-      queue, client: here ?? phone, account: "k", isPlaying: playing, handled: handled, localTail: tail,
+      queue, client: here ?? phone, account: "k", isPlaying: playing, handled: handled,
+      localTail: tail,
       localPosition: position)
   }
 

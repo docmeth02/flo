@@ -96,7 +96,7 @@ struct LoginView: View {
         .scrollTargetLayout()
         .padding(.horizontal, isWide ? (proxy.size.width - Self.wideColumn) / 2 : 20)
         .padding(.bottom, 12)
-        // On a phone the button sits at the bottom, and the whole scrolls
+        // In a narrow window the button sits at the bottom, and the whole scrolls
         // once the keyboard leaves too little room.
         .frame(minHeight: proxy.size.height, alignment: .top)
       }
