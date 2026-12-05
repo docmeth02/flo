@@ -81,6 +81,20 @@ struct CoverArt: View {
   }
 }
 
+/// An artist's picture from the server, round; the microphone tile where
+/// the server has none.
+struct ArtistArt: View {
+  let artist: Artist
+
+  var body: some View {
+    if artist.hasImage {
+      CoverArt(albumId: artist.imageId, artId: artist.imageId, radius: 0).clipShape(Circle())
+    } else {
+      GlyphTile.artist
+    }
+  }
+}
+
 /// An accent glyph on a tile: artists and radios round, playlists square.
 struct GlyphTile: View {
   let systemImage: String
