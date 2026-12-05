@@ -885,24 +885,41 @@ class PlayerViewModel: ObservableObject {
         }
       }
       if songs.isEmpty {
-        let keys = await SmartPlaybackService.shared.libraryIndex(allowSync: false).artistKeys
-        let byArtist = { (library: [Song]) in
-          library.filter { $0.isBy(artistId: id, name: name, keys: keys) }
-        }
-        // Offline only what is downloaded or cached can play. Online a cache
-        // without the artist (a fresh login, an artist added since) is synced.
-        let service = SmartPlaybackService.shared
-        songs = byArtist(
-          online ? await service.loadCachedLibrary().songs : await service.offlinePlayableSongs())
-        if online, songs.isEmpty {
-          songs = byArtist(await service.syncSongLibrary())
-          // The sync may have failed because the link went.
-          if songs.isEmpty { songs = byArtist(await service.offlinePlayableSongs()) }
-        }
-        songs.shuffle()
+        songs = await librarySongs(byArtist: id, name: name, online: online).shuffled()
       }
       return .artist(id: id, name: name, songs: songs)
     }
+  }
+
+  /// Plays the artist's songs in the library, shuffled; offline those on the
+  /// device. False like `playArtist`, also when the library has none.
+  @MainActor func shuffleArtist(id: String, name: String) async -> Bool {
+    await playWhenBuilt {
+      let online = await ConnectivityMonitor.shared.canStream()
+      let songs = await librarySongs(byArtist: id, name: name, online: online)
+      return .artist(id: id, name: name, songs: songs.shuffled())
+    }
+  }
+
+  /// The artist's songs in the cached song library, or offline those that
+  /// are downloaded or cached, since only they can play. Online a cache
+  /// without the artist (a fresh login, an artist added since) is synced.
+  @MainActor private func librarySongs(byArtist id: String, name: String, online: Bool) async
+    -> [Song]
+  {
+    let keys = await SmartPlaybackService.shared.libraryIndex(allowSync: false).artistKeys
+    let byArtist = { (library: [Song]) in
+      library.filter { $0.isBy(artistId: id, name: name, keys: keys) }
+    }
+    let service = SmartPlaybackService.shared
+    var songs = byArtist(
+      online ? await service.loadCachedLibrary().songs : await service.offlinePlayableSongs())
+    if online, songs.isEmpty {
+      songs = byArtist(await service.syncSongLibrary())
+      // The sync may have failed because the link went.
+      if songs.isEmpty { songs = byArtist(await service.offlinePlayableSongs()) }
+    }
+    return songs
   }
 
   /// How a start of Artist Radio ended.

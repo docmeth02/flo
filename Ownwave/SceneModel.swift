@@ -132,6 +132,12 @@ final class SceneModel: ObservableObject {
     if await player.playArtist(id: id, name: name) { showNowPlaying() }
   }
 
+  /// The artist's songs in the library, shuffled; offline those on this
+  /// device.
+  func shuffleArtist(id: String, name: String) async {
+    if await player.shuffleArtist(id: id, name: name) { showNowPlaying() }
+  }
+
   /// Songs similar to the artist's; the outcome tells why none played.
   func playArtistRadio(_ artist: Artist) async -> PlayerViewModel.RadioOutcome {
     let outcome = await player.playArtistRadio(id: artist.id, name: artist.name)
