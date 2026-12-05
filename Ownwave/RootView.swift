@@ -167,12 +167,6 @@ struct AppTabs: View {
         stack(.library) { LibraryView(chip: $libraryChip) }
       }
       .hidden(isRegular)
-      Tab("Taste", systemImage: "slider.horizontal.3", value: .taste) {
-        stack(.taste) { TasteView() }
-      }
-      Tab("Search", systemImage: "magnifyingglass", value: .search, role: Self.searchRole) {
-        stack(.search) { SearchView() }
-      }
       TabSection("Library") {
         ForEach(LibraryChip.allCases) { chip in
           Tab(chip.title, systemImage: chip.systemImage, value: TabID.section(chip)) {
@@ -188,6 +182,12 @@ struct AppTabs: View {
         }
       }
       .hidden(!isRegular)
+      Tab("Search", systemImage: "magnifyingglass", value: .search, role: Self.searchRole) {
+        stack(.search) { SearchView() }
+      }
+      Tab("Taste", systemImage: "slider.horizontal.3", value: .taste) {
+        stack(.taste) { TasteView() }
+      }
       TabSection("Playlists") {
         ForEach(playlists) { playlist in
           Tab(playlist.name, systemImage: Glyph.playlist, value: TabID.playlist(playlist.id)) {
