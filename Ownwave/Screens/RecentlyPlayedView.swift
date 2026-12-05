@@ -10,11 +10,12 @@ struct RecentlyPlayedView: View {
   @EnvironmentObject private var albumViewModel: AlbumViewModel
 
   var body: some View {
-    ScrollView {
+    PageScrollView {
       VStack(spacing: 16) {
         PageTitle("Recently Played")
         if albumViewModel.recentAlbums.isEmpty {
-          StateView(kind: .empty("Albums you play show up here."))
+          StateView(kind: .empty("Albums you play show up here."), systemImage: "clock")
+            .pagePlaceholder()
         } else {
           AlbumGrid(
             albums: albumViewModel.recentAlbums,

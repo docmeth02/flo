@@ -9,6 +9,8 @@ import SwiftUI
 enum Route: Hashable {
   case album(Album)
   case artist(Artist)
+  /// The server's top songs of an artist, from its screen's See all.
+  case topSongs(Artist)
   case playlist(Playlist)
   case settings
   case watch
@@ -434,6 +436,7 @@ struct AppTabs: View {
       switch route {
       case .album(let album): AlbumView(album: album)
       case .artist(let artist): ArtistView(artist: artist)
+      case .topSongs(let artist): TopSongsView(artist: artist)
       case .playlist(let playlist): PlaylistView(playlist: playlist)
       case .settings: SettingsView()
       case .watch: WatchView()
