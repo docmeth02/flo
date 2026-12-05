@@ -19,7 +19,7 @@ struct MiniPlayer: View {
 
   var body: some View {
     Group {
-      if let song = player.nowPlaying {
+      if let song = shownSong {
         nowPlaying(song)
           .frame(maxWidth: Self.maxWidth)
           .frame(maxWidth: .infinity)
@@ -32,6 +32,13 @@ struct MiniPlayer: View {
     #if DEBUG
       .task { await runDebugRadio(in: scene) }
     #endif
+  }
+
+  private var shownSong: QueueEntity? {
+    #if DEBUG
+      if Self.debugShowsEmpty { return nil }
+    #endif
+    return player.nowPlaying
   }
 
   private func nowPlaying(_ song: QueueEntity) -> some View {

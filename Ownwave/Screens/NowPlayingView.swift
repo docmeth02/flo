@@ -481,7 +481,12 @@ private struct PlayerPage: View {
       .contentShape(Rectangle())
   }
 
-  private var rating: Int { ratings.rating(for: song.id ?? "") }
+  private var rating: Int {
+    #if DEBUG
+      if let shown = NowPlayingView.debugShownRating { return shown }
+    #endif
+    return ratings.rating(for: song.id ?? "")
+  }
 
   private static let ratingLabels = ["", "Avoided", "Rated 2", "Rated 3", "Rated 4", "Boosted"]
 
