@@ -15,7 +15,6 @@ struct HomeView: View {
   @ObservedObject private var stars = StarStore.shared
   @Environment(\.palette) private var palette
   @Environment(\.openLibrary) private var openLibrary
-  @Environment(\.openSettings) private var openSettings
   @Environment(\.contentWidth) private var width
 
   @ObservedObject private var radios = AppModel.shared.radios
@@ -80,13 +79,7 @@ struct HomeView: View {
         .buttonStyle(CircleButtonStyle(size: 38))
         .accessibilityLabel("Watch")
       }
-      Button {
-        openSettings()
-      } label: {
-        Image(systemName: "gearshape")
-      }
-      .buttonStyle(CircleButtonStyle(size: 38))
-      .accessibilityLabel("Settings")
+      SettingsButton()
     }
     .padding(.horizontal, 4)
   }

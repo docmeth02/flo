@@ -86,3 +86,25 @@ extension View {
     frame(width: 40, height: 40).glassEffect(.regular.interactive(), in: Circle())
   }
 }
+
+/// The gear that opens Settings, on a tab root's title row. Home always has
+/// it; the other roots only under the bar at the top of a regular width
+/// window, where the sidebar's server card is out of sight.
+struct SettingsButton: View {
+  var onlyUnderTopBar = false
+
+  @Environment(\.openSettings) private var openSettings
+  @Environment(\.tabBarPlacement) private var barPlacement
+
+  var body: some View {
+    if !onlyUnderTopBar || barPlacement == .topBar {
+      Button {
+        openSettings()
+      } label: {
+        Image(systemName: "gearshape")
+      }
+      .buttonStyle(CircleButtonStyle(size: 38))
+      .accessibilityLabel("Settings")
+    }
+  }
+}

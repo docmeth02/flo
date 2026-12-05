@@ -213,6 +213,8 @@ struct StateView: View {
   }
 
   let kind: Kind
+  /// A glyph over an empty list's text.
+  var systemImage: String?
 
   @Environment(\.palette) private var palette
 
@@ -222,7 +224,12 @@ struct StateView: View {
       case .loading:
         ProgressView()
       case .empty(let text):
-        Text(text).foregroundStyle(palette.secondary)
+        if let systemImage {
+          Image(systemName: systemImage)
+            .font(.system(size: 34, weight: .light))
+            .foregroundStyle(palette.secondary.opacity(0.6))
+        }
+        Text(text).foregroundStyle(palette.secondary).multilineTextAlignment(.center)
       case .error(let text, let retry):
         Text(text).foregroundStyle(palette.secondary).multilineTextAlignment(.center)
         Button("Try Again", action: retry)

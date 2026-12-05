@@ -35,12 +35,14 @@ struct LibraryView: View {
   @ObservedObject private var stars = StarStore.shared
   @Environment(\.palette) private var palette
   @Environment(\.contentWidth) private var width
+  @Environment(\.tabBarPlacement) private var barPlacement
 
   @ObservedObject private var radios = AppModel.shared.radios
   // Kept by the tabs, so Home can open a chip.
   @Binding var chip: LibraryChip
   /// One list as a tab of the sidebar's Library section: named after its
-  /// chip, without the chips.
+  /// chip. The chips, which there select the other lists' tabs, show while
+  /// the sidebar does not: the bar at the top has one entry for all six.
   var isSection = false
   @State private var cachedSongs: [Song] = []
   /// Songs on the device per downloaded album, counted when Downloads shows
@@ -59,8 +61,11 @@ struct LibraryView: View {
   var body: some View {
     ScrollView {
       VStack(spacing: 16) {
-        PageTitle(isSection ? chip.title : "Library")
-        if !isSection {
+        HStack {
+          PageTitle(isSection ? chip.title : "Library")
+          SettingsButton(onlyUnderTopBar: true)
+        }
+        if !isSection || barPlacement != .sidebar {
           ChipBar(
             options: LibraryChip.allCases.map { ($0, $0.title, $0 == .liked ? "heart.fill" : nil) },
             selection: $chip)

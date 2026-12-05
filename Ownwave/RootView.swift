@@ -155,7 +155,7 @@ struct AppTabs: View {
       selection: Binding {
         shown
       } set: {
-        tab = $0
+        select($0)
       }
     ) {
       Tab("Home", systemImage: "house", value: .home) {
@@ -174,7 +174,14 @@ struct AppTabs: View {
       TabSection("Library") {
         ForEach(LibraryChip.allCases) { chip in
           Tab(chip.title, systemImage: chip.systemImage, value: TabID.section(chip)) {
-            stack(.section(chip)) { LibraryView(chip: .constant(chip), isSection: true) }
+            stack(.section(chip)) {
+              LibraryView(
+                chip: Binding {
+                  chip
+                } set: {
+                  select(.section($0))
+                }, isSection: true)
+            }
           }
         }
       }
@@ -228,10 +235,18 @@ struct AppTabs: View {
     #endif
   }
 
+  /// The tab the user picked. The Library remembers its list, for the bar
+  /// at the top, whose Library entry is the list shown last, and for the
+  /// compact shell's chips.
+  private func select(_ id: TabID) {
+    tab = id
+    if case .section(let chip) = id { libraryChip = chip }
+  }
+
   /// Pushes `route` onto the tab in front, over a closed Now Playing.
   func push(_ route: Route) {
     scene.isNowPlayingPresented = false
-    paths[tab, default: []].append(route)
+    paths[shown, default: []].append(route)
   }
 
   /// The Library on `chip`: the Library tab on that chip, or its tab in the
@@ -256,7 +271,7 @@ struct AppTabs: View {
       // Also from under Now Playing, and once: Settings may already be on
       // the stack, with Server over it.
       scene.isNowPlayingPresented = false
-      if paths[tab]?.contains(.settings) != true { push(.settings) }
+      if paths[shown]?.contains(.settings) != true { push(.settings) }
     }
   }
 
@@ -319,7 +334,7 @@ struct AppTabs: View {
   private func leaveRemovedPlaylist(_ ids: [String]) {
     guard case .playlist(let id) = tab, !ids.contains(id) else { return }
     paths[tab] = nil
-    show(.section(.playlists))
+    openLibrary(.playlists)
   }
 
   /// The widgets' links: `ownwave://nowplaying`, `ownwave://album/<id>`, and
@@ -386,7 +401,7 @@ struct AppTabs: View {
 
   /// Selects the tab `id` with only `routes` on its stack.
   private func show(_ id: TabID, _ routes: Route...) {
-    tab = id
+    select(id)
     paths[id] = routes
   }
 
