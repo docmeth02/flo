@@ -60,12 +60,14 @@ struct AlbumTile: View {
   }
 }
 
-/// Albums as many to a row as fit, two on every iPhone, as the Library and
-/// Recently Played show them.
+/// Albums as many to a row as fit, two on every iPhone, as the Library,
+/// Recently Played and an artist's screen show them.
 struct AlbumGrid: View {
   let albums: [Album]
   /// The albums on the device, marked as downloaded.
   var downloaded: Set<String> = []
+  /// The line under an album's name, else its artist.
+  var subtitle: ((Album) -> String)?
 
   /// The narrowest tile: two fit in a 320 pt window and on every iPhone,
   /// five beside the sidebar.
@@ -85,7 +87,9 @@ struct AlbumGrid: View {
       spacing: isWide ? 22 : 18
     ) {
       ForEach(albums) { album in
-        AlbumTile(album: album, mark: downloaded.contains(album.id) ? .downloaded : nil)
+        AlbumTile(
+          album: album, subtitle: subtitle?(album),
+          mark: downloaded.contains(album.id) ? .downloaded : nil)
       }
     }
   }
@@ -122,12 +126,14 @@ struct PlaylistRow<Trailing: View>: View {
 /// (`Platter`'s halves would put its middle at the top). Every row gives
 /// its place with `platterRow(_:)`, which draws the hairline over it.
 struct LazyPlatter<Content: View>: View {
+  /// How many rows there are: a single one spans the platter.
+  let count: Int
   @ViewBuilder var content: Content
 
   @Environment(\.contentWidth) private var width
 
   var body: some View {
-    let columns = platterColumns(width)
+    let columns = count > 1 ? platterColumns(width) : 1
     Group {
       if columns > 1 {
         LazyVGrid(
@@ -180,6 +186,40 @@ private struct HairlineAbove: ViewModifier {
   }
 }
 
+/// A page's scroll view whose content is at least as tall as the room it
+/// shows, so a `pagePlaceholder()` in it can take the height left free.
+struct PageScrollView<Content: View>: View {
+  @ViewBuilder var content: Content
+
+  @State private var height: CGFloat = 0
+
+  var body: some View {
+    ScrollView {
+      content.frame(minHeight: height, alignment: .top)
+    }
+    .onGeometryChange(for: CGFloat.self) {
+      $0.size.height - $0.safeAreaInsets.top - $0.safeAreaInsets.bottom
+    } action: {
+      height = $0
+    }
+  }
+}
+
+extension View {
+  /// A list's loading, empty or failed state: in a wide column in the middle
+  /// of the height a `PageScrollView` leaves under the content above it, on
+  /// a phone under that content.
+  func pagePlaceholder() -> some View { modifier(PagePlaceholder()) }
+}
+
+private struct PagePlaceholder: ViewModifier {
+  @Environment(\.contentWidth) private var width
+
+  func body(content: Content) -> some View {
+    content.frame(maxHeight: PageLayout.isWide(width) ? .infinity : nil)
+  }
+}
+
 /// A note under a list, such as the playlists' and the downloads' setting.
 struct ListFooter: View {
   let text: String
@@ -223,8 +263,8 @@ struct HeaderColumns<Header: View, Songs: View>: View {
 }
 
 extension PageLayout {
-  /// The width of a `HeaderColumns` header, which Liked's Play and Shuffle
-  /// match in a wide column.
+  /// The width of a `HeaderColumns` header, which an artist's Play and
+  /// Shuffle match in a wide column.
   static let headerColumn: CGFloat = 300
 }
 
