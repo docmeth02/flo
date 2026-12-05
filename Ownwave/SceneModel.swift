@@ -86,10 +86,11 @@ final class SceneModel: ObservableObject {
     toast = nil
   }
 
-  /// Opens Now Playing on the player, in place of Settings.
-  func showNowPlaying() {
+  /// Opens Now Playing on the player, or with `queue` on Up Next, in place
+  /// of Settings.
+  func showNowPlaying(queue: Bool = false) {
     isSettingsPresented = false
-    showsQueue = false
+    showsQueue = queue
     isNowPlayingPresented = true
   }
 
@@ -129,6 +130,12 @@ final class SceneModel: ObservableObject {
   /// Top songs online, else the artist's songs on this device.
   func playArtist(id: String, name: String) async {
     if await player.playArtist(id: id, name: name) { showNowPlaying() }
+  }
+
+  /// The artist's songs in the library, shuffled; offline those on this
+  /// device.
+  func shuffleArtist(id: String, name: String) async {
+    if await player.shuffleArtist(id: id, name: name) { showNowPlaying() }
   }
 
   /// Songs similar to the artist's; the outcome tells why none played.

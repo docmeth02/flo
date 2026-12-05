@@ -70,7 +70,7 @@ struct SettingsView: View {
           }
         }
         Text(
-          "Smart Shuffle continues when the queue ends. Show the reason in Now Playing and Up Next. "
+          "A Smart Mix continues when the queue ends. Show the reason in Now Playing and Up Next. "
             + "Save your queue on the server so your other device can continue it."
         )
         .font(.meta)
@@ -242,10 +242,12 @@ struct SettingsView: View {
 
 /// The server, its version and the user, and whether it answers: the top of
 /// Settings, which opens the Server screen, and the sidebar's foot, which
-/// opens Settings.
+/// opens Settings. The sidebar has room for less: the user, and the server
+/// under it.
 struct ServerCard<Trailing: View>: View {
   let version: String?
   let username: String
+  var isCompact = false
   @ViewBuilder var trailing: Trailing
 
   @ObservedObject private var connectivity = ConnectivityMonitor.shared
@@ -255,10 +257,14 @@ struct ServerCard<Trailing: View>: View {
     HStack(spacing: 12) {
       GlyphTile(systemImage: "server.rack", radius: 12).frame(width: 44, height: 44)
       VStack(alignment: .leading, spacing: 1) {
-        Text(ServerAccount.host).font(.rowTitle.weight(.semibold))
+        Text(isCompact ? username : ServerAccount.host).font(.rowTitle.weight(.semibold))
         HStack(spacing: 6) {
           StatusDot(isOn: connectivity.isServerReachable)
-          Text(ServerAccount.line(version: version, username: username))
+          if isCompact {
+            Text(ServerAccount.host).truncationMode(.middle)
+          } else {
+            Text(ServerAccount.line(version: version, username: username))
+          }
         }
         .font(.rowSubtitle)
         .foregroundStyle(palette.secondary)

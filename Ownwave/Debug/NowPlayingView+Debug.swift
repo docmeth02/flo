@@ -12,8 +12,14 @@
   // Now Playing out at that size, scaled to fit, with an iPad's status bar
   // and home indicator, so the landscape arrangement can be shot on a
   // portrait simulator: the window canvas hook does not reach a full-screen
-  // cover.
+  // cover. FLO_DEBUG_SHOWN_RATING=<0-5> draws the stars and their label at
+  // that rating whatever the song's is, for screenshots of each label
+  // without rating anything on the account.
   extension NowPlayingView {
+    static let debugShownRating = ProcessInfo.processInfo.environment["FLO_DEBUG_SHOWN_RATING"]
+      .flatMap(Int.init)
+      .map { min(max($0, 0), 5) }
+
     func runDebugUpNext(_ show: () -> Void) async {
       guard ProcessInfo.processInfo.environment["FLO_DEBUG_UPNEXT"] == "1" else { return }
       try? await Task.sleep(for: .seconds(2))

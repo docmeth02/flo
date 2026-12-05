@@ -7,10 +7,11 @@
   import SwiftUI
 
   // Simulator verification only. FLO_DEBUG_SCREEN=home|library|taste|search|
-  // settings|server|watch|watchalbums|recent|album|artist|playlist|nowplaying
-  // opens that screen once the library answered (album, artist and playlist:
-  // the first of each, or the one named by FLO_DEBUG_SCREEN_ID), for
-  // screenshots; =toast shows a long toast with Undo.
+  // settings|server|watch|watchalbums|recent|album|artist|topsongs|playlist|
+  // nowplaying opens that screen once the library answered (album, artist,
+  // an artist's top songs and playlist: the first of each, or the one named
+  // by FLO_DEBUG_SCREEN_ID), for screenshots; =toast shows a long toast with
+  // Undo.
   extension AppTabs {
     // FLO_DEBUG_INTENT=1 runs the Play Something intent three seconds after
     // launch, FLO_DEBUG_INTENT=artist:<name> the Play Artist intent for the
@@ -82,7 +83,8 @@
     // FLO_DEBUG_LIBRARY=albums|artists|playlists|radios|liked|downloads opens
     // that list with FLO_DEBUG_SCREEN=library: the chip, or in a regular width
     // window its sidebar tab, which FLO_DEBUG_SCREEN=playlist selects there
-    // too. Settings opens as the gear opens it.
+    // too; FLO_DEBUG_LIBRARY_SWITCH=<list> then switches to another as that
+    // list's chip does there. Settings opens as the gear opens it.
     func runDebugScreen() async {
       let env = ProcessInfo.processInfo.environment
       guard let screen = env["FLO_DEBUG_SCREEN"] else { return }
@@ -96,6 +98,10 @@
       switch screen {
       case "library":
         openLibrary(env["FLO_DEBUG_LIBRARY"].flatMap(LibraryChip.init) ?? libraryChip)
+        if isRegular, let next = env["FLO_DEBUG_LIBRARY_SWITCH"].flatMap(LibraryChip.init) {
+          try? await Task.sleep(for: .seconds(2))
+          select(.section(next))
+        }
       case "taste": tab = .taste
       case "search": tab = .search
       case "settings": openSettings()
@@ -109,9 +115,11 @@
       case "album":
         let listed: [Album] = (try? await LibraryAPI.getAlbum()) ?? []
         if let album = pick(listed) { pushOnHome(.album(album)) }
-      case "artist":
+      case "artist", "topsongs":
         let artists: [Artist] = (try? await LibraryAPI.getArtists()) ?? []
-        if let artist = pick(artists) { pushOnHome(.artist(artist)) }
+        if let artist = pick(artists) {
+          pushOnHome(screen == "artist" ? .artist(artist) : .topSongs(artist))
+        }
       case "playlist":
         let playlists: [Playlist] = (try? await LibraryAPI.getPlaylists()) ?? []
         guard let playlist = pick(playlists) else { break }

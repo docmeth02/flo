@@ -110,4 +110,37 @@ final class ModelTests: XCTestCase {
     XCTAssertEqual(playlist.meta(loaded: []), "Playlist · 3 songs · 16 min")
     XCTAssertEqual(playlist.meta(loaded: [.fixture("a")]), "Playlist · 1 song · 3 min")
   }
+
+  /// The server lists every credited name; an artist's roles and picture
+  /// come with it and survive the library cache.
+  func testArtistKeepsRolesAndPicture() throws {
+    func decode(_ json: String) throws -> Artist {
+      try JSONDecoder().decode(Artist.self, from: Data(json.utf8))
+    }
+    let band = try decode(
+      #"{"id":"a1","name":"BABYMETAL","albumCount":82,"imageHash":"abc","#
+        + #""stats":{"albumartist":{"albumCount":81},"artist":{"albumCount":82}}}"#)
+    XCTAssertEqual(band.roles, ["albumartist", "artist"])
+    XCTAssertTrue(band.isAlbumArtist)
+    XCTAssertTrue(band.hasImage)
+    XCTAssertEqual(band.imageId, "ar-a1")
+
+    let credit = try decode(
+      #"{"id":"a2","name":"A. Lee & B. Moody","albumCount":1,"stats":{"artist":{}}}"#)
+    XCTAssertFalse(credit.isAlbumArtist)
+    XCTAssertFalse(credit.hasImage)
+
+    let cached = try JSONDecoder().decode(Artist.self, from: JSONEncoder().encode(credit))
+    XCTAssertEqual(cached.roles, ["artist"])
+    XCTAssertFalse(cached.isAlbumArtist)
+    let cachedBand = try JSONDecoder().decode(Artist.self, from: JSONEncoder().encode(band))
+    XCTAssertTrue(cachedBand.hasImage)
+
+    // A list cached before the roles were kept hides nobody, and is not the
+    // list the server then answers with.
+    let old = try decode(#"{"id":"a2","name":"A. Lee & B. Moody","albumCount":1}"#)
+    XCTAssertTrue(old.isAlbumArtist)
+    XCTAssertNotEqual(old, credit)
+    XCTAssertEqual(old.hashValue, credit.hashValue)
+  }
 }

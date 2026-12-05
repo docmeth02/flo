@@ -448,15 +448,17 @@ private struct PlayerPage: View {
     .buttonStyle(.plain)
   }
 
-  /// Shuffle, the rating and repeat under the transport.
+  /// Shuffle, the rating and repeat under the transport. The stars sit
+  /// centred between two equal gaps; the rating's label is drawn over the
+  /// gap after them, so it never moves them.
   private var utilityRow: some View {
-    HStack {
+    HStack(spacing: 0) {
       Button(action: player.shuffleCurrentQueue) {
         modeGlyph("shuffle", isOn: player.isShuffling)
       }
-      Spacer(minLength: 0)
+      starGap
       stars
-      Spacer(minLength: 0)
+      starGap.overlay(alignment: .leading) { ratingLabel }
       Button(action: player.cyclePlaybackMode) {
         modeGlyph(
           player.playbackMode == PlaybackMode.repeatOnce ? "repeat.1" : "repeat",
@@ -481,7 +483,12 @@ private struct PlayerPage: View {
       .contentShape(Rectangle())
   }
 
-  private var rating: Int { ratings.rating(for: song.id ?? "") }
+  private var rating: Int {
+    #if DEBUG
+      if let shown = NowPlayingView.debugShownRating { return shown }
+    #endif
+    return ratings.rating(for: song.id ?? "")
+  }
 
   private static let ratingLabels = ["", "Avoided", "Rated 2", "Rated 3", "Rated 4", "Boosted"]
 
@@ -493,34 +500,41 @@ private struct PlayerPage: View {
     }
   }
 
-  /// Five stars and the rating's label after them.
+  /// Five stars, centred in the utility row.
   private var stars: some View {
-    HStack(spacing: 10) {
-      HStack(spacing: 0) {
-        ForEach(1...5, id: \.self) { n in
-          Button {
-            rate(n)
-          } label: {
-            Image(systemName: n <= rating ? "star.fill" : "star")
-              .font(.system(size: 18, weight: .medium))
-              .foregroundStyle(
-                n > rating ? palette.secondary : rating == 1 ? Color.destructive : .warning
-              )
-              .frame(width: 28, height: 44)
-              .contentShape(Rectangle())
-          }
-          .accessibilityLabel(counted(n, "star"))
+    HStack(spacing: 0) {
+      ForEach(1...5, id: \.self) { n in
+        Button {
+          rate(n)
+        } label: {
+          Image(systemName: n <= rating ? "star.fill" : "star")
+            .font(.system(size: 18, weight: .medium))
+            .foregroundStyle(
+              n > rating ? palette.secondary : rating == 1 ? Color.destructive : .warning
+            )
+            .frame(width: 28, height: 44)
+            .contentShape(Rectangle())
         }
+        .accessibilityLabel(counted(n, "star"))
       }
-      // Every label holds the slot, so the stars stay put as the rating
-      // changes.
-      ZStack(alignment: .leading) {
-        ForEach(Self.ratingLabels, id: \.self) { Text($0).hidden() }
-        Text(Self.ratingLabels[rating]).foregroundStyle(ratingColor)
-      }
-      .font(.meta.weight(.semibold))
     }
     .tourAnchor(.rate)
+  }
+
+  /// The room on either side of the stars, as tall as the buttons.
+  private var starGap: some View {
+    Color.clear.frame(maxWidth: .infinity).frame(height: 44)
+  }
+
+  /// The rating's word after the stars, shrinking a little where the gap
+  /// is narrower than it.
+  private var ratingLabel: some View {
+    Text(Self.ratingLabels[rating])
+      .font(.meta.weight(.semibold))
+      .foregroundStyle(ratingColor)
+      .lineLimit(1)
+      .minimumScaleFactor(0.75)
+      .padding(.leading, 8)
   }
 
   /// Why the mix picked the song, on a line kept while there is none, so
@@ -744,12 +758,23 @@ private enum UpNextPanel {
   }
 }
 
-extension View {
-  /// The Up Next panel's glass, inside which its list scrolls.
-  fileprivate func upNextPanel() -> some View {
+/// The Up Next panel's glass, inside which its list scrolls. The glass
+/// lies on a veil of the page's color, so the player's controls under the
+/// open panel do not show through behind the rows.
+private struct UpNextPanelGlass: ViewModifier {
+  @Environment(\.palette) private var palette
+
+  func body(content: Content) -> some View {
     let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
-    return clipShape(shape).glassEffect(.regular, in: shape)
+    content
+      .clipShape(shape)
+      .glassEffect(.regular, in: shape)
+      .background(palette.background.opacity(0.85), in: shape)
   }
+}
+
+extension View {
+  fileprivate func upNextPanel() -> some View { modifier(UpNextPanelGlass()) }
 }
 
 /// The cover over the song's controls in a column as wide as the cover. The

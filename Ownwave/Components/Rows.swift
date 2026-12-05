@@ -9,6 +9,8 @@ import SwiftUI
 enum RowArt {
   case cover(albumId: String)
   case glyph(GlyphTile)
+  /// The artist's picture, or the microphone tile.
+  case artist(Artist)
 }
 
 /// A list row: art, title and subtitle, and an optional trailing view. The
@@ -32,6 +34,8 @@ struct ItemRow<Trailing: View>: View {
         CoverArt(albumId: albumId, radius: 7).frame(width: artSize, height: artSize)
       case .glyph(let tile):
         tile.frame(width: artSize, height: artSize)
+      case .artist(let artist):
+        ArtistArt(artist: artist).frame(width: artSize, height: artSize)
       }
       VStack(alignment: .leading, spacing: 2) {
         Text(title)
@@ -213,6 +217,8 @@ struct StateView: View {
   }
 
   let kind: Kind
+  /// A glyph over an empty list's text.
+  var systemImage: String?
 
   @Environment(\.palette) private var palette
 
@@ -222,7 +228,12 @@ struct StateView: View {
       case .loading:
         ProgressView()
       case .empty(let text):
-        Text(text).foregroundStyle(palette.secondary)
+        if let systemImage {
+          Image(systemName: systemImage)
+            .font(.system(size: 34, weight: .light))
+            .foregroundStyle(palette.secondary.opacity(0.6))
+        }
+        Text(text).foregroundStyle(palette.secondary).multilineTextAlignment(.center)
       case .error(let text, let retry):
         Text(text).foregroundStyle(palette.secondary).multilineTextAlignment(.center)
         Button("Try Again", action: retry)
