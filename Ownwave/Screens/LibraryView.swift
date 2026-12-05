@@ -55,9 +55,17 @@ struct LibraryView: View {
   @AppStorage(ArtistFilter.storageKey) private var artistFilter = ArtistFilter.albumArtists
   // The last sorts, so a redraw sorts again only when a list or order changed.
   @State private var albumSort = SortMemo<AlbumOrder>()
-  @State private var artistSort = SortMemo<ArtistOrder>()
   @State private var playlistSort = SortMemo<PlaylistOrder>()
+  // The artists shown, and under their letters: filtered, sorted and grouped
+  // again only when the list, the order or the filter changed.
+  @State private var artistsShown = Memo<ArtistsShown, [Artist]>()
   @State private var artistGroups = Memo<[Artist], [ArtistSection]>()
+
+  private struct ArtistsShown: Equatable {
+    let artists: [Artist]
+    let order: ArtistOrder
+    let filter: ArtistFilter
+  }
 
   var body: some View {
     PageScrollView {
@@ -184,7 +192,9 @@ struct LibraryView: View {
   private var sortedAlbums: [Album] { albumSort.sorted(albumViewModel.albums, by: albumOrder) }
 
   private var shownArtists: [Artist] {
-    artistFilter.filtered(artistSort.sorted(albumViewModel.artists, by: artistOrder))
+    artistsShown.value(
+      for: ArtistsShown(artists: albumViewModel.artists, order: artistOrder, filter: artistFilter)
+    ) { $0.order.sorted($0.filter.filtered($0.artists)) }
   }
 
   private var sortedPlaylists: [Playlist] {
@@ -231,23 +241,9 @@ struct LibraryView: View {
       VStack(spacing: 26) {
         if !songs.isEmpty {
           VStack(spacing: 12) {
-            // Play and Shuffle as Home's Liked has them.
             HStack(alignment: .firstTextBaseline, spacing: 10) {
               SectionTitle("Songs")
-              Button {
-                scene.play(SongCollection.liked(songs))
-              } label: {
-                Image(systemName: "play.fill")
-              }
-              .buttonStyle(CircleButtonStyle(size: 32, foreground: palette.accent))
-              .accessibilityLabel("Play Liked Songs")
-              Button {
-                scene.shuffle(SongCollection.liked(songs))
-              } label: {
-                Image(systemName: "shuffle")
-              }
-              .buttonStyle(CircleButtonStyle(size: 32, foreground: palette.accent))
-              .accessibilityLabel("Shuffle Liked Songs")
+              LikedSongsButtons(songs: songs)
             }
             LazyPlatter(count: songs.count) {
               ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in

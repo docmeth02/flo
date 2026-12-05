@@ -34,12 +34,14 @@ struct MiniPlayer: View {
     let isWide = isWideBar && placement != .inline
     Group {
       if let song = shownSong {
-        Group {
-          if isWide { wideNowPlaying(song) } else { nowPlaying(song) }
+        if isWide {
+          wideNowPlaying(song)
+        } else {
+          nowPlaying(song)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+            .onTapGesture { scene.showNowPlaying() }
         }
-        .frame(maxWidth: .infinity)
-        .contentShape(Rectangle())
-        .onTapGesture { scene.showNowPlaying() }
       } else {
         playSomething(isWide: isWide)
       }
@@ -77,7 +79,9 @@ struct MiniPlayer: View {
   }
 
   /// The song and the buttons at the bar's edges take equal shares, so
-  /// the transport sits in the bar's middle.
+  /// the transport sits in the bar's middle. The song and the room before
+  /// AirPlay open Now Playing; the tap is kept off AirPlay, a UIKit button
+  /// a gesture around it could fire with.
   private func wideNowPlaying(_ song: QueueEntity) -> some View {
     HStack(spacing: 0) {
       HStack(spacing: Self.coverGap) {
@@ -85,6 +89,8 @@ struct MiniPlayer: View {
         titles(song, isInline: false)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
+      .contentShape(Rectangle())
+      .onTapGesture { scene.showNowPlaying() }
       HStack(spacing: 8) {
         if !player.isLiveRadio {
           Button(action: player.prevSong) { glyph("backward.fill") }
@@ -94,6 +100,7 @@ struct MiniPlayer: View {
         if !player.isLiveRadio { nextButton }
       }
       HStack(spacing: 4) {
+        Color.clear.contentShape(Rectangle()).onTapGesture { scene.showNowPlaying() }
         RoutePicker().frame(width: 42, height: 42)
         if !player.isLiveRadio {
           Button {
@@ -104,7 +111,7 @@ struct MiniPlayer: View {
           .accessibilityLabel("Up Next")
         }
       }
-      .frame(maxWidth: .infinity, alignment: .trailing)
+      .frame(maxWidth: .infinity)
     }
     .buttonStyle(.plain)
     .padding(.leading, Self.margin)

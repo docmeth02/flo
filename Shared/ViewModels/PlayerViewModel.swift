@@ -867,7 +867,7 @@ class PlayerViewModel: ObservableObject {
   }
 
   /// Plays an artist's top songs, for the intent; without top songs the
-  /// artist's songs from the cached library, offline those on the watch,
+  /// artist's songs from the cached library, offline those on the device,
   /// shuffled. False like `playSomething()`.
   @MainActor func playArtist(id: String, name: String) async -> Bool {
     await playWhenBuilt {

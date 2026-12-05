@@ -136,7 +136,11 @@ final class ModelTests: XCTestCase {
     let cachedBand = try JSONDecoder().decode(Artist.self, from: JSONEncoder().encode(band))
     XCTAssertTrue(cachedBand.hasImage)
 
-    // A list cached before the roles were kept hides nobody.
-    XCTAssertTrue(try decode(#"{"id":"a3","name":"Old","albumCount":1}"#).isAlbumArtist)
+    // A list cached before the roles were kept hides nobody, and is not the
+    // list the server then answers with.
+    let old = try decode(#"{"id":"a2","name":"A. Lee & B. Moody","albumCount":1}"#)
+    XCTAssertTrue(old.isAlbumArtist)
+    XCTAssertNotEqual(old, credit)
+    XCTAssertEqual(old.hashValue, credit.hashValue)
   }
 }

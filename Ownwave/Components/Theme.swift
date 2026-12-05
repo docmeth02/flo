@@ -70,8 +70,19 @@ struct SectionTitle: View {
 }
 
 extension View {
+  /// A heading row's "See all": small, in the accent.
+  func seeAllStyle() -> some View { modifier(SeeAllStyle()) }
+
   /// A card's small caps line in the mono face: "PLAYING · 0:09 / 8:34".
   func capsLabel() -> some View {
     font(.counter).tracking(1.3).textCase(.uppercase).monospacedDigit()
+  }
+}
+
+private struct SeeAllStyle: ViewModifier {
+  @Environment(\.palette) private var palette
+
+  func body(content: Content) -> some View {
+    content.font(.rowSubtitle).foregroundStyle(palette.accent)
   }
 }

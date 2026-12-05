@@ -16,6 +16,9 @@ struct ArtistView: View {
 
   @State private var topSongs: [Song] = []
   @State private var shades: CoverShades?
+  /// Play or Shuffle while its songs are found; ends with the screen, so a
+  /// late answer never replaces a queue edited meanwhile.
+  @State private var start: Task<Void, Never>?
   @StateObject private var radio = ArtistRadio()
 
   /// The screen takes its backdrop and tint from the artist's first album.
@@ -59,6 +62,7 @@ struct ArtistView: View {
     .task(id: artist.id) { await loadTopSongs() }
     .coverShades($shades, albumId: albums.first?.id ?? "")
     .environment(\.shownItemId, artist.id)
+    .onDisappear { start?.cancel() }
     .artistRadio(radio)
   }
 
@@ -99,9 +103,11 @@ struct ArtistView: View {
     PlayShuffle(tint: shades?.tint) {
       // Top songs online, else the artist's songs on the device, as Siri
       // plays an artist.
-      Task { await scene.playArtist(id: artist.id, name: artist.name) }
+      start?.cancel()
+      start = Task { await scene.playArtist(id: artist.id, name: artist.name) }
     } shuffle: {
-      Task { await scene.shuffleArtist(id: artist.id, name: artist.name) }
+      start?.cancel()
+      start = Task { await scene.shuffleArtist(id: artist.id, name: artist.name) }
     } trailing: { size in
       Button {
         radio.start(artist, in: scene)
@@ -127,8 +133,7 @@ struct ArtistView: View {
         // Fewer than asked for are all there are.
         if topSongs.count >= Self.topSongCount {
           NavigationLink("See all", value: Route.topSongs(artist))
-            .font(.rowSubtitle)
-            .foregroundStyle(palette.accent)
+            .seeAllStyle()
             .padding(.horizontal, 4)
         }
       }
@@ -163,7 +168,8 @@ struct TopSongsView: View {
 
   @EnvironmentObject private var scene: SceneModel
   @State private var songs: [Song] = []
-  @State private var state = ListState()
+  // Loading from its first frame: the songs are asked for as it appears.
+  @State private var state = ListState(isLoading: true)
 
   /// How many the server is asked for.
   private static let count = 50
@@ -173,7 +179,7 @@ struct TopSongsView: View {
   }
 
   var body: some View {
-    ScrollView {
+    PageScrollView {
       VStack(spacing: 16) {
         PageTitle("Top Songs")
         if !songs.isEmpty {
@@ -188,13 +194,21 @@ struct TopSongsView: View {
               TopSongRow(artist: artist, songs: songs, index: index)
             }
           }
-        } else if state.isLoading {
-          StateView(kind: .loading)
-        } else if state.failed {
-          StateView(
-            kind: .error("The server could not be reached.", retry: { Task { await load() } }))
         } else {
-          StateView(kind: .empty("The server knows no top songs of this artist."))
+          Group {
+            if state.isLoading {
+              StateView(kind: .loading)
+            } else if state.failed {
+              StateView(
+                kind: .error("The server could not be reached.", retry: { Task { await load() } })
+              )
+            } else {
+              StateView(
+                kind: .empty("The server knows no top songs of this artist."),
+                systemImage: Glyph.playlist)
+            }
+          }
+          .pagePlaceholder()
         }
       }
       .pageMargins()

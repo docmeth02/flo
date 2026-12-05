@@ -102,6 +102,52 @@ struct AlbumGrid: View {
   }
 }
 
+/// A wide column's single row of small tiles, as many as fit
+/// (`AlbumGrid.smallTiles`); the heading's See all has the rest.
+struct TileShelf<Tiles: View>: View {
+  /// The tiles, given how many fit.
+  @ViewBuilder var tiles: (Int) -> Tiles
+
+  @Environment(\.contentWidth) private var width
+
+  var body: some View {
+    let count = AlbumGrid.smallTiles(in: width)
+    LazyVGrid(
+      columns: Array(
+        repeating: GridItem(.flexible(), spacing: AlbumGrid.smallTileSpacing), count: count),
+      alignment: .leading
+    ) {
+      tiles(count)
+    }
+  }
+}
+
+/// Play and Shuffle for the liked songs, on their heading's row: Home's
+/// Liked and the Library's Songs.
+struct LikedSongsButtons: View {
+  let songs: [Song]
+
+  @EnvironmentObject private var scene: SceneModel
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    Button {
+      scene.play(SongCollection.liked(songs))
+    } label: {
+      Image(systemName: "play.fill")
+    }
+    .buttonStyle(CircleButtonStyle(size: 32, foreground: palette.accent))
+    .accessibilityLabel("Play Liked Songs")
+    Button {
+      scene.shuffle(SongCollection.liked(songs))
+    } label: {
+      Image(systemName: "shuffle")
+    }
+    .buttonStyle(CircleButtonStyle(size: 32, foreground: palette.accent))
+    .accessibilityLabel("Shuffle Liked Songs")
+  }
+}
+
 /// A playlist with its mosaic cover and its length, for the Library and
 /// Search.
 struct PlaylistRow<Trailing: View>: View {

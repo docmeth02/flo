@@ -119,6 +119,8 @@ struct SearchView: View {
     }
     // Command-F, also while the tab is in front.
     .onReceive(scene.requests) { if $0 == .search { isFieldFocused = true } }
+    // A new search starts on All; refining one keeps its chip.
+    .onChange(of: query) { if $1.isEmpty { kind = .all } }
     .artistRadio(radio)
     .task {
       albums.fetch(.artists)
@@ -307,16 +309,12 @@ struct SearchView: View {
         .padding(.vertical, 40)
     }
     if !albumTargets.isEmpty {
-      section("Albums", seeAll: { kind = .albums }) {
+      // One row when wide, a shelf of two and a bit when narrow; See all
+      // while there are more.
+      let count = isWide ? AlbumGrid.smallTiles(in: width) : 2
+      section("Albums", seeAll: albumTargets.count > count ? { kind = .albums } : nil) {
         if isWide {
-          let count = AlbumGrid.smallTiles(in: width)
-          LazyVGrid(
-            columns: Array(
-              repeating: GridItem(.flexible(), spacing: AlbumGrid.smallTileSpacing), count: count),
-            alignment: .leading
-          ) {
-            ForEach(albumTargets.prefix(count)) { albumTile($0) }
-          }
+          TileShelf { ForEach(albumTargets.prefix($0)) { albumTile($0) } }
         } else {
           ScrollView(.horizontal, showsIndicators: false) {
             HStack(alignment: .top, spacing: 12) {
@@ -372,11 +370,7 @@ struct SearchView: View {
           .font(.rowSubtitle.weight(.semibold))
           .foregroundStyle(palette.secondary)
         Spacer(minLength: 0)
-        if let seeAll {
-          Button("See all", action: seeAll)
-            .font(.rowSubtitle)
-            .foregroundStyle(palette.accent)
-        }
+        if let seeAll { Button("See all", action: seeAll).seeAllStyle() }
       }
       .padding(.horizontal, 4)
       content()

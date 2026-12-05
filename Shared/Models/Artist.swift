@@ -6,10 +6,9 @@
 import Foundation
 
 struct Artist: Codable, Hashable, Identifiable {
-  static func == (lhs: Artist, rhs: Artist) -> Bool {
-    lhs.id == rhs.id
-  }
-
+  // Hashed by its id, but equal only with the same fields: a list whose
+  // artists gained their roles, a picture or a like is another list to a
+  // view or a memo that compares it.
   func hash(into hasher: inout Hasher) {
     hasher.combine(id)
   }
@@ -72,7 +71,8 @@ extension Artist {
     } else {
       self.roles = try container.decodeIfPresent(Set<String>.self, forKey: .roles) ?? []
     }
-    if let hash = try server.decodeIfPresent(String.self, forKey: .imageHash) {
+    // A hash of another shape only costs the picture, not the list.
+    if let hash = try? server.decodeIfPresent(String.self, forKey: .imageHash) {
       self.hasImage = !hash.isEmpty
     } else {
       self.hasImage = try container.decodeIfPresent(Bool.self, forKey: .hasImage) ?? false

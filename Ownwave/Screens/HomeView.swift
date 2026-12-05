@@ -28,8 +28,10 @@ struct HomeView: View {
   @State private var artists: [Artist] = []
   @State private var playlists: [Playlist] = []
   @AppStorage(PlaylistOrder.storageKey) private var playlistOrder = PlaylistOrder.initial
-  // The albums newest first, sorted again only when the list changes.
+  // The albums newest first and the playlists in the Library's order,
+  // sorted again only when a list or the order changes.
   @State private var addedSort = SortMemo<AlbumOrder>()
+  @State private var playlistSort = SortMemo<PlaylistOrder>()
 
   private var pinned: [MenuTarget] {
     pins.targets(albums: albums, artists: artists, playlists: playlists, radios: radios.radios)
@@ -75,6 +77,10 @@ struct HomeView: View {
         radios.fetchAllRadios()
       }
     }
+    // A list the server answered with while Home shows replaces the copy
+    // read before: a playlist deleted there leaves its shelf.
+    .onChange(of: albumViewModel.albums) { albums = $1 }
+    .onChange(of: albumViewModel.playlists) { playlists = $1 }
   }
 
   private var header: some View {
@@ -241,7 +247,7 @@ struct HomeView: View {
       VStack(spacing: 12) {
         shelfTitle("Recently Played") { NavigationLink("See all", value: Route.recent) }
         if isWide {
-          shelf { count in
+          TileShelf { count in
             ForEach(albumViewModel.recentAlbums.prefix(count)) { AlbumTile(album: $0) }
           }
         } else {
@@ -261,11 +267,14 @@ struct HomeView: View {
   /// column, one row of them; a playlist opens, a station plays.
   @ViewBuilder private var playlistsSection: some View {
     let targets =
-      playlistOrder.sorted(playlists).map(MenuTarget.playlist) + radios.radios.map(MenuTarget.radio)
+      playlistSort.sorted(playlists, by: playlistOrder).map(MenuTarget.playlist)
+      + radios.radios.map(MenuTarget.radio)
     if !targets.isEmpty {
       VStack(spacing: 12) {
-        shelfTitle("Playlists & radios") { Button("See all") { openLibrary(.playlists) } }
-        shelf { count in
+        shelfTitle("Playlists & radios") {
+          Button("See all") { openLibrary(playlists.isEmpty ? .radios : .playlists) }
+        }
+        TileShelf { count in
           ForEach(targets.prefix(count)) { ShelfTile(target: $0) }
         }
       }
@@ -277,7 +286,7 @@ struct HomeView: View {
     if !albums.isEmpty {
       VStack(spacing: 12) {
         shelfTitle("Recently added") { Button("See all") { openLibrary(.albums) } }
-        shelf { count in
+        TileShelf { count in
           ForEach(addedSort.sorted(albums, by: .added).prefix(count)) { AlbumTile(album: $0) }
         }
       }
@@ -288,22 +297,8 @@ struct HomeView: View {
     HStack(alignment: .firstTextBaseline) {
       SectionTitle(title)
       seeAll()
-        .font(.rowSubtitle)
-        .foregroundStyle(palette.accent)
+        .seeAllStyle()
         .padding(.trailing, 4)
-    }
-  }
-
-  /// A wide column's single row of small tiles, as many as fit; See all
-  /// has the rest.
-  private func shelf(@ViewBuilder tiles: (Int) -> some View) -> some View {
-    let count = AlbumGrid.smallTiles(in: width)
-    return LazyVGrid(
-      columns: Array(
-        repeating: GridItem(.flexible(), spacing: AlbumGrid.smallTileSpacing), count: count),
-      alignment: .leading
-    ) {
-      tiles(count)
     }
   }
 
@@ -313,23 +308,9 @@ struct HomeView: View {
       VStack(spacing: 12) {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
           SectionTitle("Liked")
-          Button {
-            scene.play(SongCollection.liked(songs))
-          } label: {
-            Image(systemName: "play.fill")
-          }
-          .buttonStyle(CircleButtonStyle(size: 32, foreground: palette.accent))
-          .accessibilityLabel("Play Liked Songs")
-          Button {
-            scene.shuffle(SongCollection.liked(songs))
-          } label: {
-            Image(systemName: "shuffle")
-          }
-          .buttonStyle(CircleButtonStyle(size: 32, foreground: palette.accent))
-          .accessibilityLabel("Shuffle Liked Songs")
+          LikedSongsButtons(songs: songs)
           Button("See all") { openLibrary(.liked) }
-            .font(.rowSubtitle)
-            .foregroundStyle(palette.accent)
+            .seeAllStyle()
             .padding(.leading, 4)
             .padding(.trailing, 4)
         }
