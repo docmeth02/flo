@@ -6,14 +6,14 @@
 import AVKit
 import SwiftUI
 
-/// The system's AirPlay button, which opens the system's list of speakers
-/// and TVs; the place it sits in gives it its frame, the round glass of
-/// Now Playing's header or the mini player's bar.
+/// The system's AirPlay button on the header's round glass; a tap opens the
+/// system's list of speakers and TVs.
 struct RoutePicker: View {
   @Environment(\.palette) private var palette
 
   var body: some View {
     SystemButton(tint: UIColor(palette.text), activeTint: UIColor(palette.accent))
+      .glassCircle()
       .accessibilityLabel("AirPlay")
   }
 

@@ -156,7 +156,7 @@ struct NowPlayingView: View {
       VStack(spacing: 0) {
         HStack(spacing: 8) {
           PanelTitle(detail: player.upNextSource)
-          RoutePicker().glassCircle()
+          RoutePicker()
           SongMenu(song: song)
         }
         .padding(.horizontal, UpNextPanel.margin)
@@ -344,7 +344,7 @@ private struct PlayerPage: View {
       }
       Spacer(minLength: 0)
       if hasActions {
-        RoutePicker().glassCircle()
+        RoutePicker()
         if !player.isLiveRadio { SongMenu(song: song) }
       }
     }

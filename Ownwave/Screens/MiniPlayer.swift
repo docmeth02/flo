@@ -8,9 +8,10 @@ import SwiftUI
 /// The tab bar's accessory: the song playing, which opens Now Playing, or
 /// Play Something while nothing is queued. The system draws the glass, as
 /// wide as the column. A wide bar, as on an iPad, spreads the song across
-/// it: the song at the leading edge, the transport in the middle, AirPlay
-/// and Up Next at the trailing edge, and the song's progress along the
-/// bottom.
+/// it: the song at the leading edge, the transport in the middle, Up Next
+/// at the trailing edge, and the song's progress along the bottom. AirPlay
+/// stays in Now Playing: its UIKit button in this bar costs a Library list
+/// its inset under the bar at the top (iPadOS 27.2).
 struct MiniPlayer: View {
   @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var player: PlayerViewModel
@@ -34,14 +35,12 @@ struct MiniPlayer: View {
     let isWide = isWideBar && placement != .inline
     Group {
       if let song = shownSong {
-        if isWide {
-          wideNowPlaying(song)
-        } else {
-          nowPlaying(song)
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-            .onTapGesture { scene.showNowPlaying() }
+        Group {
+          if isWide { wideNowPlaying(song) } else { nowPlaying(song) }
         }
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+        .onTapGesture { scene.showNowPlaying() }
       } else {
         playSomething(isWide: isWide)
       }
@@ -79,9 +78,7 @@ struct MiniPlayer: View {
   }
 
   /// The song and the buttons at the bar's edges take equal shares, so
-  /// the transport sits in the bar's middle. The song and the room before
-  /// AirPlay open Now Playing; the tap is kept off AirPlay, a UIKit button
-  /// a gesture around it could fire with.
+  /// the transport sits in the bar's middle.
   private func wideNowPlaying(_ song: QueueEntity) -> some View {
     HStack(spacing: 0) {
       HStack(spacing: Self.coverGap) {
@@ -89,8 +86,6 @@ struct MiniPlayer: View {
         titles(song, isInline: false)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-      .contentShape(Rectangle())
-      .onTapGesture { scene.showNowPlaying() }
       HStack(spacing: 8) {
         if !player.isLiveRadio {
           Button(action: player.prevSong) { glyph("backward.fill") }
@@ -99,9 +94,7 @@ struct MiniPlayer: View {
         playButton
         if !player.isLiveRadio { nextButton }
       }
-      HStack(spacing: 4) {
-        Color.clear.contentShape(Rectangle()).onTapGesture { scene.showNowPlaying() }
-        RoutePicker().frame(width: 42, height: 42)
+      Group {
         if !player.isLiveRadio {
           Button {
             scene.showNowPlaying(queue: true)
@@ -111,7 +104,7 @@ struct MiniPlayer: View {
           .accessibilityLabel("Up Next")
         }
       }
-      .frame(maxWidth: .infinity)
+      .frame(maxWidth: .infinity, alignment: .trailing)
     }
     .buttonStyle(.plain)
     .padding(.leading, Self.margin)
