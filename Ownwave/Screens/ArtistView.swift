@@ -32,13 +32,12 @@ struct ArtistView: View {
   /// has no picture flag of its own.
   private var listed: Artist { albumViewModel.artists.first { $0.id == artist.id } ?? artist }
 
+  /// The albums; the top songs shown are a cut of the server's list, not a
+  /// count of the artist's.
   private var meta: String {
     let albumCount = albums.isEmpty ? artist.albumCount : albums.count
-    var parts: [String] = []
     // An artist opened from an album the artist list lacks has no count yet.
-    if albumCount > 0 { parts.append(counted(albumCount, "album")) }
-    if !topSongs.isEmpty { parts.append(counted(topSongs.count, "top song")) }
-    return parts.joined(separator: " · ")
+    return albumCount > 0 ? counted(albumCount, "album") : ""
   }
 
   var body: some View {
@@ -189,9 +188,10 @@ struct TopSongsView: View {
           } shuffle: {
             scene.shuffle(collection)
           }
-          Platter(flows: true) {
+          // Ranked, so a wide column reads them row by row.
+          LazyPlatter(count: songs.count) {
             ForEach(Array(songs.enumerated()), id: \.element.id) { index, _ in
-              TopSongRow(artist: artist, songs: songs, index: index)
+              TopSongRow(artist: artist, songs: songs, index: index).platterRow(index)
             }
           }
         } else {
