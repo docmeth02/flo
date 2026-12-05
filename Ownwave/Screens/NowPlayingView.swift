@@ -448,15 +448,17 @@ private struct PlayerPage: View {
     .buttonStyle(.plain)
   }
 
-  /// Shuffle, the rating and repeat under the transport.
+  /// Shuffle, the rating and repeat under the transport. The stars sit
+  /// centred between two equal gaps; the rating's label is drawn over the
+  /// gap after them, so it never moves them.
   private var utilityRow: some View {
-    HStack {
+    HStack(spacing: 0) {
       Button(action: player.shuffleCurrentQueue) {
         modeGlyph("shuffle", isOn: player.isShuffling)
       }
-      Spacer(minLength: 0)
+      starGap
       stars
-      Spacer(minLength: 0)
+      starGap.overlay(alignment: .leading) { ratingLabel }
       Button(action: player.cyclePlaybackMode) {
         modeGlyph(
           player.playbackMode == PlaybackMode.repeatOnce ? "repeat.1" : "repeat",
@@ -498,34 +500,41 @@ private struct PlayerPage: View {
     }
   }
 
-  /// Five stars and the rating's label after them.
+  /// Five stars, centred in the utility row.
   private var stars: some View {
-    HStack(spacing: 10) {
-      HStack(spacing: 0) {
-        ForEach(1...5, id: \.self) { n in
-          Button {
-            rate(n)
-          } label: {
-            Image(systemName: n <= rating ? "star.fill" : "star")
-              .font(.system(size: 18, weight: .medium))
-              .foregroundStyle(
-                n > rating ? palette.secondary : rating == 1 ? Color.destructive : .warning
-              )
-              .frame(width: 28, height: 44)
-              .contentShape(Rectangle())
-          }
-          .accessibilityLabel(counted(n, "star"))
+    HStack(spacing: 0) {
+      ForEach(1...5, id: \.self) { n in
+        Button {
+          rate(n)
+        } label: {
+          Image(systemName: n <= rating ? "star.fill" : "star")
+            .font(.system(size: 18, weight: .medium))
+            .foregroundStyle(
+              n > rating ? palette.secondary : rating == 1 ? Color.destructive : .warning
+            )
+            .frame(width: 28, height: 44)
+            .contentShape(Rectangle())
         }
+        .accessibilityLabel(counted(n, "star"))
       }
-      // Every label holds the slot, so the stars stay put as the rating
-      // changes.
-      ZStack(alignment: .leading) {
-        ForEach(Self.ratingLabels, id: \.self) { Text($0).hidden() }
-        Text(Self.ratingLabels[rating]).foregroundStyle(ratingColor)
-      }
-      .font(.meta.weight(.semibold))
     }
     .tourAnchor(.rate)
+  }
+
+  /// The room on either side of the stars, as tall as the buttons.
+  private var starGap: some View {
+    Color.clear.frame(maxWidth: .infinity).frame(height: 44)
+  }
+
+  /// The rating's word after the stars, shrinking a little where the gap
+  /// is narrower than it.
+  private var ratingLabel: some View {
+    Text(Self.ratingLabels[rating])
+      .font(.meta.weight(.semibold))
+      .foregroundStyle(ratingColor)
+      .lineLimit(1)
+      .minimumScaleFactor(0.75)
+      .padding(.leading, 8)
   }
 
   /// Why the mix picked the song, on a line kept while there is none, so
