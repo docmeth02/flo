@@ -70,11 +70,14 @@ struct ChipStyle: ButtonStyle {
 }
 
 /// A list's count on the left and, when it can be sorted, its order on the
-/// right: "48 albums · Recently added ⌄".
-struct ListHeader<Order: Hashable>: View {
+/// right: "48 albums · Recently added ⌄". A list that can also be filtered
+/// offers its filters in the same menu, under the orders.
+struct ListHeader<Order: Hashable, Filter: Hashable>: View {
   let count: String
   var orders: [(value: Order, label: String)] = []
   var order: Binding<Order>?
+  var filters: [(value: Filter, label: String)] = []
+  var filter: Binding<Filter>?
 
   @Environment(\.palette) private var palette
 
@@ -87,6 +90,11 @@ struct ListHeader<Order: Hashable>: View {
           Picker("Sort", selection: order) {
             ForEach(orders, id: \.value) { Text($0.label).tag($0.value) }
           }
+          if let filter, !filters.isEmpty {
+            Picker("Show", selection: filter) {
+              ForEach(filters, id: \.value) { Text($0.label).tag($0.value) }
+            }
+          }
         } label: {
           HStack(spacing: 4) {
             Text(orders.first { $0.value == order.wrappedValue }?.label ?? "")
@@ -94,7 +102,7 @@ struct ListHeader<Order: Hashable>: View {
           }
           .foregroundStyle(palette.accent)
         }
-        .accessibilityLabel("Sort")
+        .accessibilityLabel(filters.isEmpty ? "Sort" : "Sort and Filter")
       }
     }
     .font(.rowSubtitle.weight(.medium))
@@ -102,7 +110,16 @@ struct ListHeader<Order: Hashable>: View {
   }
 }
 
-extension ListHeader where Order == Int {
+extension ListHeader where Filter == Never {
+  /// A count and the list's order, for lists without a filter.
+  init(count: String, orders: [(value: Order, label: String)], order: Binding<Order>) {
+    self.count = count
+    self.orders = orders
+    self.order = order
+  }
+}
+
+extension ListHeader where Order == Never, Filter == Never {
   /// A count alone, for lists without an order to pick.
   init(count: String) {
     self.count = count

@@ -76,6 +76,20 @@ enum ArtistOrder: String, LibraryOrder {
   }
 }
 
+/// Which artists the phone's Artists list shows: those with albums of their
+/// own, or every name the server credits, composers and guests included.
+enum ArtistFilter: String, CaseIterable {
+  case albumArtists, all
+
+  static let storageKey = "artistFilter"
+
+  var label: String { self == .albumArtists ? "Album artists" : "All artists" }
+
+  func filtered(_ artists: [Artist]) -> [Artist] {
+    self == .all ? artists : artists.filter(\.isAlbumArtist)
+  }
+}
+
 enum PlaylistOrder: String, LibraryOrder {
   case name, updated
 
