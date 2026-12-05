@@ -29,9 +29,15 @@ struct AlbumTile: View {
         CoverArt(albumId: album.id, radius: PageLayout.isWide(contentWidth) ? 12 : 14)
           .aspectRatio(1, contentMode: .fit)
         VStack(alignment: .leading, spacing: 1) {
+          // Two lines tell editions of one album apart in a narrow tile.
+          // Set as English, which breaks between words: a German device
+          // would hyphenate a name by German rules ("AWA-KENS").
           Text(album.name)
             .font(.rowSubtitle.weight(.semibold))
             .foregroundStyle(palette.text)
+            .lineLimit(2)
+            .multilineTextAlignment(.leading)
+            .typesettingLanguage(Locale.Language(identifier: "en"))
           HStack(spacing: 4) {
             Text(subtitle ?? album.albumArtist)
             switch mark {
@@ -49,8 +55,8 @@ struct AlbumTile: View {
           }
           .font(.meta)
           .foregroundStyle(palette.secondary)
+          .lineLimit(1)
         }
-        .lineLimit(1)
       }
       .frame(width: width)
       .contentShape(Rectangle())
@@ -90,7 +96,10 @@ struct AlbumGrid: View {
   var body: some View {
     let isWide = PageLayout.isWide(width)
     LazyVGrid(
-      columns: [GridItem(.adaptive(minimum: Self.minimumTile), spacing: isWide ? 18 : 14)],
+      columns: [
+        GridItem(
+          .adaptive(minimum: Self.minimumTile), spacing: isWide ? 18 : 14, alignment: .top)
+      ],
       spacing: isWide ? 22 : 18
     ) {
       ForEach(albums) { album in
@@ -114,7 +123,8 @@ struct TileShelf<Tiles: View>: View {
     let count = AlbumGrid.smallTiles(in: width)
     LazyVGrid(
       columns: Array(
-        repeating: GridItem(.flexible(), spacing: AlbumGrid.smallTileSpacing), count: count),
+        repeating: GridItem(.flexible(), spacing: AlbumGrid.smallTileSpacing, alignment: .top),
+        count: count),
       alignment: .leading
     ) {
       tiles(count)
@@ -122,29 +132,29 @@ struct TileShelf<Tiles: View>: View {
   }
 }
 
-/// Play and Shuffle for the liked songs, on their heading's row: Home's
-/// Liked and the Library's Songs.
-struct LikedSongsButtons: View {
-  let songs: [Song]
+/// Play and Shuffle for a list of songs, on its heading's row: Home's Liked,
+/// the Library's liked Songs and Taste's boosted ones.
+struct SongsButtons: View {
+  let collection: SongCollection
 
   @EnvironmentObject private var scene: SceneModel
   @Environment(\.palette) private var palette
 
   var body: some View {
     Button {
-      scene.play(SongCollection.liked(songs))
+      scene.play(collection)
     } label: {
       Image(systemName: "play.fill")
     }
     .buttonStyle(CircleButtonStyle(size: 32, foreground: palette.accent))
-    .accessibilityLabel("Play Liked Songs")
+    .accessibilityLabel("Play \(collection.name)")
     Button {
-      scene.shuffle(SongCollection.liked(songs))
+      scene.shuffle(collection)
     } label: {
       Image(systemName: "shuffle")
     }
     .buttonStyle(CircleButtonStyle(size: 32, foreground: palette.accent))
-    .accessibilityLabel("Shuffle Liked Songs")
+    .accessibilityLabel("Shuffle \(collection.name)")
   }
 }
 

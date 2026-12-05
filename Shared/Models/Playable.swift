@@ -44,6 +44,11 @@ extension SongCollection {
     SongCollection(id: "starred-songs", name: Name.liked, songs: songs)
   }
 
+  /// The songs rated 5, from Taste.
+  static func boosted(_ songs: [Song]) -> SongCollection {
+    SongCollection(id: "boosted-songs", name: "Boosted Songs", songs: songs)
+  }
+
   static func cached(_ songs: [Song]) -> SongCollection {
     SongCollection(id: "cached-songs", name: Name.cached, songs: songs)
   }

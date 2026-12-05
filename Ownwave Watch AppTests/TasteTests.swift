@@ -137,6 +137,8 @@ final class TasteTests: XCTestCase {
     XCTAssertEqual(summary.top.map(\.name), ["BABYMETAL", "METALVERSE"])
     XCTAssertEqual(summary.top.map(\.plays), [7, 5])
     XCTAssertEqual(summary.boosted.map(\.title), ["METALVERSE", "Song s1"])
+    // A song's row carries the song, for Play and Shuffle; an artist's none.
+    XCTAssertEqual(summary.boosted.map(\.song?.playbackID), [nil, "s1"])
     XCTAssertEqual(summary.avoided.map(\.id), ["s3"])
     XCTAssertEqual(summary.skips.map(\.subtitle), ["Skipped twice · less likely for about 2 weeks"])
   }

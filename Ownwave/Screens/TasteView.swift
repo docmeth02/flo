@@ -125,7 +125,7 @@ struct TasteView: View {
       }
     case .boosted:
       rated(
-        summary.boosted, action: "Unboost", toast: "Boost removed",
+        summary.boosted, action: "Unboost", toast: "Boost removed", plays: true,
         empty:
           "Nothing boosted yet. Songs and artists you rate 5 stars come up more in your mixes.",
         systemImage: "star")
@@ -167,10 +167,11 @@ struct TasteView: View {
   }
 
   /// Boosted or avoided: the artists, then the songs, each under its
-  /// heading and left out while empty.
+  /// heading and left out while empty. The boosted songs' heading has Play
+  /// and Shuffle, as the liked ones'.
   @ViewBuilder private func rated(
-    _ rows: [TasteSummary.Rated], action: String, toast: String, empty: String,
-    systemImage: String
+    _ rows: [TasteSummary.Rated], action: String, toast: String, plays: Bool = false,
+    empty: String, systemImage: String
   ) -> some View {
     if rows.isEmpty {
       list(isEmpty: true, empty: empty, systemImage: systemImage) {}
@@ -180,7 +181,12 @@ struct TasteView: View {
         let part = rows.filter { $0.kind == kind }
         if !part.isEmpty {
           VStack(spacing: 12) {
-            SectionTitle(heading)
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+              SectionTitle(heading)
+              if plays, kind == .song {
+                SongsButtons(collection: .boosted(part.compactMap(\.song)))
+              }
+            }
             Platter(flows: true) {
               ForEach(part) { row in
                 ratedRow(row, action: action) { unrate(row, toast: toast) }

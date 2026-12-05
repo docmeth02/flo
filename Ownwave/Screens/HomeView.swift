@@ -308,7 +308,7 @@ struct HomeView: View {
       VStack(spacing: 12) {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
           SectionTitle("Liked")
-          LikedSongsButtons(songs: songs)
+          SongsButtons(collection: .liked(songs))
           Button("See all") { openLibrary(.liked) }
             .seeAllStyle()
             .padding(.leading, 4)
