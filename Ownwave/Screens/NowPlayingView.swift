@@ -758,12 +758,23 @@ private enum UpNextPanel {
   }
 }
 
-extension View {
-  /// The Up Next panel's glass, inside which its list scrolls.
-  fileprivate func upNextPanel() -> some View {
+/// The Up Next panel's glass, inside which its list scrolls. The glass
+/// lies on a veil of the page's color, so the player's controls under the
+/// open panel do not show through behind the rows.
+private struct UpNextPanelGlass: ViewModifier {
+  @Environment(\.palette) private var palette
+
+  func body(content: Content) -> some View {
     let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
-    return clipShape(shape).glassEffect(.regular, in: shape)
+    content
+      .clipShape(shape)
+      .glassEffect(.regular, in: shape)
+      .background(palette.background.opacity(0.85), in: shape)
   }
+}
+
+extension View {
+  fileprivate func upNextPanel() -> some View { modifier(UpNextPanelGlass()) }
 }
 
 /// The cover over the song's controls in a column as wide as the cover. The
