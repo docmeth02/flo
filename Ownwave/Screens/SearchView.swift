@@ -8,7 +8,9 @@ import SwiftUI
 /// Searches the artists, albums, playlists and songs already on the device,
 /// so it works offline; the artist, album and playlist lists are refreshed
 /// as the Library does. The best match leads as the top result; pinned
-/// items come first in their section, marked with a pin.
+/// items come first in their section, marked with a pin. A chip narrows the
+/// results to one kind; with no query, the recent ones and shortcuts into
+/// the Library show.
 struct SearchView: View {
   @EnvironmentObject private var app: AppModel
   @EnvironmentObject private var scene: SceneModel
@@ -17,6 +19,7 @@ struct SearchView: View {
   @EnvironmentObject private var pins: PinStore
   @Environment(\.palette) private var palette
   @Environment(\.contentWidth) private var width
+  @Environment(\.openLibrary) private var openLibrary
 
   /// The last queries, newest first, one per line.
   @AppStorage("recentSearches") private var storedRecents = ""
@@ -26,6 +29,8 @@ struct SearchView: View {
   @State private var songs: [Song]?
   /// Nil while there is nothing to search.
   @State private var found: Found?
+  /// The chip chosen; All while the results hold none of its kind.
+  @State private var kind = ResultKind.all
   /// The album Play still fetching its songs; a later one replaces it.
   @State private var albumPlay: Task<Void, Never>?
 
@@ -35,6 +40,18 @@ struct SearchView: View {
   /// The songs beside the top result in a wide column, about its height;
   /// the rest follow the other results.
   private static let songsBesideTop = 4
+  /// The songs All lists, the ones beside the top result included; the
+  /// Songs chip has the rest.
+  private static let songsInAll = 10
+  /// The Library's lists the empty page leads to.
+  private static let shortcuts: [LibraryChip] = [.liked, .downloads, .playlists, .albums]
+
+  /// What a chip narrows the results to.
+  private enum ResultKind: String, CaseIterable {
+    case all, artists, albums, songs
+
+    var title: String { rawValue.capitalized }
+  }
 
   /// What a search depends on: it runs again when the query or a list
   /// changes. An unchanged list keeps its storage, so comparing it is cheap.
@@ -50,6 +67,18 @@ struct SearchView: View {
     let query: String
     let results: LibrarySearch.Results
     let top: MenuTarget?
+
+    /// All, and the chips whose kind has results.
+    var kinds: [ResultKind] {
+      ResultKind.allCases.filter { kind in
+        switch kind {
+        case .all: true
+        case .artists: !results.artists.isEmpty
+        case .albums: !results.albums.isEmpty
+        case .songs: !results.songs.isEmpty
+        }
+      }
+    }
   }
 
   var body: some View {
@@ -57,14 +86,8 @@ struct SearchView: View {
       LazyVStack(alignment: .leading, spacing: 20) {
         if let found {
           results(found)
-        } else if !recents.isEmpty {
-          section("Recent") {
-            FlowLayout(spacing: 8) {
-              ForEach(recents, id: \.self) { recent in
-                Button(recent) { query = recent }.buttonStyle(ChipStyle())
-              }
-            }
-          }
+        } else {
+          emptyPage
         }
       }
       .pageMargins()
@@ -72,11 +95,19 @@ struct SearchView: View {
       .padding(.bottom, 24)
     }
     .safeAreaInset(edge: .top, spacing: 0) {
-      field
-        .pageMargins()
-        .padding(.top, 8)
-        .padding(.bottom, 12)
-        .background(palette.background)
+      VStack(spacing: 12) {
+        HStack(spacing: 10) {
+          field
+          SettingsButton(onlyUnderTopBar: true)
+        }
+        if let kinds = found?.kinds, kinds.count > 1 {
+          ChipBar(options: kinds.map { ($0, $0.title, nil) }, selection: shownKind)
+        }
+      }
+      .pageMargins()
+      .padding(.top, 8)
+      .padding(.bottom, 12)
+      .background(palette.background)
     }
     .scrollDismissesKeyboard(.immediately)
     .toolbar(.hidden, for: .navigationBar)
@@ -165,6 +196,57 @@ struct SearchView: View {
     storedRecents.split(separator: "\n").map(String.init)
   }
 
+  /// The recent queries, and under them cards into the Library's lists.
+  @ViewBuilder private var emptyPage: some View {
+    if !recents.isEmpty {
+      section("Recent") {
+        FlowLayout(spacing: 8) {
+          ForEach(recents, id: \.self) { recent in
+            Button(recent) { query = recent }.buttonStyle(ChipStyle())
+          }
+        }
+      }
+    }
+    section("Browse") {
+      LazyVGrid(
+        columns: Array(
+          repeating: GridItem(.flexible(), spacing: 12),
+          count: PageLayout.isWide(width) ? Self.shortcuts.count : 2),
+        spacing: 12
+      ) {
+        ForEach(Self.shortcuts) { chip in
+          Button {
+            openLibrary(chip)
+          } label: {
+            HStack(spacing: 12) {
+              Image(systemName: chip.systemImage)
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(palette.accent)
+                .frame(width: 26)
+              Text(chip.title).font(.rowTitle).foregroundStyle(palette.text)
+              Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 60)
+            .onPlatter()
+            .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+        }
+      }
+    }
+  }
+
+  /// The chip on screen: the chosen one, or All while its kind has no
+  /// results.
+  private var shownKind: Binding<ResultKind> {
+    Binding {
+      found?.kinds.contains(kind) == true ? kind : .all
+    } set: {
+      kind = $0
+    }
+  }
+
   /// Keeps `query` at the front of the recent queries.
   private func remember(_ query: String) {
     let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -175,8 +257,22 @@ struct SearchView: View {
 
   // MARK: - Results
 
+  /// The chip's kind alone, each in its own layout, or everything.
   @ViewBuilder
   private func results(_ found: Found) -> some View {
+    let results = found.results
+    switch shownKind.wrappedValue {
+    case .all: allResults(found)
+    case .artists: rows(nil, pinnedFirst(results.artists.map(MenuTarget.artist)))
+    case .albums: albumGrid(pinnedFirst(results.albums.map(MenuTarget.album)))
+    case .songs: rows(nil, results.songs.map(MenuTarget.searched))
+    }
+  }
+
+  /// The top result, the albums in one row, the first songs, then the
+  /// artists and playlists.
+  @ViewBuilder
+  private func allResults(_ found: Found) -> some View {
     let results = found.results
     let top = found.top
     let artists = pinnedFirst(
@@ -186,7 +282,8 @@ struct SearchView: View {
     let playlists = pinnedFirst(
       albums.playlists.filter { $0.name.localizedStandardContains(found.query) }
         .map(MenuTarget.playlist))
-    let songs = results.songs.map(MenuTarget.searched).filter { $0.id != top?.id }
+    let allSongs = results.songs.map(MenuTarget.searched).filter { $0.id != top?.id }
+    let songs = Array(allSongs.prefix(Self.songsInAll))
     // A wide column puts the first songs beside the top result.
     let isWide = PageLayout.isWide(width)
     let besideTop = isWide && top != nil ? Array(songs.prefix(Self.songsBesideTop)) : []
@@ -210,15 +307,15 @@ struct SearchView: View {
         .padding(.vertical, 40)
     }
     if !albumTargets.isEmpty {
-      section("Albums") {
+      section("Albums", seeAll: { kind = .albums }) {
         if isWide {
+          let count = AlbumGrid.smallTiles(in: width)
           LazyVGrid(
-            columns: [
-              GridItem(.adaptive(minimum: AlbumGrid.smallTile), spacing: AlbumGrid.smallTileSpacing)
-            ], alignment: .leading,
-            spacing: 18
+            columns: Array(
+              repeating: GridItem(.flexible(), spacing: AlbumGrid.smallTileSpacing), count: count),
+            alignment: .leading
           ) {
-            ForEach(albumTargets) { albumTile($0) }
+            ForEach(albumTargets.prefix(count)) { albumTile($0) }
           }
         } else {
           ScrollView(.horizontal, showsIndicators: false) {
@@ -231,9 +328,26 @@ struct SearchView: View {
         }
       }
     }
+    rows(
+      besideTop.isEmpty ? "Songs" : "More songs", Array(songs.dropFirst(besideTop.count)),
+      seeAll: allSongs.count > songs.count ? { kind = .songs } : nil)
     rows("Artists", artists)
     rows("Playlists", playlists)
-    rows(besideTop.isEmpty ? "Songs" : "More songs", Array(songs.dropFirst(besideTop.count)))
+  }
+
+  /// The Albums chip: as many to a row as fit, two on an iPhone.
+  private func albumGrid(_ targets: [MenuTarget]) -> some View {
+    let isWide = PageLayout.isWide(width)
+    return LazyVGrid(
+      columns: [
+        GridItem(
+          .adaptive(minimum: isWide ? AlbumGrid.smallTile : AlbumGrid.minimumTile),
+          spacing: isWide ? AlbumGrid.smallTileSpacing : 14)
+      ], alignment: .leading,
+      spacing: 18
+    ) {
+      ForEach(targets) { albumTile($0) }
+    }
   }
 
   @ViewBuilder
@@ -248,25 +362,42 @@ struct SearchView: View {
     LibrarySearch.pinnedFirst(targets, isPinned: pins.isPinned)
   }
 
-  private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
+  /// A titled part of the results; `seeAll` picks the chip with the rest.
+  private func section(
+    _ title: String, seeAll: (() -> Void)? = nil, @ViewBuilder content: () -> some View
+  ) -> some View {
     VStack(alignment: .leading, spacing: 8) {
-      Text(title)
-        .font(.rowSubtitle.weight(.semibold))
-        .foregroundStyle(palette.secondary)
-        .padding(.horizontal, 4)
+      HStack(alignment: .firstTextBaseline) {
+        Text(title)
+          .font(.rowSubtitle.weight(.semibold))
+          .foregroundStyle(palette.secondary)
+        Spacer(minLength: 0)
+        if let seeAll {
+          Button("See all", action: seeAll)
+            .font(.rowSubtitle)
+            .foregroundStyle(palette.accent)
+        }
+      }
+      .padding(.horizontal, 4)
       content()
     }
   }
 
   /// Artists, playlists or songs as rows on one platter, in two columns in a
-  /// wide column unless they sit in one of its halves.
+  /// wide column unless they sit in one of its halves; untitled on a chip's
+  /// own page.
   @ViewBuilder
-  private func rows(_ title: String, _ targets: [MenuTarget], flows: Bool = true) -> some View {
+  private func rows(
+    _ title: String?, _ targets: [MenuTarget], flows: Bool = true, seeAll: (() -> Void)? = nil
+  ) -> some View {
     if !targets.isEmpty {
-      section(title) {
-        Platter(flows: flows) {
-          ForEach(targets) { row($0) }
-        }
+      let platter = Platter(flows: flows) {
+        ForEach(targets) { row($0) }
+      }
+      if let title {
+        section(title, seeAll: seeAll) { platter }
+      } else {
+        platter
       }
     }
   }
@@ -275,7 +406,9 @@ struct SearchView: View {
   private func row(_ target: MenuTarget) -> some View {
     switch target {
     case .song(let song, _, _):
-      SongRow(song: song, menu: target, artSize: 42) {
+      // The album tells two versions of one title apart.
+      let subtitle = [song.artist, song.albumName].filter { !$0.isEmpty }.joined(separator: " · ")
+      SongRow(song: song, menu: target, subtitle: subtitle, artSize: 42) {
         play(song)
       } trailing: {
         EmptyView()
@@ -486,10 +619,14 @@ struct SearchView: View {
 
   #if DEBUG
     /// Simulator verification only: FLO_DEBUG_SEARCH=<query> types a query,
-    /// as on the watch.
+    /// as on the watch; FLO_DEBUG_SEARCH_CHIP=artists|albums|songs picks a
+    /// chip.
     private func applyDebugQuery() {
-      guard query.isEmpty, let debugQuery = ProcessInfo.processInfo.environment["FLO_DEBUG_SEARCH"]
-      else { return }
+      let environment = ProcessInfo.processInfo.environment
+      if let chip = environment["FLO_DEBUG_SEARCH_CHIP"].flatMap({ ResultKind(rawValue: $0) }) {
+        kind = chip
+      }
+      guard query.isEmpty, let debugQuery = environment["FLO_DEBUG_SEARCH"] else { return }
       query = debugQuery
     }
   #endif

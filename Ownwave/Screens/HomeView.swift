@@ -16,6 +16,7 @@ struct HomeView: View {
   @Environment(\.palette) private var palette
   @Environment(\.openLibrary) private var openLibrary
   @Environment(\.contentWidth) private var width
+  @Environment(\.tabBarPlacement) private var barPlacement
 
   @ObservedObject private var radios = AppModel.shared.radios
   @ObservedObject private var queueSync = PlayQueueSync.shared
@@ -26,6 +27,9 @@ struct HomeView: View {
   @State private var albums: [Album] = []
   @State private var artists: [Artist] = []
   @State private var playlists: [Playlist] = []
+  @AppStorage(PlaylistOrder.storageKey) private var playlistOrder = PlaylistOrder.initial
+  // The albums newest first, sorted again only when the list changes.
+  @State private var addedSort = SortMemo<AlbumOrder>()
 
   private var pinned: [MenuTarget] {
     pins.targets(albums: albums, artists: artists, playlists: playlists, radios: radios.radios)
@@ -39,11 +43,16 @@ struct HomeView: View {
   var body: some View {
     ScrollView {
       VStack(spacing: 26) {
-        header
+        // The sidebar beside the page shows the wordmark and opens Settings.
+        if barPlacement != .sidebar { header }
         if isWide { cards } else { playCard }
         pinnedSection
         recentSection
         likedSection
+        if isWide {
+          playlistsSection
+          addedSection
+        }
       }
       .pageMargins()
       .padding(.top, 8)
@@ -52,17 +61,17 @@ struct HomeView: View {
     .toolbar(.hidden, for: .navigationBar)
     // Again as the lists arrive: right after signing in there is no cache to
     // read yet. And once the server answers, since a missing list is only
-    // asked for then.
+    // asked for then; and in a wide column, which shows the stations.
     .task(
       id: [
         albumViewModel.albums.isEmpty, albumViewModel.artists.isEmpty,
-        albumViewModel.playlists.isEmpty, connectivity.canReachServer,
+        albumViewModel.playlists.isEmpty, connectivity.canReachServer, isWide,
       ]
     ) {
       albumViewModel.fetch(.starredSongs, maxAge: ListState.reloadAfter)
       guard let lists = await albumViewModel.loadHomeLists() else { return }
       (albums, artists, playlists) = lists
-      if !pins.pinned(.radio).isEmpty, ConnectivityMonitor.shared.canReachServer {
+      if isWide || !pins.pinned(.radio).isEmpty, ConnectivityMonitor.shared.canReachServer {
         radios.fetchAllRadios()
       }
     }
@@ -100,9 +109,9 @@ struct HomeView: View {
     .clipShape(Self.card)
   }
 
-  /// The wide column's cards: the loaded song beside Play Something, the
-  /// queue another device saved above them, and Play Something across the
-  /// width while nothing is loaded.
+  /// The wide column's cards: Play Something beside the queue, the queue
+  /// another device saved above them, and Play Something across the width
+  /// while nothing is loaded. The song itself is in the mini player.
   private var cards: some View {
     VStack(spacing: 16) {
       if let offer = queueSync.offer {
@@ -110,9 +119,9 @@ struct HomeView: View {
       }
       if player.nowPlaying != nil {
         Columns(ratio: 1.7) {
-          NowPlayingCard().clipShape(Self.card)
-        } trailing: {
           playSomethingCard
+        } trailing: {
+          QueueCard().clipShape(Self.card)
         }
       } else {
         playSomethingCard
@@ -149,41 +158,40 @@ struct HomeView: View {
     }
   }
 
-  /// Play Something on a card of its own: its glyph on top, the title and
-  /// the play button at the foot, as tall as the card beside it.
+  /// Play Something on a card of its own, the app's signature action and
+  /// the larger card: its glyph on top, the title and the play button at
+  /// the foot, on a wash of the accent.
   private var playSomethingCard: some View {
     playSomethingButton {
       VStack(alignment: .leading, spacing: 0) {
         Image(systemName: "sparkles")
-          .font(.system(size: 21, weight: .semibold))
+          .font(.system(size: 24, weight: .semibold))
           .foregroundStyle(palette.accent)
-          .frame(width: 44, height: 44)
+          .frame(width: 52, height: 52)
           .background(palette.surface2, in: Circle())
-        Spacer(minLength: 16)
-        HStack(alignment: .bottom, spacing: 10) {
-          VStack(alignment: .leading, spacing: 2) {
+        Spacer(minLength: 24)
+        HStack(alignment: .bottom, spacing: 12) {
+          VStack(alignment: .leading, spacing: 4) {
             Text(playSomethingTitle)
-              .font(.brand(18, relativeTo: .headline))
+              .font(.brand(26, relativeTo: .title2))
               .foregroundStyle(palette.text)
-              .lineLimit(1)
-            // Two lines beside the play button in a narrow card.
             Text("New mix from your whole taste")
-              .font(.rowSubtitle)
+              .font(.callout)
               .foregroundStyle(palette.secondary)
-              .lineLimit(2)
           }
+          .lineLimit(1)
           Spacer(minLength: 0)
           playSomethingGlyph
-            .font(.system(size: 17, weight: .semibold))
+            .font(.system(size: 20, weight: .semibold))
             .foregroundStyle(palette.ink)
             .tint(palette.ink)
-            .frame(width: 40, height: 40)
+            .frame(width: 52, height: 52)
             .background(palette.fill, in: Circle())
         }
       }
-      .padding(18)
+      .padding(22)
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-      .background(palette.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+      .background(palette.surface.mix(with: palette.accent, by: 0.12), in: Self.card)
       .contentShape(Self.card)
     }
   }
@@ -231,21 +239,9 @@ struct HomeView: View {
   @ViewBuilder private var recentSection: some View {
     if !albumViewModel.recentAlbums.isEmpty {
       VStack(spacing: 12) {
-        HStack(alignment: .firstTextBaseline) {
-          SectionTitle("Recently Played")
-          NavigationLink("See all", value: Route.recent)
-            .font(.rowSubtitle)
-            .foregroundStyle(palette.accent)
-            .padding(.trailing, 4)
-        }
+        shelfTitle("Recently Played") { NavigationLink("See all", value: Route.recent) }
         if isWide {
-          // One row, as many covers as fit; See all has the rest.
-          let count = Self.recentColumns(in: width)
-          LazyVGrid(
-            columns: Array(
-              repeating: GridItem(.flexible(), spacing: AlbumGrid.smallTileSpacing), count: count),
-            alignment: .leading
-          ) {
+          shelf { count in
             ForEach(albumViewModel.recentAlbums.prefix(count)) { AlbumTile(album: $0) }
           }
         } else {
@@ -261,12 +257,54 @@ struct HomeView: View {
     }
   }
 
-  /// The small covers that fit in one row: six in the column beside the
-  /// sidebar, five in a portrait window.
-  private static func recentColumns(in width: CGFloat) -> Int {
-    let room = width - 2 * PageLayout.margin(width)
-    let spacing = AlbumGrid.smallTileSpacing
-    return max(1, Int((room + spacing) / (AlbumGrid.smallTile + spacing)))
+  /// The playlists, in the Library's order, and the stations in a wide
+  /// column, one row of them; a playlist opens, a station plays.
+  @ViewBuilder private var playlistsSection: some View {
+    let targets =
+      playlistOrder.sorted(playlists).map(MenuTarget.playlist) + radios.radios.map(MenuTarget.radio)
+    if !targets.isEmpty {
+      VStack(spacing: 12) {
+        shelfTitle("Playlists & radios") { Button("See all") { openLibrary(.playlists) } }
+        shelf { count in
+          ForEach(targets.prefix(count)) { ShelfTile(target: $0) }
+        }
+      }
+    }
+  }
+
+  /// The newest albums in a wide column, one row of them.
+  @ViewBuilder private var addedSection: some View {
+    if !albums.isEmpty {
+      VStack(spacing: 12) {
+        shelfTitle("Recently added") { Button("See all") { openLibrary(.albums) } }
+        shelf { count in
+          ForEach(addedSort.sorted(albums, by: .added).prefix(count)) { AlbumTile(album: $0) }
+        }
+      }
+    }
+  }
+
+  private func shelfTitle(_ title: String, @ViewBuilder seeAll: () -> some View) -> some View {
+    HStack(alignment: .firstTextBaseline) {
+      SectionTitle(title)
+      seeAll()
+        .font(.rowSubtitle)
+        .foregroundStyle(palette.accent)
+        .padding(.trailing, 4)
+    }
+  }
+
+  /// A wide column's single row of small tiles, as many as fit; See all
+  /// has the rest.
+  private func shelf(@ViewBuilder tiles: (Int) -> some View) -> some View {
+    let count = AlbumGrid.smallTiles(in: width)
+    return LazyVGrid(
+      columns: Array(
+        repeating: GridItem(.flexible(), spacing: AlbumGrid.smallTileSpacing), count: count),
+      alignment: .leading
+    ) {
+      tiles(count)
+    }
   }
 
   @ViewBuilder private var likedSection: some View {
@@ -276,19 +314,19 @@ struct HomeView: View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
           SectionTitle("Liked")
           Button {
-            scene.shuffle(SongCollection.liked(songs))
-          } label: {
-            Image(systemName: "shuffle")
-          }
-          .buttonStyle(CircleButtonStyle(size: 32, foreground: palette.accent))
-          .accessibilityLabel("Shuffle Liked Songs")
-          Button {
             scene.play(SongCollection.liked(songs))
           } label: {
             Image(systemName: "play.fill")
           }
           .buttonStyle(CircleButtonStyle(size: 32, foreground: palette.accent))
           .accessibilityLabel("Play Liked Songs")
+          Button {
+            scene.shuffle(SongCollection.liked(songs))
+          } label: {
+            Image(systemName: "shuffle")
+          }
+          .buttonStyle(CircleButtonStyle(size: 32, foreground: palette.accent))
+          .accessibilityLabel("Shuffle Liked Songs")
           Button("See all") { openLibrary(.liked) }
             .font(.rowSubtitle)
             .foregroundStyle(palette.accent)
@@ -312,25 +350,31 @@ struct HomeView: View {
   }
 }
 
+extension AlbumGrid {
+  /// The small tiles that fit in one row of a page: six in the column
+  /// beside the sidebar, five in a portrait window. Home's shelves and
+  /// Search's albums.
+  static func smallTiles(in width: CGFloat) -> Int {
+    let room = width - 2 * PageLayout.margin(width)
+    return max(1, Int((room + smallTileSpacing) / (smallTile + smallTileSpacing)))
+  }
+}
+
 /// The loaded song on its cover's shade: its state and time, Resume or
 /// Pause, and a tap anywhere else opens the player.
 private struct NowPlayingCard: View {
   @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var player: PlayerViewModel
   @Environment(\.palette) private var palette
-  @Environment(\.contentWidth) private var width
 
   @State private var shades: CoverShades?
 
   var body: some View {
     let albumId = player.nowPlayingAlbumId
     let tint = shades?.tint ?? palette.accent
-    // Beside Play Something in a wide column: a larger cover and title, and
-    // Resume as a pill instead of across the card.
-    let isWide = PageLayout.isWide(width)
-    HStack(spacing: isWide ? 18 : 14) {
+    HStack(spacing: 14) {
       CoverArt(albumId: albumId, url: player.coverArt, radius: 14)
-        .frame(width: isWide ? 120 : 108, height: isWide ? 120 : 108)
+        .frame(width: 108, height: 108)
       VStack(alignment: .leading, spacing: 0) {
         PlaybackLabel(
           clock: player.clock, isPlaying: player.isPlaying,
@@ -338,11 +382,11 @@ private struct NowPlayingCard: View {
         )
         .foregroundStyle(tint)
         Text(player.nowPlaying?.songName ?? "")
-          .font(.brand(isWide ? 24 : 20, relativeTo: .title3))
+          .font(.brand(20, relativeTo: .title3))
           .foregroundStyle(palette.text)
           .padding(.top, 5)
         Text(player.nowPlaying?.artistName ?? "")
-          .font(isWide ? .callout : .rowSubtitle)
+          .font(.rowSubtitle)
           .foregroundStyle(tint)
         Spacer(minLength: 10)
         Button {
@@ -352,26 +396,68 @@ private struct NowPlayingCard: View {
             player.isPlaying ? "Pause" : "Resume",
             systemImage: player.isPlaying ? "pause.fill" : "play.fill"
           )
-          .padding(.horizontal, isWide ? 22 : 0)
         }
         .buttonStyle(FillButtonStyle(tint: tint, height: 40))
-        .fixedSize(horizontal: isWide, vertical: false)
       }
       .lineLimit(1)
       .frame(maxHeight: .infinity)
     }
     .fixedSize(horizontal: false, vertical: true)
-    .padding(isWide ? 16 : 14)
-    // Its column's width, and as tall as Play Something beside it should that
-    // grow.
-    .frame(
-      maxWidth: isWide ? .infinity : nil, maxHeight: isWide ? .infinity : nil, alignment: .leading
-    )
+    .padding(14)
     .background(shades?.background ?? palette.surface2)
     .contentShape(Rectangle())
     .onTapGesture { scene.showNowPlaying() }
     .accessibilityAction(named: "Open Player") { scene.showNowPlaying() }
     .coverShades($shades, albumId: albumId, url: player.coverArt)
+  }
+}
+
+/// The queue beside Play Something in a wide column, on the song's cover
+/// shade: what it plays from, how many songs are left and the next ones.
+/// A tap opens the player; the song itself is in the mini player.
+private struct QueueCard: View {
+  @EnvironmentObject private var scene: SceneModel
+  @EnvironmentObject private var player: PlayerViewModel
+  @Environment(\.palette) private var palette
+
+  @State private var shades: CoverShades?
+
+  private static let shown = 2
+
+  var body: some View {
+    let next = Array(player.upNext.prefix(Self.shown))
+    let count = player.upNext.count
+    VStack(alignment: .leading, spacing: 0) {
+      Group {
+        if player.isLiveRadio {
+          Text("Live")
+        } else {
+          Text(count > 0 ? "Up Next · \(counted(count, "song"))" : "Up Next")
+        }
+      }
+      .capsLabel()
+      .foregroundStyle(shades?.tint ?? palette.accent)
+      Text(player.upNextSource)
+        .font(.brand(18, relativeTo: .headline))
+        .foregroundStyle(palette.text)
+        .lineLimit(1)
+        .padding(.top, 5)
+      Spacer(minLength: 12)
+      if next.isEmpty, !player.isLiveRadio {
+        EndOfQueue()
+      }
+      ForEach(next, id: \.objectID) { entry in
+        UpNextRow(entry: entry).padding(.vertical, 5)
+      }
+    }
+    .padding(18)
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    .background(shades?.background ?? palette.surface2)
+    .contentShape(Rectangle())
+    .onTapGesture { scene.showNowPlaying() }
+    .accessibilityElement(children: .combine)
+    .accessibilityAction(named: "Open Player") { scene.showNowPlaying() }
+    .coverShades($shades, albumId: player.nowPlayingAlbumId, url: player.coverArt)
   }
 }
 
@@ -512,5 +598,64 @@ private struct PinLink: View {
 
   private func glyph(_ tile: GlyphTile) -> some View {
     tile.frame(width: 40, height: 40).padding(.leading, 8)
+  }
+}
+
+/// A playlist or station on Home's shelf, drawn as an album's tile: the
+/// mosaic or the radio tile, the name and a line under it. A playlist
+/// opens, a station plays.
+private struct ShelfTile: View {
+  let target: MenuTarget
+
+  @EnvironmentObject private var scene: SceneModel
+  @Environment(\.palette) private var palette
+
+  /// The corners of the wide column's album covers.
+  private static let radius: CGFloat = 12
+
+  var body: some View {
+    Group {
+      switch target {
+      case .playlist(let playlist): NavigationLink(value: Route.playlist(playlist)) { tile }
+      case .radio(let radio):
+        Button {
+          scene.play(radio)
+        } label: {
+          tile
+        }
+      case .song, .album, .artist: EmptyView()
+      }
+    }
+    .buttonStyle(.plain)
+    .itemMenu(target)
+  }
+
+  private var tile: some View {
+    VStack(alignment: .leading, spacing: 7) {
+      art.aspectRatio(1, contentMode: .fit)
+      VStack(alignment: .leading, spacing: 1) {
+        Text(target.title)
+          .font(.rowSubtitle.weight(.semibold))
+          .foregroundStyle(palette.text)
+        Text(subtitle)
+          .font(.meta)
+          .foregroundStyle(palette.secondary)
+      }
+      .lineLimit(1)
+    }
+    .contentShape(Rectangle())
+  }
+
+  @ViewBuilder private var art: some View {
+    switch target {
+    case .playlist(let playlist):
+      CoverArt(albumId: playlist.id, artId: playlist.artId, radius: Self.radius)
+    default: GlyphTile(systemImage: Glyph.radio, radius: Self.radius)
+    }
+  }
+
+  private var subtitle: String {
+    if case .playlist(let playlist) = target { return playlist.summary }
+    return "Internet radio"
   }
 }

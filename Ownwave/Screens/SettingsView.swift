@@ -70,7 +70,7 @@ struct SettingsView: View {
           }
         }
         Text(
-          "Smart Shuffle continues when the queue ends. Show the reason in Now Playing and Up Next. "
+          "A Smart Mix continues when the queue ends. Show the reason in Now Playing and Up Next. "
             + "Save your queue on the server so your other device can continue it."
         )
         .font(.meta)
