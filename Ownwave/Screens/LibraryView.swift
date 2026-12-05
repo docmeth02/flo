@@ -83,7 +83,7 @@ struct LibraryView: View {
     // An album being downloaded shows up with its first song, in Downloads
     // and as a mark in the grid.
     .onReceive(downloadSession.downloadFinished) { id in
-      guard chip == .downloads || chip == .albums else { return }
+      guard chip == .downloads || chip == .albums || chip == .liked else { return }
       if !albumViewModel.downloadedAlbums.contains(where: { $0.id == id }) {
         albumViewModel.fetchDownloadedAlbums()
       } else if chip == .downloads {

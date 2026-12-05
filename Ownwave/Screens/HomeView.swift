@@ -350,16 +350,6 @@ struct HomeView: View {
   }
 }
 
-extension AlbumGrid {
-  /// The small tiles that fit in one row of a page: six in the column
-  /// beside the sidebar, five in a portrait window. Home's shelves and
-  /// Search's albums.
-  static func smallTiles(in width: CGFloat) -> Int {
-    let room = width - 2 * PageLayout.margin(width)
-    return max(1, Int((room + smallTileSpacing) / (smallTile + smallTileSpacing)))
-  }
-}
-
 /// The loaded song on its cover's shade: its state and time, Resume or
 /// Pause, and a tap anywhere else opens the player.
 private struct NowPlayingCard: View {

@@ -83,7 +83,8 @@
     // FLO_DEBUG_LIBRARY=albums|artists|playlists|radios|liked|downloads opens
     // that list with FLO_DEBUG_SCREEN=library: the chip, or in a regular width
     // window its sidebar tab, which FLO_DEBUG_SCREEN=playlist selects there
-    // too. Settings opens as the gear opens it.
+    // too; FLO_DEBUG_LIBRARY_SWITCH=<list> then switches to another as that
+    // list's chip does there. Settings opens as the gear opens it.
     func runDebugScreen() async {
       let env = ProcessInfo.processInfo.environment
       guard let screen = env["FLO_DEBUG_SCREEN"] else { return }
@@ -97,6 +98,10 @@
       switch screen {
       case "library":
         openLibrary(env["FLO_DEBUG_LIBRARY"].flatMap(LibraryChip.init) ?? libraryChip)
+        if isRegular, let next = env["FLO_DEBUG_LIBRARY_SWITCH"].flatMap(LibraryChip.init) {
+          try? await Task.sleep(for: .seconds(2))
+          select(.section(next))
+        }
       case "taste": tab = .taste
       case "search": tab = .search
       case "settings": openSettings()

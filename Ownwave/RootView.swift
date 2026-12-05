@@ -239,8 +239,9 @@ struct AppTabs: View {
 
   /// The tab the user picked. The Library remembers its list, for the bar
   /// at the top, whose Library entry is the list shown last, and for the
-  /// compact shell's chips.
-  private func select(_ id: TabID) {
+  /// compact shell's chips. Not private: the debug launch hook switches
+  /// lists as a chip does.
+  func select(_ id: TabID) {
     tab = id
     if case .section(let chip) = id { libraryChip = chip }
   }
@@ -461,7 +462,7 @@ private struct SidebarServerCard: View {
       openSettings()
     } label: {
       // The version is left out: Settings asks the server for it.
-      ServerCard(version: nil, username: username) {
+      ServerCard(version: nil, username: username, isCompact: true) {
         Image(systemName: "gearshape").foregroundStyle(palette.secondary)
       }
     }

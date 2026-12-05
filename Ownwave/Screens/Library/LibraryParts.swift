@@ -78,6 +78,13 @@ struct AlbumGrid: View {
   static let smallTile: CGFloat = 120
   static let smallTileSpacing: CGFloat = 16
 
+  /// The small tiles that fit in one row of a page: six in the column
+  /// beside the sidebar, five in a portrait window.
+  static func smallTiles(in width: CGFloat) -> Int {
+    let room = width - 2 * PageLayout.margin(width)
+    return max(1, Int((room + smallTileSpacing) / (smallTile + smallTileSpacing)))
+  }
+
   @Environment(\.contentWidth) private var width
 
   var body: some View {
