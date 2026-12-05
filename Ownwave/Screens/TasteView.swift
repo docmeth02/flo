@@ -76,13 +76,15 @@ struct TasteView: View {
   }
 
   /// The title over the chips; in a wide column the chips sit at the title's
-  /// trailing edge, as long as they fit there.
+  /// trailing edge, as long as they fit there. The gear ends the row under
+  /// the bar at the top.
   @ViewBuilder private var titleRow: some View {
     if PageLayout.isWide(width) {
       ViewThatFits(in: .horizontal) {
         HStack(spacing: 16) {
           PageTitle("Your Taste")
           segments.fixedSize()
+          SettingsButton(onlyUnderTopBar: true)
         }
         stacked
       }
@@ -93,7 +95,10 @@ struct TasteView: View {
 
   private var stacked: some View {
     VStack(spacing: 18) {
-      PageTitle("Your Taste")
+      HStack {
+        PageTitle("Your Taste")
+        SettingsButton(onlyUnderTopBar: true)
+      }
       segments
     }
   }
@@ -110,25 +115,31 @@ struct TasteView: View {
         likedCount: app.likedSongs.count,
         openLiked: { openLibrary(.liked) }, open: { segment = $0 })
     case .top:
-      list(isEmpty: summary.top.isEmpty, empty: "No plays in the last 60 days yet.") {
+      list(
+        isEmpty: summary.top.isEmpty, empty: "No plays in the last 60 days yet.",
+        systemImage: "chart.bar"
+      ) {
         ForEach(Array(summary.top.enumerated()), id: \.element.id) { rank, artist in
           TopRow(rank: rank + 1, artist: artist)
         }
       }
     case .boosted:
-      list(isEmpty: summary.boosted.isEmpty, empty: "Nothing boosted yet.") {
-        ForEach(summary.boosted) { row in
-          ratedRow(row, action: "Unboost") { unrate(row, toast: "Boost removed") }
-        }
-      }
+      rated(
+        summary.boosted, action: "Unboost", toast: "Boost removed",
+        empty:
+          "Nothing boosted yet. Songs and artists you rate 5 stars come up more in your mixes.",
+        systemImage: "star")
     case .avoided:
-      list(isEmpty: summary.avoided.isEmpty, empty: "Nothing avoided.") {
-        ForEach(summary.avoided) { row in
-          ratedRow(row, action: "Allow") { unrate(row, toast: "Allowed again") }
-        }
-      }
+      rated(
+        summary.avoided, action: "Allow", toast: "Allowed again",
+        empty: "Nothing avoided. Songs and artists you rate 1 star stay out of your mixes.",
+        systemImage: "hand.raised")
     case .skips:
-      list(isEmpty: summary.skips.isEmpty, empty: "No recent skips.") {
+      list(
+        isEmpty: summary.skips.isEmpty,
+        empty: "No recent skips. A song you skip is less likely in your mixes for about 2 weeks.",
+        systemImage: "forward.end"
+      ) {
         ForEach(summary.skips) { skip in
           ItemRow(
             art: .cover(albumId: skip.albumId), title: skip.title, subtitle: skip.subtitle,
@@ -142,20 +153,41 @@ struct TasteView: View {
   }
 
   /// The segment's rows on one platter, in two columns in a wide column, or
-  /// its empty text there.
+  /// its empty text there under a glyph.
   @ViewBuilder private func list(
-    isEmpty: Bool, empty: String, @ViewBuilder rows: () -> some View
+    isEmpty: Bool, empty: String, systemImage: String, @ViewBuilder rows: () -> some View
   ) -> some View {
     Platter(flows: !isEmpty) {
       if isEmpty {
-        Text(empty)
-          .font(.rowSubtitle)
-          .foregroundStyle(palette.secondary)
-          .multilineTextAlignment(.center)
-          .frame(maxWidth: .infinity)
-          .padding(.vertical, 28)
+        StateView(kind: .empty(empty), systemImage: systemImage)
       } else {
         rows()
+      }
+    }
+  }
+
+  /// Boosted or avoided: the artists, then the songs, each under its
+  /// heading and left out while empty.
+  @ViewBuilder private func rated(
+    _ rows: [TasteSummary.Rated], action: String, toast: String, empty: String,
+    systemImage: String
+  ) -> some View {
+    if rows.isEmpty {
+      list(isEmpty: true, empty: empty, systemImage: systemImage) {}
+    } else {
+      ForEach([("Artists", TasteSummary.Rated.Kind.artist), ("Songs", .song)], id: \.0) {
+        heading, kind in
+        let part = rows.filter { $0.kind == kind }
+        if !part.isEmpty {
+          VStack(spacing: 12) {
+            SectionTitle(heading)
+            Platter(flows: true) {
+              ForEach(part) { row in
+                ratedRow(row, action: action) { unrate(row, toast: toast) }
+              }
+            }
+          }
+        }
       }
     }
   }
@@ -163,11 +195,15 @@ struct TasteView: View {
   private func ratedRow(
     _ row: TasteSummary.Rated, action: String, perform: @escaping () -> Void
   ) -> some View {
-    ItemRow(
-      art: row.kind == .song ? .cover(albumId: row.albumId) : .glyph(.artist), title: row.title,
-      subtitle: row.subtitle, artSize: 40
-    ) {
+    ItemRow(art: art(row), title: row.title, subtitle: row.subtitle, artSize: 40) {
       actionButton(action, perform: perform)
+    }
+  }
+
+  private func art(_ row: TasteSummary.Rated) -> RowArt {
+    switch row.kind {
+    case .song: .cover(albumId: row.albumId)
+    case .artist: row.artist.map(RowArt.artist) ?? .glyph(.artist)
     }
   }
 
