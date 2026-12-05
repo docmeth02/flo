@@ -403,7 +403,7 @@ struct EndOfQueue: View {
 
   private var text: String {
     UserDefaultsManager.keepPlaying
-      ? "Nothing up next. Keep Playing will continue with Smart Shuffle."
+      ? "Nothing up next. Keep Playing will continue with a Smart Mix."
       : "Nothing up next."
   }
 
