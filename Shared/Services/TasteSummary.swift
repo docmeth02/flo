@@ -29,6 +29,8 @@ struct TasteSummary: Sendable {
     let albumId: String
     /// The artist a row of that kind stands for, from the cached list.
     var artist: Artist?
+    /// The song a row of that kind stands for, to play it.
+    var song: Song?
   }
 
   struct Skip: Sendable, Identifiable {
@@ -90,7 +92,9 @@ struct TasteSummary: Sendable {
     func rated(_ stars: Int) -> [Rated] {
       let rows = songRatings.filter { $0.value == stars }.compactMap { id, _ in
         songs[id].map {
-          Rated(kind: .song, id: id, title: $0.title, subtitle: $0.artist, albumId: $0.albumId)
+          Rated(
+            kind: .song, id: id, title: $0.title, subtitle: $0.artist, albumId: $0.albumId,
+            song: $0)
         }
       }
       let artistRows = artistRatings.filter { $0.value == stars }.compactMap { id, _ in

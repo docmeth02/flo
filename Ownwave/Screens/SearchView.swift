@@ -340,7 +340,7 @@ struct SearchView: View {
       columns: [
         GridItem(
           .adaptive(minimum: isWide ? AlbumGrid.smallTile : AlbumGrid.minimumTile),
-          spacing: isWide ? AlbumGrid.smallTileSpacing : 14)
+          spacing: isWide ? AlbumGrid.smallTileSpacing : 14, alignment: .top)
       ], alignment: .leading,
       spacing: 18
     ) {

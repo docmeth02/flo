@@ -243,7 +243,7 @@ struct LibraryView: View {
           VStack(spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
               SectionTitle("Songs")
-              LikedSongsButtons(songs: songs)
+              SongsButtons(collection: .liked(songs))
             }
             LazyPlatter(count: songs.count) {
               ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
