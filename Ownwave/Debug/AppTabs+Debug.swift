@@ -7,10 +7,11 @@
   import SwiftUI
 
   // Simulator verification only. FLO_DEBUG_SCREEN=home|library|taste|search|
-  // settings|server|watch|watchalbums|recent|album|artist|playlist|nowplaying
-  // opens that screen once the library answered (album, artist and playlist:
-  // the first of each, or the one named by FLO_DEBUG_SCREEN_ID), for
-  // screenshots; =toast shows a long toast with Undo.
+  // settings|server|watch|watchalbums|recent|album|artist|topsongs|playlist|
+  // nowplaying opens that screen once the library answered (album, artist,
+  // an artist's top songs and playlist: the first of each, or the one named
+  // by FLO_DEBUG_SCREEN_ID), for screenshots; =toast shows a long toast with
+  // Undo.
   extension AppTabs {
     // FLO_DEBUG_INTENT=1 runs the Play Something intent three seconds after
     // launch, FLO_DEBUG_INTENT=artist:<name> the Play Artist intent for the
@@ -109,9 +110,11 @@
       case "album":
         let listed: [Album] = (try? await LibraryAPI.getAlbum()) ?? []
         if let album = pick(listed) { pushOnHome(.album(album)) }
-      case "artist":
+      case "artist", "topsongs":
         let artists: [Artist] = (try? await LibraryAPI.getArtists()) ?? []
-        if let artist = pick(artists) { pushOnHome(.artist(artist)) }
+        if let artist = pick(artists) {
+          pushOnHome(screen == "artist" ? .artist(artist) : .topSongs(artist))
+        }
       case "playlist":
         let playlists: [Playlist] = (try? await LibraryAPI.getPlaylists()) ?? []
         guard let playlist = pick(playlists) else { break }
