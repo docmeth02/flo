@@ -24,7 +24,7 @@ import WatchKit
   @Published private(set) var canHandOff = false
   /// "Sync queue" follows the iPhone's: sharing is on and the phone says.
   @Published private(set) var syncQueueFollowsPhone = false
-  /// "Sync Smart Playlists" follows the iPhone's, as `syncQueueFollowsPhone`.
+  /// "Sync playlists" follows the iPhone's, as `syncQueueFollowsPhone`.
   @Published private(set) var syncPlaylistsFollowsPhone = false
   /// Play on iPhone.
   let handoff = HandoffSender(to: .iPhone)
