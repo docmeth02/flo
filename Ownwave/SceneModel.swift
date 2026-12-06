@@ -196,7 +196,9 @@ final class SceneModel: ObservableObject {
     present(.new(rule))
   }
 
+  /// Only rules the editor can read: it never writes over others.
   func editRules(of playlist: Playlist) {
+    guard playlist.hasEditableRules else { return }
     present(.rules(playlist))
   }
 
