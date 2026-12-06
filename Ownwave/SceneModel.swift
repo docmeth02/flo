@@ -74,6 +74,8 @@ final class SceneModel: ObservableObject {
     let detail: String
     /// The album whose cover stands for it.
     let coverAlbumId: String
+    /// The name a new playlist of it starts with.
+    let suggestedName: String
   }
 
   struct Toast: Identifiable, Equatable {
@@ -254,10 +256,12 @@ final class SceneModel: ObservableObject {
   func addQueueToPlaylist() {
     let songs = player.queue.filter { !$0.isLiveRadio }.map(Song.init(from:))
     guard let first = songs.first else { return }
+    let source = player.sourceName.isEmpty ? "Queue" : player.sourceName
     addToPlaylist(
       PlaylistAddition(
         source: .songs(songs), title: "Queue", detail: songs.countAndLength,
-        coverAlbumId: first.albumId))
+        coverAlbumId: first.albumId,
+        suggestedName: "\(source), \(Date().formatted(.dateTime.day().month(.wide)))"))
   }
 
   private func present(_ editing: PlaylistEditing) {
@@ -316,5 +320,24 @@ final class SceneModel: ObservableObject {
     case .downloaded: show("Already on this \(AppPlatform.deviceName)")
     case .accountChanged, .underway: break
     }
+  }
+}
+
+extension SceneModel.PlaylistAddition {
+  /// A song: its title over its artist, with its album's cover.
+  init(song: Song) {
+    self.init(
+      source: .songs([song]), title: song.title, detail: song.artist, coverAlbumId: song.albumId,
+      suggestedName: song.title)
+  }
+
+  /// An album: its name over "Artist · 13 songs", the count only while its
+  /// songs are loaded.
+  init(album: Album) {
+    let count = album.songs.isEmpty ? nil : counted(album.songs.count, "song")
+    self.init(
+      source: .album(album), title: album.name,
+      detail: [album.albumArtist, count].compactMap { $0 }.joined(separator: " · "),
+      coverAlbumId: album.id, suggestedName: album.name)
   }
 }

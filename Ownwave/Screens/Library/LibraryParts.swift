@@ -210,32 +210,69 @@ struct PlaylistLine: View {
   }
 }
 
-/// The first row of the playlists: opens the editor on a new smart
-/// playlist, which needs the server.
-struct NewSmartPlaylistRow: View {
-  @EnvironmentObject private var scene: SceneModel
+/// The first row of the playlists: asks which kind the new playlist is,
+/// which needs the server.
+struct NewPlaylistRow: View {
   @ObservedObject private var connectivity = ConnectivityMonitor.shared
-  @Environment(\.palette) private var palette
 
   var body: some View {
-    Button {
-      scene.newSmartPlaylist()
+    Menu {
+      NewPlaylistButtons()
     } label: {
-      HStack(spacing: 12) {
-        GlyphTile(systemImage: "plus", radius: 7).frame(width: 46, height: 46)
-        VStack(alignment: .leading, spacing: 2) {
-          Text("New Smart Playlist").font(.rowTitle).foregroundStyle(palette.accent)
-          Text("Rules pick the songs").font(.rowSubtitle).foregroundStyle(palette.secondary)
-        }
-        .lineLimit(1)
-        Spacer(minLength: 0)
-      }
-      .padding(.vertical, 8)
-      .contentShape(Rectangle())
+      NewItemLabel(title: "New Playlist", subtitle: "Pick the songs, or let rules pick them")
     }
     .buttonStyle(.plain)
     .disabled(!connectivity.canReachServer)
     .opacity(connectivity.canReachServer ? 1 : 0.45)
+  }
+}
+
+/// The kinds a new playlist can be, as the Library's New Playlist row and
+/// the sidebar's action offer them; each opens its editor, which needs the
+/// server.
+struct NewPlaylistButtons: View {
+  @EnvironmentObject private var scene: SceneModel
+  @ObservedObject private var connectivity = ConnectivityMonitor.shared
+
+  var body: some View {
+    Group {
+      Button("Playlist", systemImage: Glyph.playlist) { scene.newPlaylist() }
+      Button("Smart Playlist", systemImage: Glyph.smartPlaylist) { scene.newSmartPlaylist() }
+    }
+    .disabled(!connectivity.canReachServer)
+  }
+}
+
+/// A row that starts something new: a plus tile and the title in the
+/// accent, with a line under it or something at its end.
+struct NewItemLabel<Trailing: View>: View {
+  let title: String
+  var subtitle: String?
+  @ViewBuilder var trailing: Trailing
+
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    HStack(spacing: 12) {
+      GlyphTile(systemImage: "plus", radius: 7).frame(width: 46, height: 46)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(title).font(.rowTitle).foregroundStyle(palette.accent)
+        if let subtitle {
+          Text(subtitle).font(.rowSubtitle).foregroundStyle(palette.secondary)
+        }
+      }
+      .lineLimit(1)
+      Spacer(minLength: 0)
+      trailing
+    }
+    .padding(.vertical, 8)
+    .contentShape(Rectangle())
+  }
+}
+
+extension NewItemLabel where Trailing == EmptyView {
+  init(title: String, subtitle: String? = nil) {
+    self.init(title: title, subtitle: subtitle) { EmptyView() }
   }
 }
 
