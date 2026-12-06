@@ -62,20 +62,11 @@ struct SongPicker: View {
     .navigationTitle("Add Songs")
     .navigationBarTitleDisplayMode(.inline)
     .containerBackground(palette.background, for: .navigation)
-    .alert(
-      question?.title ?? "", isPresented: isAsking, presenting: question
-    ) { question in
-      ForEach(question.choices, id: \.label) { choice in
-        Button(choice.label) { add(choice.songs) }
-      }
-      Button("Cancel", role: .cancel) {}
-    } message: { question in
-      Text(question.message)
-    }
+    .asking($question, add: add)
     .onAppear { isFieldFocused = true }
     .task {
       albums.fetch(.albums)
-      let songs = await SmartPlaybackService.shared.loadCachedLibrary().songs
+      let songs = await SmartPlaybackService.shared.searchableSongs()
       albumCounts = songs.reduce(into: [:]) { $0[$1.albumId, default: 0] += 1 }
       library = songs
     }
@@ -94,14 +85,6 @@ struct SongPicker: View {
     #if DEBUG
       .task { await runDebugHooks() }
     #endif
-  }
-
-  private var isAsking: Binding<Bool> {
-    Binding {
-      question != nil
-    } set: {
-      if !$0 { question = nil }
-    }
   }
 
   @ViewBuilder private var results: some View {
@@ -225,40 +208,4 @@ struct SongPicker: View {
     if songs.count > 1 { scene.show("Added \(counted(songs.count, "song"))") }
   }
 
-}
-
-/// What adding songs to a playlist that holds some of them already asks:
-/// whether to add a song again, or an album's new songs or all of them.
-struct DuplicateQuestion {
-  struct Choice {
-    let label: String
-    let songs: [Song]
-  }
-
-  let title: String
-  let message: String
-  let choices: [Choice]
-
-  /// Nil when the playlist holds none of `songs`.
-  init?(adding songs: [Song], to held: [Song]) {
-    let new = Playlist.newSongs(in: songs, notIn: held)
-    guard new.count < songs.count else { return nil }
-    title = "Already in this playlist"
-    if songs.count == 1, let song = songs.first {
-      message = "Add “\(song.title)” again?"
-      choices = [Choice(label: "Add Again", songs: songs)]
-    } else if new.isEmpty {
-      message = "All \(songs.count) songs are already in this playlist."
-      choices = [Choice(label: "Add All \(songs.count)", songs: songs)]
-    } else {
-      let present = songs.count - new.count
-      message =
-        "\(present) of these \(songs.count) songs \(present == 1 ? "is" : "are") already in "
-        + "this playlist."
-      choices = [
-        Choice(label: "Add \(counted(new.count, "New Song"))", songs: new),
-        Choice(label: "Add All \(songs.count)", songs: songs),
-      ]
-    }
-  }
 }

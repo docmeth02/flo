@@ -59,9 +59,9 @@ struct PlaylistPicker: View {
   // Not private: the debug launch hook asks the name and picks a playlist.
   @State var asksName = false
   @State private var name: String
-  @State private var duplicates: Duplicates?
-  /// The question's title, kept while it closes.
-  @State private var duplicatesTitle = ""
+  @State private var question: DuplicateQuestion?
+  /// The playlist the question is about.
+  @State private var asked: Playlist?
 
   private static let newRow = "new"
 
@@ -115,22 +115,8 @@ struct PlaylistPicker: View {
     } message: {
       Text(addition.detail)
     }
-    .alert(
-      duplicatesTitle,
-      isPresented: Binding {
-        duplicates != nil
-      } set: {
-        if !$0 { duplicates = nil }
-      },
-      presenting: duplicates
-    ) { asked in
-      if !asked.new.isEmpty {
-        Button(asked.addNewTitle) { add(asked.new, to: asked.playlist) }
-      }
-      Button(asked.addAllTitle) { add(asked.all, to: asked.playlist) }
-      Button("Cancel", role: .cancel) {}
-    } message: { asked in
-      Text(asked.message)
+    .asking($question) { songs in
+      if let asked { add(songs, to: asked) }
     }
     .onAppear { albums.fetch(.playlists) }
     #if DEBUG
@@ -188,26 +174,6 @@ struct PlaylistPicker: View {
 
   // MARK: - Adding
 
-  /// What the user is asked when the playlist holds some of the songs.
-  private struct Duplicates {
-    let playlist: Playlist
-    let all: [Song]
-    /// Those the playlist does not hold, each once.
-    let new: [Song]
-    /// How many of `all` it holds.
-    let held: Int
-
-    var message: String {
-      if all.count == 1 { return "“\(all[0].title)” is already in this playlist." }
-      if new.isEmpty { return "All \(all.count) songs are already in this playlist." }
-      return "\(held) of these \(all.count) songs \(held == 1 ? "is" : "are") already in this "
-        + "playlist."
-    }
-
-    var addNewTitle: String { "Add \(new.count) New \(new.count == 1 ? "Song" : "Songs")" }
-    var addAllTitle: String { all.count == 1 ? "Add Anyway" : "Add All \(all.count)" }
-  }
-
   /// An album the server lists without songs.
   private struct NoSongs: Error {}
 
@@ -219,16 +185,13 @@ struct PlaylistPicker: View {
       let songs = try await resolvedSongs()
       let held = try await LibraryAPI.getSongsByPlaylist(id: playlist.id)
       try Task.checkCancellation()
-      let new = Playlist.newSongs(in: songs, notIn: held)
-      let heldIds = Set(held.map(\.playbackID))
-      let heldCount = songs.filter { heldIds.contains($0.playbackID) }.count
-      if heldCount == 0 {
+      if let question = DuplicateQuestion(adding: songs, to: held, named: playlist.name) {
+        busyRow = nil
+        asked = playlist
+        self.question = question
+      } else {
         try await write { try await albums.add(songs, to: playlist) }
         finish(added: songs.count, to: playlist.name)
-      } else {
-        busyRow = nil
-        duplicatesTitle = "Already in “\(playlist.name)”"
-        duplicates = Duplicates(playlist: playlist, all: songs, new: new, held: heldCount)
       }
     } failed: {
       "Could not add to the playlist"

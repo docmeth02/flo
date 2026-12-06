@@ -78,8 +78,8 @@ class AlbumViewModel: ObservableObject {
   /// server's list with them in disc and track order. A downloaded playlist
   /// shown as an album loads as a playlist.
   @MainActor func loadSongs(of album: Album) -> AsyncStream<[Song]> {
-    // Shown as an album it has no Update to offer: its download stays in
-    // view when the server lists nothing for it.
+    // Shown as an album it has no Update to offer, so the downloaded songs
+    // that left the server's list stay in view after it.
     if album.isPlaylist { return loadPlaylistSongs(id: album.id, keepsDownload: true) }
     let id = album.id
     return Self.downloadedThenServer(DownloadStore.getSongsByAlbumId(albumId: id)) { local in
@@ -100,13 +100,16 @@ class AlbumViewModel: ObservableObject {
   ) -> AsyncStream<[Song]> {
     Self.downloadedThenServer(DownloadStore.getPlaylistSongs(playlistId: id)) { local in
       let remote = try await LibraryAPI.getSongsByPlaylist(id: id)
-      if keepsDownload, remote.isEmpty { return local }
       // A playlist of picked songs plays offline in the order it has now. A
-      // smart one may be a day's random pick and keeps its update's order.
-      if !isSmart {
+      // smart one may be a day's random pick and keeps its update's order,
+      // and a list without songs has no order to give a download.
+      if !isSmart, !remote.isEmpty {
         DownloadStore.setPlaylistPositions(playlistId: id, order: remote.map(\.mediaFileId))
       }
-      return Self.mergePlaylistSongs(local: local, remote: remote)
+      let merged = Self.mergePlaylistSongs(local: local, remote: remote)
+      guard keepsDownload else { return merged }
+      let listed = Set(remote.map(\.mediaFileId))
+      return merged + local.filter { !listed.contains($0.mediaFileId) }
     }
   }
 
@@ -244,9 +247,9 @@ class AlbumViewModel: ObservableObject {
 
   // MARK: - Playlist changes
 
-  /// How many rows more than the list's count a Save takes out, so songs
-  /// another device added since the list was read go as well: the draft is
-  /// the whole playlist.
+  /// How many rows more than the songs known a Save takes out, so songs
+  /// another device added since they were read go as well: the draft is the
+  /// whole playlist.
   static let replaceMargin = 500
 
   /// Runs `change` after the playlist write before it, so a Save never lands
@@ -287,11 +290,17 @@ class AlbumViewModel: ObservableObject {
     }
   }
 
+  /// The playlist as the list has it now: a screen may hold it from before
+  /// an earlier change, which a later one must not take back.
+  @MainActor private func current(_ playlist: Playlist) -> Playlist {
+    playlists.first { $0.id == playlist.id } ?? playlist
+  }
+
   /// How many songs the playlist has as far as this device knows: the
   /// list's count, which every write here keeps up also when the list could
   /// not be read again.
   @MainActor private func knownCount(of playlist: Playlist) -> Int {
-    max(playlists.first { $0.id == playlist.id }?.songCount ?? 0, playlist.songCount)
+    max(current(playlist).songCount, playlist.songCount)
   }
 
   private static func ownPlaylist(id: String, name: String) -> Playlist {
@@ -306,7 +315,7 @@ class AlbumViewModel: ObservableObject {
   {
     try await write { account in
       try await LibraryAPI.updatePlaylist(id: playlist.id, name: name, rules: rules)
-      var saved = playlist
+      var saved = self.current(playlist)
       saved.name = name
       saved.rules = rules
       return try await self.listed(saved, account: account, evaluates: true, songsChanged: true)
@@ -321,9 +330,10 @@ class AlbumViewModel: ObservableObject {
     try await write { account in
       try await LibraryAPI.changePlaylist(
         id: playlist.id, name: name,
-        replacing: songs == nil ? 0 : self.knownCount(of: playlist) + Self.replaceMargin,
+        replacing: songs.map { max(self.knownCount(of: playlist), $0.count) + Self.replaceMargin }
+          ?? 0,
         adding: songs?.map(\.playbackID) ?? [])
-      var saved = playlist
+      var saved = self.current(playlist)
       saved.name = name
       if let songs { saved.songCount = songs.count }
       return try await self.listed(saved, account: account, songsChanged: songs != nil)
@@ -334,7 +344,7 @@ class AlbumViewModel: ObservableObject {
   @MainActor func add(_ songs: [Song], to playlist: Playlist) async throws {
     try await write { account in
       try await LibraryAPI.changePlaylist(id: playlist.id, adding: songs.map(\.playbackID))
-      var added = playlist
+      var added = self.current(playlist)
       added.songCount = self.knownCount(of: playlist) + songs.count
       _ = try await self.listed(added, account: account, songsChanged: true)
     }
@@ -343,7 +353,7 @@ class AlbumViewModel: ObservableObject {
   @MainActor func rename(_ playlist: Playlist, to name: String) async throws {
     try await write { account in
       try await LibraryAPI.updatePlaylist(id: playlist.id, name: name)
-      var renamed = playlist
+      var renamed = self.current(playlist)
       renamed.name = name
       _ = try await self.listed(renamed, account: account)
     }

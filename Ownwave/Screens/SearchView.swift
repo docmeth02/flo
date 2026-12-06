@@ -126,14 +126,8 @@ struct SearchView: View {
       albums.fetch(.artists)
       albums.fetch(.albums)
       albums.fetch(.playlists)
-      // Read on every return, so a library synced meanwhile is searched. A
-      // new device has no song library before its first mix, so Search syncs
-      // it then.
-      var library = await SmartPlaybackService.shared.loadCachedLibrary().songs
-      if library.isEmpty, ConnectivityMonitor.shared.canReachServer {
-        library = await SmartPlaybackService.shared.syncSongLibrary()
-      }
-      songs = library
+      // Read on every return, so a library synced meanwhile is searched.
+      songs = await SmartPlaybackService.shared.searchableSongs()
     }
     .task(id: Input(query: query, artists: albums.artists, albums: albums.albums, songs: songs)) {
       guard let songs else { return }

@@ -519,6 +519,12 @@ final class SmartRulesTests: XCTestCase {
     await sync.update(picked)
     XCTAssertEqual(world.removals.last?.keeping, ["a"])
     XCTAssertEqual(world.stored["p"], ["a"])
+
+    world.playing = nil
+    sync.settleAll()
+    XCTAssertEqual(world.removals.last?.keeping, [])
+    XCTAssertFalse(world.downloads.contains("p"))
+    XCTAssertFalse(sync.isPending("p"))
   }
 
   func testARelaunchFinishesTheUpdate() async {
@@ -626,6 +632,11 @@ final class SmartRulesTests: XCTestCase {
     sync.settleAll()
     XCTAssertEqual(world.stored["p"], ["b", "x"])
     XCTAssertEqual(world.removals.map(\.order), [["b"]])
+    // Its file goes once it no longer plays; the update is open until then.
+    XCTAssertTrue(sync.isPending("p"))
+    world.playing = nil
+    sync.settleAll()
+    XCTAssertEqual(world.stored["p"], ["b"])
     XCTAssertFalse(sync.isPending("p"))
   }
 

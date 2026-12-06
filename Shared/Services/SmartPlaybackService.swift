@@ -283,6 +283,14 @@ final class SmartPlaybackService {
     return Date().timeIntervalSince(written) > songCacheMaxAge
   }
 
+  /// The song library for a search: the cached copy, or on a device that
+  /// has none before its first mix a sync of it, while the server answers.
+  @MainActor func searchableSongs() async -> [Song] {
+    let cached = await loadCachedLibrary().songs
+    guard cached.isEmpty, ConnectivityMonitor.shared.canReachServer else { return cached }
+    return await syncSongLibrary()
+  }
+
   func loadCachedLibrary() async -> (songs: [Song], starredIds: Set<String>) {
     await LibraryCacheManager.read { cache in
       let songs = cache.load([Song].self, forKey: .songs) ?? []

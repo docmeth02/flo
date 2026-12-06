@@ -45,6 +45,8 @@ final class CollectionSongs: ObservableObject {
       if isListed { listedAt = Date() }
     }
     guard load == loads else { return }
+    // Cut short before the server's list, the next load is a refresh still.
+    if refreshes, lists < 2, Task.isCancelled { isRefresh = true }
     isLoaded = !Task.isCancelled && !songs.isEmpty
   }
 

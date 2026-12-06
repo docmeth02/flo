@@ -302,15 +302,16 @@ import Foundation
       if !environment.isArriving(id) { drop(id, of: account) }
       return
     }
-    // Its file plays on; the next update takes it.
-    if let playing = environment.playing(), stored.contains(playing) { keeping.insert(playing) }
+    // Its file plays on, and the update stays open until it can go too.
+    let playing = environment.playing().flatMap { stored.contains($0) ? $0 : nil }
+    let waitsForPlayback = playing.map { keeping.insert($0).inserted } ?? false
     do {
       try environment.remove(id, keeping, target)
     } catch {
       // The target stays and the removal is tried again at the next settle.
       return RequestLog.shared.note("playlist sync: songs not removed: \(error)")
     }
-    drop(id, of: account)
+    if !waitsForPlayback { drop(id, of: account) }
   }
 
   private func drop(_ id: String, of account: String) {
