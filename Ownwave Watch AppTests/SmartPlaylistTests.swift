@@ -178,11 +178,11 @@ final class SmartRulesTests: XCTestCase {
       """)
     XCTAssertEqual(
       smart.summary { $0 == "p1" ? "Workout" : nil },
-      "album artist is BABYMETAL and rating at least 4 stars and "
+      "Album artist is BABYMETAL and rating at least 4 stars and "
         + "(last played not in the last 30 days or play count is 0) and in Workout · 25 random")
     XCTAssertEqual(
       try rules(#"{"all": [{"is": {"loved": true}}, {"is": {"rating": 5}}]}"#).summary(),
-      "liked and boosted · title")
+      "Liked and boosted · title")
     XCTAssertEqual(
       try rules(#"{"all": [{"gt": {"bpm": 1}}]}"#).summary(), "Rules made in another app")
   }

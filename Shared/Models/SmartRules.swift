@@ -545,7 +545,8 @@ extension SmartRules {
   /// name of a playlist a rule points at.
   func summary(playlistName: (String) -> String? = { _ in nil }) -> String {
     guard let tree else { return "Rules made in another app" }
-    var parts = [tree.match.summary(playlistName: playlistName, isOutermost: true)]
+    let rules = tree.match.summary(playlistName: playlistName, isOutermost: true)
+    var parts = [rules.prefix(1).uppercased() + rules.dropFirst()]
     if let limit = tree.limit {
       parts.append(
         tree.order == .random
