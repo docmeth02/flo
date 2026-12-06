@@ -33,18 +33,21 @@
     }
 
     // Simulator verification only. FLO_DEBUG_DOWNLOAD=album|playlist downloads
-    // the smallest album or the first playlist of the library and logs the
-    // files it produced; FLO_DEBUG_REMOVE=1 then removes it and logs what is
-    // left.
+    // the smallest album or the first playlist of the library (playlist:<id>
+    // that one) and logs the files it produced; FLO_DEBUG_REMOVE=1 then
+    // removes it and logs what is left.
     private func runDebugDownloadActions() async {
       let env = ProcessInfo.processInfo.environment
       guard let kind = env["FLO_DEBUG_DOWNLOAD"] else { return }
       try? await Task.sleep(nanoseconds: 6_000_000_000)
 
       var album: Album
-      if kind == "playlist" {
+      if kind.hasPrefix("playlist") {
         let playlists = (try? await LibraryAPI.getPlaylists()) ?? []
-        guard var first = playlists.first else { return debugLog("no playlists") }
+        let id = kind.split(separator: ":").dropFirst().first.map(String.init)
+        guard var first = playlists.first(where: { id == nil || $0.id == id }) else {
+          return debugLog("no playlists")
+        }
         first.songs = (try? await LibraryAPI.getSongsByPlaylist(id: first.id)) ?? []
         album = Album(from: first)
         DownloadSession.shared.enqueue(first)
@@ -287,7 +290,8 @@
     }
 
     // FLO_DEBUG_SCREEN=<name> pushes one screen four seconds after
-    // launch, for screenshots: albums, artists, playlists, album, playlist,
+    // launch, for screenshots: albums, artists, playlists, album, playlist
+    // (FLO_DEBUG_SCREEN_ID=<id> opens that playlist instead of the first),
     // artist, liked, radios, downloads, settings, queue, search
     // (FLO_DEBUG_SEARCH=<query> fills in the query); player selects the
     // player page; login and login-error show the sign-in screen as a sheet.
@@ -312,7 +316,12 @@
         }
         view = AnyView(WatchAlbumDetailView(album: album))
       case "playlist":
-        guard let playlist = try? await LibraryAPI.getPlaylists().first else {
+        let id = ProcessInfo.processInfo.environment["FLO_DEBUG_SCREEN_ID"]
+        guard
+          let playlist = try? await LibraryAPI.getPlaylists().first(where: {
+            id == nil || $0.id == id
+          })
+        else {
           return debugLog("screen hook: no playlists")
         }
         view = AnyView(WatchPlaylistDetailView(playlist: playlist))
@@ -378,5 +387,20 @@
       let collections = CoreDataManager.shared.countRecords(entity: PlaylistEntity.self)
       debugLog("\(label): songs=\(songs) collections=\(collections) files=\(files.sorted())")
     }
+  }
+
+  extension CollectionDetailView {
+    /// FLO_DEBUG_SMART_DRIFT=<new>:<gone> shows a smart playlist's Update
+    /// row with those counts, without a download that differs.
+    static let debugDrift: PlaylistSync.Drift? = {
+      guard let value = ProcessInfo.processInfo.environment["FLO_DEBUG_SMART_DRIFT"] else {
+        return nil
+      }
+      let counts = value.split(separator: ":").compactMap { Int($0) }
+      guard counts.count == 2 else { return nil }
+      return PlaylistSync.Drift(
+        server: (0..<counts[0]).map { "new-\($0)" },
+        here: Set((0..<counts[1]).map { "gone-\($0)" }))
+    }()
   }
 #endif
