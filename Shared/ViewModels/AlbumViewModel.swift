@@ -317,7 +317,7 @@ class AlbumViewModel: ObservableObject {
       try await LibraryAPI.updatePlaylist(id: playlist.id, name: name, rules: rules)
       var saved = self.current(playlist)
       // Rules sent again unchanged, for a new name, pick no other songs.
-      let rulesChanged = saved.rules != rules
+      let rulesChanged = saved.rules?.tree != rules.tree
       saved.name = name
       saved.rules = rules
       return try await self.listed(

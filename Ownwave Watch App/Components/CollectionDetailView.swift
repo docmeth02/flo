@@ -197,6 +197,8 @@ struct CollectionDetailView: View {
     .onReceive(downloads.downloadFinished.merge(with: downloads.songsRemoved)) { id in
       if id == collectionId { refreshDownloadState() }
     }
+    // An emptied playlist's update takes its whole download.
+    .onReceive(downloads.downloadsRemoved) { refreshDownloadState() }
   }
 
   /// "Update" with what it changes: "3 new · 2 removed", or "3 new · 2 no

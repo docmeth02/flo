@@ -235,7 +235,7 @@ import Foundation
 
     let target = songs.map(\.mediaFileId)
     // A new target is no longer the one that only waited for playback.
-    heldByPlayback.remove(id)
+    let wasHeld = heldByPlayback.remove(id) != nil
     state.accounts[account, default: .init()].targets[id] = target
     state.accounts[account, default: .init()].enrolled.insert(id)
     // Not kept, the target could not survive a relaunch, and the songs
@@ -247,7 +247,9 @@ import Foundation
     }
     publishPending()
 
-    let before = environment.stored(id)
+    var before = environment.stored(id)
+    // The song an earlier update left for playback is no news.
+    if wasHeld, let playing = environment.playing() { before.remove(playing) }
     let drift = Drift(server: target, here: before)
     RequestLog.shared.note(
       "playlist sync: \(playlist.name) new=\(drift.new) gone=\(drift.gone)")
@@ -284,6 +286,11 @@ import Foundation
     for playlistId: String, isSmart: Bool, listed: [Song]?, here: Set<String>,
     status: DownloadSession.Status
   ) -> Notice? {
+    var here = here
+    // The song an update left for playback goes by itself when it ends.
+    if heldByPlayback.contains(playlistId), let playing = environment.playing() {
+      here.remove(playing)
+    }
     guard !here.isEmpty else { return nil }
     if isPending(playlistId), status != .failed { return .updating }
     guard status == .idle || status == .failed, let listed, !(isSmart && listed.isEmpty) else {

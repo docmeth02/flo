@@ -275,8 +275,9 @@ extension Playlist {
   /// its owner is not known.
   fileprivate var editNote: String? {
     guard isOwned else {
-      return ownerId.isEmpty || ownerName.isEmpty
-        ? nil : "Shared by \(ownerName). Only its owner can change it."
+      let isKnown = AuthService.shared.signedInUserId != nil && !ownerId.isEmpty
+      return isKnown && !ownerName.isEmpty
+        ? "Shared by \(ownerName). Only its owner can change it." : nil
     }
     if isImported { return "Imported from a file on your server. Edit it there." }
     if let rules, rules.tree == nil {

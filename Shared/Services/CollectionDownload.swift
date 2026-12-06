@@ -49,7 +49,11 @@ enum CollectionDownload {
     if !DownloadStore.downloadedMediaFileIds(collectionId: playlist.id).isEmpty {
       switch await PlaylistSync.shared.update(playlist, asked: false) {
       case .started: return .ready
-      case .updated, .upToDate, .empty: return .downloaded
+      case .updated, .upToDate: return .downloaded
+      case .empty:
+        // Nothing is wanted now: a song that failed has nothing to retry.
+        DownloadSession.shared.cancel(collectionId: playlist.id)
+        return .downloaded
       case .superseded: return .underway
       // Without the server's list nothing is removed, and the songs that
       // failed here are started again below.

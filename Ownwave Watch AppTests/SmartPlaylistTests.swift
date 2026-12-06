@@ -634,9 +634,22 @@ final class SmartRulesTests: XCTestCase {
     XCTAssertEqual(world.removals.map(\.order), [["b"]])
     // Done as far as a screen shows; its file goes once it no longer plays.
     XCTAssertFalse(sync.isPending("p"))
+    let listed = [Song.fixture("row-b", mediaFileId: "b")]
+    XCTAssertNil(
+      sync.notice(for: "p", isSmart: true, listed: listed, here: ["b", "x"], status: .idle))
+    let again = await sync.update(playlist)
+    XCTAssertEqual(again, .upToDate)
+    // A new song meanwhile is an update like any other.
+    world.server["p"] = ["b", "c"]
+    let more = await sync.update(playlist)
+    XCTAssertEqual(more, .started)
+    XCTAssertTrue(sync.isPending("p"))
+    world.stored["p"]?.insert("c")
+    sync.settle("p")
+    XCTAssertFalse(sync.isPending("p"))
     world.playing = nil
     sync.playbackMoved()
-    XCTAssertEqual(world.stored["p"], ["b"])
+    XCTAssertEqual(world.stored["p"], ["b", "c"])
     XCTAssertFalse(sync.isPending("p"))
   }
 
