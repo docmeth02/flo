@@ -16,6 +16,11 @@ struct WatchDownloadsView: View {
   @State private var storage = StorageUsage()
   @State private var storageChanges = 0
 
+  /// Ids of rows screenshots scroll to (FLO_DEBUG_DOWNLOADS_SCROLL).
+  enum Anchor: String {
+    case albums
+  }
+
   var body: some View {
     Group {
       if albumViewModel.downloadedAlbums.isEmpty && cachedSongs.isEmpty {
@@ -28,9 +33,16 @@ struct WatchDownloadsView: View {
       }
     }
     .brandNavigationTitle("Downloads")
+    #if DEBUG
+      .modifier(
+        DebugScroll(
+          variable: "FLO_DEBUG_DOWNLOADS_SCROLL", position: .top, anchor: Anchor.init(rawValue:)))
+    #endif
     .measuresStorage($storage, trigger: storageChanges)
     .onAppear {
       albumViewModel.fetchDownloadedAlbums()
+      // Which downloaded playlists are smart, and what their screens show.
+      albumViewModel.fetch(.playlists)
       cachedSongs = StreamCacheManager.shared.getCachedSongs()
     }
     .onChange(of: albumViewModel.downloadedAlbums, initial: true) { countSongs() }
@@ -44,6 +56,10 @@ struct WatchDownloadsView: View {
       storageChanges += 1
     }
     .onReceive(downloads.downloadsRemoved) { storageChanges += 1 }
+    // An update took songs that left a smart playlist out of its download.
+    .onReceive(downloads.songsRemoved) { id in
+      songCounts[id] = DownloadStore.downloadedMediaFileIds(collectionId: id).count
+    }
   }
 
   private var list: some View {
@@ -68,13 +84,22 @@ struct WatchDownloadsView: View {
       if !albums.isEmpty {
         Section {
           ForEach(Array(albums.enumerated()), id: \.element.id) { index, album in
-            NavigationLink(destination: WatchAlbumDetailView(album: album)) {
-              albumRow(album)
+            let playlist = playlist(of: album)
+            NavigationLink {
+              // As a playlist where the library knows it, so a smart one
+              // offers its Update.
+              if let playlist {
+                WatchPlaylistDetailView(playlist: playlist)
+              } else {
+                WatchAlbumDetailView(album: album)
+              }
+            } label: {
+              albumRow(album, playlist: playlist)
             }
             .joinedRow(RowPosition(index: index, count: albums.count))
           }
         } header: {
-          SectionHeader("Albums")
+          SectionHeader("Albums").id(Anchor.albums)
         }
       }
     }
@@ -101,12 +126,23 @@ struct WatchDownloadsView: View {
     .accessibilityLabel("Downloads \(storage.downloads.fileSize), \(storage.free.fileSize) free")
   }
 
-  private func albumRow(_ album: Album) -> some View {
-    let subtitle = [album.albumArtist, songCounts[album.id].map { counted($0, "song") } ?? ""]
-      .filter { !$0.isEmpty }.joined(separator: " · ")
+  /// The library's playlist a downloaded playlist is, from the cached list
+  /// offline too.
+  private func playlist(of album: Album) -> Playlist? {
+    guard album.isPlaylist else { return nil }
+    return albumViewModel.playlists.first { $0.id == album.id }
+  }
+
+  private func albumRow(_ album: Album, playlist: Playlist?) -> some View {
+    let count = songCounts[album.id]
+    let subtitle =
+      playlist?.isSmart == true
+      ? Playlist.smartLine(songs: count ?? 0)
+      : [album.albumArtist, count.map { counted($0, "song") } ?? ""]
+        .filter { !$0.isEmpty }.joined(separator: " · ")
     return CoverRow(
       tile: .cover(albumId: album.id), title: album.name, subtitle: subtitle,
-      titleLineLimit: 2, tileSize: WatchLayout.smallThumbnail
+      mark: playlist?.rowMark, titleLineLimit: 2, tileSize: WatchLayout.smallThumbnail
     ) {
       // An album shows up here with its first song, so the check waits until
       // its download has finished without a failure.
