@@ -190,7 +190,10 @@ struct AppTabs: View {
       }
       TabSection("Playlists") {
         ForEach(playlists) { playlist in
-          Tab(playlist.name, systemImage: Glyph.playlist, value: TabID.playlist(playlist.id)) {
+          Tab(
+            playlist.name, systemImage: playlist.isSmart ? Glyph.smartPlaylist : Glyph.playlist,
+            value: TabID.playlist(playlist.id)
+          ) {
             stack(.playlist(playlist.id)) { PlaylistView(playlist: playlist) }
           }
         }
