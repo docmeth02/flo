@@ -119,19 +119,17 @@ struct CollectionActions: View {
     case failed, done
   }
 
-  /// As the watch's download control: an interrupted download leaves some
-  /// songs behind and offers the rest.
+  /// As the watch's download control: an interrupted album download leaves
+  /// some songs behind and offers the rest.
   private var downloadState: DownloadState {
     switch downloads.status(collectionId: collection.id) {
     case .downloading(let percent): return .downloading(percent: percent)
     case .failed: return .failed
     case .idle: break
     }
-    // A smart playlist's download is a snapshot that its screen updates, so
-    // songs that match since do not make it a missing download.
-    if case .playlist(let playlist) = target, playlist.isSmart, !downloadedIds.isEmpty {
-      return .done
-    }
+    // A playlist's download is a snapshot that its screen updates, so songs
+    // added or matching since do not make it a missing download.
+    if case .playlist = target, !downloadedIds.isEmpty { return .done }
     // Unknown until the songs are loaded.
     guard !collection.songs.isEmpty else { return .none }
     let missing = collection.songs.contains { !downloadedIds.contains($0.playbackID) }

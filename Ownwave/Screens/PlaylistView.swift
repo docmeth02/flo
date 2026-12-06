@@ -15,6 +15,7 @@ struct PlaylistView: View {
   @Environment(\.palette) private var palette
   @Environment(\.contentWidth) private var width
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var scenePhase
 
   @StateObject private var loader = CollectionSongs()
   /// The media ids of its songs on the device; nil while it has no
@@ -100,8 +101,14 @@ struct PlaylistView: View {
     }
     // What the server builds it from changed. Its date says nothing: the
     // server stamps a smart playlist each time it builds it.
-    .onChange(of: current.rules) { loader.reload() }
-    .onChange(of: current.isSmart ? "" : current.updatedAt) { loader.reload() }
+    .onChange(of: current.rules) { loader.refresh() }
+    .onChange(of: current.isSmart ? "" : current.updatedAt) { loader.refresh() }
+    // Back in front: a change made elsewhere meanwhile shows.
+    .onChange(of: scenePhase) {
+      guard $1 == .active else { return }
+      albumViewModel.fetch(.playlists)
+      loader.refreshIfStale()
+    }
     .onAppear { refreshDownload() }
     .onChange(of: isGone) { leaveIfGone() }
     .onReceive(downloads.downloadFinished) { id in
@@ -118,23 +125,35 @@ struct PlaylistView: View {
     .onReceive(downloads.downloadsRemoved) { refreshDownload() }
   }
 
-  /// "Smart · 25 songs · 1 h 38 min" for a smart playlist.
-  private var meta: some View {
-    PlaylistLine(text: current.meta(loaded: loader.songs), isSmart: current.isSmart)
-      .font(.rowSubtitle)
-      .foregroundStyle(palette.secondary)
-      .lineLimit(1)
+  /// "Smart · 25 songs · 1 h 38 min" for a smart playlist; one whose songs
+  /// can be picked here ends in Edit playlist.
+  @ViewBuilder private var meta: some View {
+    let text = current.meta(loaded: loader.songs, isListed: loader.isListed)
+    Group {
+      if current.hasEditableSongs {
+        EditLink(text: text, link: "Edit playlist") { scene.editSongs(of: current) }
+          .multilineTextAlignment(isWide ? .leading : .center)
+          .lineLimit(2)
+      } else {
+        PlaylistLine(text: text, isSmart: current.isSmart).lineLimit(1)
+      }
+    }
+    .font(.rowSubtitle)
+    .foregroundStyle(palette.secondary)
   }
 
-  /// A smart playlist's rules, and why they cannot be edited here; a note
-  /// for a download whose playlist the server no longer has. Nothing, and no
-  /// room taken, for any other playlist.
+  /// A smart playlist's rules; why a playlist of the user's cannot be edited
+  /// here; a note for a download whose playlist the server no longer has.
+  /// Nothing, and no room taken, for any other playlist.
   @ViewBuilder private func details(_ current: Playlist, top: CGFloat) -> some View {
     let isKeptDownload = isGone && stored != nil
-    if current.isSmart || isKeptDownload {
+    let note = current.editNote
+    if current.isSmart || note != nil || isKeptDownload {
       let alignment: TextAlignment = isWide ? .leading : .center
       VStack(alignment: isWide ? .leading : .center, spacing: 6) {
-        if let rules = current.rules {
+        if let note {
+          Text(note).multilineTextAlignment(alignment)
+        } else if let rules = current.rules {
           SmartRulesText(playlist: current, rules: rules).multilineTextAlignment(alignment)
         }
         if isKeptDownload {
@@ -154,8 +173,8 @@ struct PlaylistView: View {
 
   // MARK: - Update
 
-  /// "3 new · 2 no longer match" with Update, or "Updating" while the songs
-  /// of an update arrive.
+  /// "3 new · 2 removed", or "3 new · 2 no longer match" for a smart
+  /// playlist, with Update; "Updating" while the songs of an update arrive.
   @ViewBuilder private var updateBanner: some View {
     let notice = sync.notice(
       for: playlist.id, isSmart: current.isSmart, listed: loader.isListed ? loader.songs : nil,
@@ -198,7 +217,7 @@ struct PlaylistView: View {
   @ViewBuilder private func songs(_ current: Playlist) -> some View {
     if !loader.songs.isEmpty {
       // Songs an update would bring, while a download holds the others.
-      let download = current.isSmart ? download : nil
+      let download = download
       TrackList {
         // A playlist can hold a song twice.
         ForEach(Array(loader.songs.enumerated()), id: \.offset) { index, song in
@@ -210,11 +229,16 @@ struct PlaylistView: View {
           }
         }
       }
-    } else if current.isSmart, loader.isListed {
+    } else if loader.isListed {
       VStack(spacing: 0) {
-        StateView(kind: .empty("No songs match these rules"), systemImage: Glyph.smartPlaylist)
-        if current.hasEditableRules {
-          EditRulesButton(playlist: current)
+        if current.isSmart {
+          StateView(kind: .empty("No songs match these rules"), systemImage: Glyph.smartPlaylist)
+          if current.hasEditableRules {
+            EmptyPlaylistButton(title: "Edit Rules", playlist: current)
+          }
+        } else {
+          StateView(kind: .empty("No songs yet"), systemImage: Glyph.playlist)
+          if current.hasEditableSongs { EmptyPlaylistButton(title: "Add Songs", playlist: current) }
         }
       }
     }
@@ -245,73 +269,88 @@ struct PlaylistView: View {
   }
 }
 
+extension Playlist {
+  /// Why a playlist of the user's cannot be changed here; nil when it can,
+  /// and for someone else's.
+  fileprivate var editNote: String? {
+    guard isOwned else { return nil }
+    if isImported { return "Imported from a file on your server. Edit it there." }
+    if let rules, rules.tree == nil {
+      return "Made in another app. Its rules cannot be changed here."
+    }
+    return nil
+  }
+}
+
 /// A smart playlist's rules in a line or a few, ending in Edit rules where
-/// they can be changed here, else the reason they cannot.
+/// they can be changed here.
 private struct SmartRulesText: View {
   let playlist: Playlist
   let rules: SmartRules
 
   @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var albumViewModel: AlbumViewModel
+
+  var body: some View {
+    let summary = rules.summary { id in albumViewModel.playlists.first { $0.id == id }?.name }
+    if playlist.hasEditableRules {
+      EditLink(text: summary, link: "Edit rules") { scene.editRules(of: playlist) }
+    } else {
+      Text(summary)
+    }
+  }
+}
+
+/// A line about a playlist ending in a link to its editor, in the accent;
+/// offline the words stay in the text without the link.
+private struct EditLink: View {
+  let text: String
+  let link: String
+  let edit: () -> Void
+
   @ObservedObject private var connectivity = ConnectivityMonitor.shared
   @Environment(\.palette) private var palette
 
   /// Opens the editor from the link in the text.
-  private static let editURL = URL(string: "ownwave-edit-rules:")!
+  private static let editURL = URL(string: "ownwave-edit-playlist:")!
 
   var body: some View {
-    if let note {
-      Text(note)
-    } else {
-      Text(text)
-        .environment(
-          \.openURL,
-          OpenURLAction { url in
-            guard url == Self.editURL else { return .systemAction }
-            scene.editRules(of: playlist)
-            return .handled
-          })
-    }
+    Text(attributed)
+      .environment(
+        \.openURL,
+        OpenURLAction { url in
+          guard url == Self.editURL else { return .systemAction }
+          edit()
+          return .handled
+        })
   }
 
-  /// Why rules the editor could change are not changed here; nothing for
-  /// someone else's playlist.
-  private var note: String? {
-    guard !playlist.hasEditableRules else { return nil }
-    if playlist.isImported { return "Imported from a file on your server." }
-    if playlist.isOwned, rules.tree == nil {
-      return "Made in another app. Its rules cannot be changed here."
-    }
-    return nil
-  }
-
-  private var text: AttributedString {
-    var text = AttributedString(
-      rules.summary { id in albumViewModel.playlists.first { $0.id == id }?.name })
-    guard playlist.hasEditableRules else { return text }
-    var edit = AttributedString("Edit rules")
-    // Offline it stays in the text, without the link.
+  private var attributed: AttributedString {
+    var edit = AttributedString(link)
     if connectivity.canReachServer {
       edit.link = Self.editURL
       edit.foregroundColor = palette.accent
     }
-    text += AttributedString(" · ") + edit
-    return text
+    return AttributedString(text + " · ") + edit
   }
 }
 
-/// Edit Rules under a smart playlist that no song matches; offline it waits.
-private struct EditRulesButton: View {
+/// Under a playlist without songs: Edit Rules for a smart one, Add Songs
+/// for one of picked songs; offline it waits.
+private struct EmptyPlaylistButton: View {
+  let title: String
   let playlist: Playlist
 
   @EnvironmentObject private var scene: SceneModel
   @ObservedObject private var connectivity = ConnectivityMonitor.shared
 
   var body: some View {
-    Button("Edit Rules") { scene.editRules(of: playlist) }
-      .buttonStyle(PlatterButtonStyle(height: 44))
-      .frame(maxWidth: 200)
-      .disabled(!connectivity.canReachServer)
+    Button(title) {
+      if playlist.isSmart { scene.editRules(of: playlist) } else { scene.editSongs(of: playlist) }
+    }
+    .buttonStyle(PlatterButtonStyle(height: 44))
+    .frame(maxWidth: 200)
+    .disabled(!connectivity.canReachServer)
   }
 }
 
@@ -320,7 +359,7 @@ private struct EditRulesButton: View {
 private struct PlaylistTrackRow: View {
   let song: Song
   let menu: MenuTarget
-  /// A song of a smart playlist that its download does not hold yet.
+  /// A song that the playlist's download does not hold yet.
   var isNew = false
   let play: () -> Void
 
