@@ -9,7 +9,9 @@
   // Simulator verification only, on the hook's own window. FLO_DEBUG_COMPACT=1
   // gives an iPad window the compact size class before the tabs show, so they
   // take the iPhone's shell; FLO_DEBUG_SIDEBAR=1 opens the sidebar, which
-  // starts closed, once the screen hook has chosen a tab;
+  // starts closed, once the screen hook has chosen a tab, and
+  // FLO_DEBUG_SIDEBAR=action runs the sidebar's first section action as a
+  // tap on it would;
   // FLO_DEBUG_SCREEN=widgets|login-error present over the window.
   extension View {
     func debugWindow() -> some View {
@@ -59,13 +61,18 @@
       case "login-error": presentLoginError(in: window)
       default: break
       }
-      guard env["FLO_DEBUG_SIDEBAR"] == "1" else { return }
+      guard let sidebar = env["FLO_DEBUG_SIDEBAR"] else { return }
       // After the screen hook's tab, whose selection closes an overlaid
       // sidebar.
       try? await Task.sleep(for: .seconds(3))
       let tabBar = window.rootViewController.flatMap(tabBarController)
       tabBar?.sidebar.isHidden = false
       debugLog("sidebar hook: \(tabBar == nil ? "no tab bar controller" : "shown")")
+      guard sidebar == "action" else { return }
+      try? await Task.sleep(for: .seconds(2))
+      let action = tabBar?.tabs.lazy.compactMap { ($0 as? UITabGroup)?.sidebarActions.first }.first
+      action?.performWithSender(nil, target: nil)
+      debugLog("sidebar hook: action \(action?.title ?? "none")")
     }
 
     private static func tabBarController(in controller: UIViewController) -> UITabBarController? {

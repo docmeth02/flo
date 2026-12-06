@@ -228,8 +228,8 @@ struct NewPlaylistRow: View {
 }
 
 /// The kinds a new playlist can be, as the Library's New Playlist row and
-/// the sidebar's action offer them; each opens its editor, or says that it
-/// needs the server.
+/// the question after the sidebar's action offer them; each opens its
+/// editor, or says that it needs the server.
 struct NewPlaylistButtons: View {
   @EnvironmentObject private var scene: SceneModel
 

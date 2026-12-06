@@ -7,7 +7,8 @@ import SwiftUI
 
 extension View {
   /// The window's rename field and delete confirmation for the playlist its
-  /// scene names, so they outlive the menu that asked for them.
+  /// scene names, so they outlive the menu that asked for them, and the
+  /// question which kind the sidebar's new playlist is.
   func playlistPrompts() -> some View { modifier(PlaylistPrompts()) }
 }
 
@@ -20,6 +21,12 @@ private struct PlaylistPrompts: ViewModifier {
   func body(content: Content) -> some View {
     let deleteTitle = "Delete “\(deletedName)”?"
     content
+      .alert("New Playlist", isPresented: $scene.asksPlaylistKind) {
+        NewPlaylistButtons()
+        Button("Cancel", role: .cancel) {}
+      } message: {
+        Text("Pick the songs yourself, or let rules pick them.")
+      }
       .alert("Rename Playlist", isPresented: shows(\.renaming), presenting: scene.renaming) {
         asked in
         TextField("Name", text: $name)

@@ -21,6 +21,8 @@ final class SceneModel: ObservableObject {
   @Published var editing: PlaylistEditing?
   /// Add to Playlist's sheet and the songs it adds.
   @Published var adding: PlaylistAddition?
+  /// The sidebar's New Playlist waits to hear which kind.
+  @Published var asksPlaylistKind = false
   /// The playlist whose new name is asked for.
   @Published var renaming: Playlist?
   /// The playlist whose deletion waits to be confirmed.
@@ -121,6 +123,7 @@ final class SceneModel: ObservableObject {
     isSettingsPresented = false
     editing = nil
     adding = nil
+    asksPlaylistKind = false
     renaming = nil
     deleting = nil
   }
@@ -222,6 +225,13 @@ final class SceneModel: ObservableObject {
   // MARK: - Playlists
 
   // Each needs the server: a change is sent at once and never kept for later.
+
+  /// Asks which kind a new playlist is, where no menu can: a sidebar action
+  /// is a plain action to the system.
+  func askPlaylistKind() {
+    guard ConnectivityMonitor.shared.canReachServer else { return show(.notAvailableOffline) }
+    asksPlaylistKind = true
+  }
 
   /// Opens the editor on a new smart playlist, in place of Now Playing and
   /// Settings.
