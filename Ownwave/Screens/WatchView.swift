@@ -155,7 +155,7 @@ struct WatchView: View {
       VStack(alignment: .leading, spacing: 2) {
         Text("Share settings").font(.rowTitle.weight(.semibold))
         Text(
-          "Bitrates, Keep Playing, Mix variety, Why this song, cellular downloads and smart "
+          "Bitrates, Keep Playing, Mix variety, Why this song, cellular downloads and "
             + "playlist sync follow this iPhone"
         )
         .font(.rowSubtitle)
