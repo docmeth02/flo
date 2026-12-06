@@ -10,13 +10,28 @@ import SwiftUI
 /// shade. The caller supplies the download and removal calls, which differ
 /// between albums and playlists.
 struct CollectionDetailView: View {
+  /// What a smart playlist's screen adds: its download is a snapshot that
+  /// `update` brings to the songs the server lists now.
+  struct Smart {
+    /// The songs shown are the server's list, not only the download.
+    let isListed: Bool
+    /// Runs the playlist's Update and says what to show.
+    let update: () async -> String?
+  }
+
   @EnvironmentObject var playerViewModel: PlayerViewModel
   @EnvironmentObject var downloads: DownloadSession
   @ObservedObject private var phone = PhoneLink.shared
+  @ObservedObject private var sync = PlaylistSync.shared
 
   private static let coverSize: CGFloat = 80
   private static let coverRadius: CGFloat = 12
   private static let buttonHeight: CGFloat = 40
+
+  /// Ids of rows screenshots scroll to (FLO_DEBUG_DETAIL_SCROLL).
+  enum Anchor: String {
+    case actions
+  }
 
   let collectionId: String
   /// A cover of its own, such as a playlist's mosaic; the album's when nil.
@@ -37,10 +52,12 @@ struct CollectionDetailView: View {
   /// Starts the download and says what to show about it.
   let onDownload: () async -> String?
   let onRemove: () -> Void
+  var smart: Smart?
 
   @Environment(\.showPlayer) private var showPlayer
   @State private var downloaded = false
   @State private var downloadedIds: Set<String> = []
+  @State private var isUpdating = false
   @State private var openedAlbum: Album?
   @State private var openedArtist: Artist?
   @State private var menu: MenuTarget?
@@ -60,9 +77,26 @@ struct CollectionDetailView: View {
         percent: phone.progress(collectionId: collectionId, songs: downloadedIds.count))
     }
     if status == .failed { return .failed }
-    // An interrupted download leaves some tracks behind; offer the rest.
-    if downloaded && missingTrackCount > 0 { return .partial(missing: missingTrackCount) }
+    // An interrupted download leaves some tracks behind; offer the rest. A
+    // smart playlist's songs missing here are new ones, which Update brings.
+    if downloaded && smart == nil && missingTrackCount > 0 {
+      return .partial(missing: missingTrackCount)
+    }
     return downloaded ? .done : .none
+  }
+
+  /// How a smart playlist's download differs from the songs the server lists
+  /// now; nil while it matches, or an update or download is under way.
+  private var drift: PlaylistSync.Drift? {
+    #if DEBUG
+      if smart != nil, let drift = Self.debugDrift { return drift }
+    #endif
+    guard let smart, smart.isListed, downloaded, !songs.isEmpty,
+      !sync.isPending(collectionId), downloads.status(collectionId: collectionId) == .idle,
+      !phone.isReceiving(collectionId: collectionId)
+    else { return nil }
+    let drift = PlaylistSync.Drift(server: songs.map(\.mediaFileId), here: downloadedIds)
+    return drift.isEmpty ? nil : drift
   }
 
   var body: some View {
@@ -78,9 +112,7 @@ struct CollectionDetailView: View {
             .lineLimit(2)
             .multilineTextAlignment(.center)
           if !meta.isEmpty {
-            Text(meta)
-              .font(.meta)
-              .foregroundStyle(Dusk.secondary)
+            MarkedText(meta, mark: smart == nil ? nil : Glyph.smartPlaylist)
               .lineLimit(1)
               .minimumScaleFactor(0.8)
           }
@@ -105,6 +137,11 @@ struct CollectionDetailView: View {
           )
           .accessibilityLabel("Shuffle")
         }
+        .id(Anchor.actions)
+
+        if let drift {
+          updateRow(drift)
+        }
 
         DownloadControl(
           state: downloadState,
@@ -113,19 +150,34 @@ struct CollectionDetailView: View {
               if let text = await onDownload() { toast = Toast.Message(text: text) }
             }
           },
-          onCancel: { downloads.cancel(collectionId: collectionId) },
+          onCancel: {
+            downloads.cancel(collectionId: collectionId)
+            if smart != nil { PlaylistSync.shared.stop(collectionId) }
+          },
           onRemove: {
             onRemove()
             downloaded = false
             downloadedIds = []
           })
 
-        tracks.padding(.top, 4)
+        if smart?.isListed == true && songs.isEmpty {
+          Text("No songs match")
+            .font(.meta)
+            .foregroundStyle(Dusk.secondary)
+            .padding(.top, 8)
+        } else {
+          tracks.padding(.top, 4)
+        }
       }
       .padding(.horizontal, 8)
       .padding(.bottom, 16)
     }
     .background { backdrop }
+    #if DEBUG
+      .modifier(
+        DebugScroll(
+          variable: "FLO_DEBUG_DETAIL_SCROLL", position: .top, anchor: Anchor.init(rawValue:)))
+    #endif
     .navigationDestination(item: $openedAlbum) { WatchAlbumDetailView(album: $0) }
     .navigationDestination(item: $openedArtist) { WatchArtistDetailView(artist: $0) }
     // An album's own songs offer no Go to Album; a playlist's do.
@@ -134,9 +186,32 @@ struct CollectionDetailView: View {
     )
     .toast($toast)
     .onAppear { refreshDownloadState() }
-    .onReceive(downloads.downloadFinished) { id in
+    .onReceive(downloads.downloadFinished.merge(with: downloads.songsRemoved)) { id in
       if id == collectionId { refreshDownloadState() }
     }
+  }
+
+  /// "Update" with what it changes: "3 new · 2 no longer match".
+  private func updateRow(_ drift: PlaylistSync.Drift) -> some View {
+    let parts = [
+      drift.new > 0 ? "\(drift.new) new" : nil,
+      drift.gone > 0 ? "\(drift.gone) no longer \(drift.gone == 1 ? "matches" : "match")" : nil,
+    ]
+    return PlatterRows([
+      PlatterRows.Row(
+        title: "Update", detail: parts.compactMap { $0 }.joined(separator: " · "),
+        systemImage: "arrow.down.circle", label: Dusk.fill, wraps: true,
+        action: {
+          guard let smart, !isUpdating else { return }
+          isUpdating = true
+          Task {
+            if let text = await smart.update() { toast = Toast.Message(text: text) }
+            isUpdating = false
+            refreshDownloadState()
+          }
+        })
+    ])
+    .opacity(isUpdating ? WatchLayout.pressedOpacity : 1)
   }
 
   private var tracks: some View {
