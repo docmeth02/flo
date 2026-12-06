@@ -218,7 +218,7 @@ final class SmartRulesTests: XCTestCase {
   }
 
   /// A phone from before smart playlists says nothing of their sync.
-  func testAnOlderPhoneLeavesTheSyncSettingAlone() throws {
+  func testAnOlderPhoneSaysNothingOfTheSyncSetting() throws {
     let old = try JSONDecoder().decode(
       Link.PhoneState.self,
       from: Data(
@@ -243,6 +243,8 @@ final class SmartRulesTests: XCTestCase {
     var whileAsking: () -> Void = {}
     var stored: [String: Set<String>] = [:]
     var downloads: Set<String> = []
+    /// Playlists with songs still on their way.
+    var arriving: Set<String> = []
     var queued: [[String]] = []
     var removals: [(keeping: Set<String>, order: [String])] = []
     var removalFails = false
@@ -262,9 +264,10 @@ final class SmartRulesTests: XCTestCase {
           return ids.map { Song.fixture("row-\($0)", mediaFileId: $0) }
         },
         hasDownload: { self.downloads.contains($0) },
+        isArriving: { self.arriving.contains($0) },
         stored: { self.stored[$0] ?? [] },
         queue: { playlist, songs in
-          self.downloads.insert(playlist.id)
+          self.arriving.insert(playlist.id)
           self.queued.append(songs.map(\.mediaFileId))
         },
         remove: { id, keeping, order in
@@ -310,9 +313,9 @@ final class SmartRulesTests: XCTestCase {
     world.stored["p"] = Set(ids)
   }
 
-  /// Waits for work started in a task of its own.
+  /// Waits, two seconds at most, for work started in a task of its own.
   private func until(_ done: () -> Bool) async {
-    for _ in 0..<200 where !done() { await Task.yield() }
+    for _ in 0..<400 where !done() { try? await Task.sleep(for: .milliseconds(5)) }
   }
 
   func testCountsWhatDiffers() {
@@ -381,7 +384,8 @@ final class SmartRulesTests: XCTestCase {
     XCTAssertEqual(world.stored["p"], ["a", "b"])
   }
 
-  /// A song that never arrives keeps the songs it was to replace.
+  /// A song that never arrives keeps the songs it was to replace, and the
+  /// update ends once nothing more is coming.
   func testAFailedSongKeepsTheOldOnes() async {
     download("a")
     world.server["p"] = ["b", "c"]
@@ -389,8 +393,43 @@ final class SmartRulesTests: XCTestCase {
     await sync.update(playlist)
     world.stored["p"]?.insert("b")
     sync.settleAll()
+    XCTAssertTrue(sync.isPending("p"))
+
+    world.arriving = []
+    sync.settleAll()
+    XCTAssertFalse(sync.isPending("p"))
     XCTAssertTrue(world.removals.isEmpty)
     XCTAssertEqual(world.stored["p"], ["a", "b"])
+  }
+
+  /// A list that came back empty also ends an earlier update, whose target
+  /// would otherwise remove songs once its last one arrived.
+  func testAnEmptyListEndsAnEarlierUpdate() async {
+    download("a")
+    world.server["p"] = ["b"]
+    let sync = makeSync()
+    await sync.update(playlist)
+    world.server["p"] = []
+    let outcome = await sync.update(playlist)
+    XCTAssertEqual(outcome, .empty)
+
+    world.stored["p"]?.insert("b")
+    sync.settleAll()
+    XCTAssertTrue(world.removals.isEmpty)
+    XCTAssertEqual(world.stored["p"], ["a", "b"])
+  }
+
+  /// Only a downloaded smart playlist is ever brought to the server's list.
+  func testLeavesOrdinaryAndUndownloadedPlaylistsAlone() async {
+    world.server["p"] = ["b"]
+    let sync = makeSync()
+    let undownloaded = await sync.update(playlist)
+    XCTAssertEqual(undownloaded, .superseded)
+
+    download("a")
+    let ordinary = await sync.update(Playlist(id: "p", name: "Plain"))
+    XCTAssertEqual(ordinary, .superseded)
+    XCTAssertTrue(world.queued.isEmpty)
   }
 
   func testARelaunchFinishesTheUpdate() async {
@@ -572,18 +611,27 @@ final class SmartRulesTests: XCTestCase {
     XCTAssertEqual(world.queued, [["b"]])
   }
 
-  /// A playlist whose songs could not be asked for leaves the run due.
+  /// A playlist whose songs could not be asked for holds no other back and
+  /// leaves the run due.
   func testTheDailyRunComesBackAfterAFailedPlaylist() async {
-    world.lists = .success([playlist])
-    download("a")
+    var other = Playlist(id: "z", name: "Other")
+    other.rules = playlist.rules
+    world.lists = .success([playlist, other])
+    world.downloads = ["p", "z"]
+    world.stored = ["p": ["a"], "z": ["a"]]
+    world.server["z"] = ["y"]
     let sync = makeSync()
     sync.enrol("p")
+    sync.enrol("z")
 
     sync.checkIfDue()
+    await until { !world.queued.isEmpty }
     await settle()
+    XCTAssertEqual(world.queued, [["y"]])
+
     world.server["p"] = ["b"]
     sync.checkIfDue()
-    await until { !world.queued.isEmpty }
-    XCTAssertEqual(world.queued, [["b"]])
+    await until { world.queued.count == 3 }
+    XCTAssertEqual(Set(world.queued), [["y"], ["b"]])
   }
 }

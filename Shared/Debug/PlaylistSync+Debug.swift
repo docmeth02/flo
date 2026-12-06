@@ -22,7 +22,7 @@
           return debugLog("smart sync: the server's playlists could not be read")
         }
         let named = parts.count > 1 ? playlists.first { $0.id == parts[1] } : nil
-        switch (parts[0], named) {
+        switch (parts.first, named) {
         case ("download", let playlist?):
           let outcome = await CollectionDownload.start(playlist)
           debugLog("smart sync: download \(playlist.name): \(outcome)")
