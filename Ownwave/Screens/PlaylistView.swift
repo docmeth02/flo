@@ -177,9 +177,15 @@ struct PlaylistView: View {
           Spacer(minLength: 0)
           ProgressView()
         } else if let drift {
-          Text(
-            [(drift.new, "new"), (drift.gone, "no longer match")].filter { $0.0 > 0 }
-              .map { "\($0.0) \($0.1)" }.joined(separator: " · "))
+          let parts = [(drift.new, "new"), (drift.gone, "no longer match")]
+            .filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }
+          // On one line, else a line each in a narrow column.
+          ViewThatFits(in: .horizontal) {
+            Text(parts.joined(separator: " · ")).fixedSize()
+            VStack(alignment: .leading, spacing: 2) {
+              ForEach(parts, id: \.self) { Text($0) }
+            }
+          }
           Spacer(minLength: 0)
           Button {
             scene.update(current)
