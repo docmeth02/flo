@@ -128,7 +128,8 @@ struct PlaylistView: View {
   @ViewBuilder private var meta: some View {
     let text = current.meta(loaded: loader.songs, isListed: loader.isListed)
     Group {
-      if current.hasEditableSongs {
+      // A playlist gone from the server has nothing left to change.
+      if current.hasEditableSongs, !isGone {
         EditLink(text: text, link: "Edit playlist") { scene.editSongs(of: current) }
           .multilineTextAlignment(isWide ? .leading : .center)
           .lineLimit(2)
@@ -152,7 +153,8 @@ struct PlaylistView: View {
         if let note {
           Text(note).multilineTextAlignment(alignment)
         } else if let rules = current.rules {
-          SmartRulesText(playlist: current, rules: rules).multilineTextAlignment(alignment)
+          SmartRulesText(playlist: current, rules: rules, isGone: isGone)
+            .multilineTextAlignment(alignment)
         }
         if isKeptDownload {
           Text("No longer on your server. This download stays until you remove it.")
@@ -292,13 +294,15 @@ extension Playlist {
 private struct SmartRulesText: View {
   let playlist: Playlist
   let rules: SmartRules
+  /// The server no longer has it: its rules can only be read.
+  let isGone: Bool
 
   @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var albumViewModel: AlbumViewModel
 
   var body: some View {
     let summary = rules.summary { id in albumViewModel.playlists.first { $0.id == id }?.name }
-    if playlist.hasEditableRules {
+    if playlist.hasEditableRules, !isGone {
       EditLink(text: summary, link: "Edit rules") { scene.editRules(of: playlist) }
     } else {
       Text(summary)
