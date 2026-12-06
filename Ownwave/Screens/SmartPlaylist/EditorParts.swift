@@ -38,24 +38,35 @@ struct EditorSection<Content: View>: View {
   }
 }
 
-/// A text input on a platter, outlined in the accent while focused.
+/// A text input on a platter, outlined in the accent while focused; a
+/// search field with a glyph and a placeholder.
 struct EditorTextField: View {
   let title: String
   @Binding var text: String
   var focus: FocusState<Bool>.Binding
+  var systemImage: String?
+  var prompt: String?
 
   @Environment(\.palette) private var palette
 
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-    TextField(title, text: $text, prompt: Text(""))
-      .focused(focus)
-      .padding(.horizontal, 14)
-      .padding(.vertical, 13)
-      .background(palette.surface, in: shape)
-      .overlay {
-        if focus.wrappedValue { shape.strokeBorder(palette.accent, lineWidth: 1.5) }
+    HStack(spacing: 10) {
+      if let systemImage {
+        Image(systemName: systemImage).foregroundStyle(palette.secondary)
       }
+      TextField(
+        title, text: $text,
+        prompt: Text(prompt ?? "").foregroundStyle(palette.secondary)
+      )
+      .focused(focus)
+    }
+    .padding(.horizontal, 14)
+    .padding(.vertical, 13)
+    .background(palette.surface, in: shape)
+    .overlay {
+      if focus.wrappedValue { shape.strokeBorder(palette.accent, lineWidth: 1.5) }
+    }
   }
 }
 
