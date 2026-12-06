@@ -84,14 +84,18 @@ class AlbumViewModel: ObservableObject {
   }
 
   /// A playlist's downloaded songs at once, then the server's order with the
-  /// downloads in place.
+  /// downloads in place. A smart playlist then shows the songs that match
+  /// now: its download is a snapshot that `PlaylistSync` alone changes.
   @MainActor func loadSongs(of playlist: Playlist) -> AsyncStream<[Song]> {
-    loadPlaylistSongs(id: playlist.id)
+    loadPlaylistSongs(id: playlist.id, isSmart: playlist.isSmart)
   }
 
-  private func loadPlaylistSongs(id: String) -> AsyncStream<[Song]> {
+  private func loadPlaylistSongs(id: String, isSmart: Bool = false) -> AsyncStream<[Song]> {
     Self.downloadedThenServer(DownloadStore.getPlaylistSongs(playlistId: id)) { local in
       let remote = try await LibraryAPI.getSongsByPlaylist(id: id)
+      if isSmart {
+        return Self.mergePlaylistSongs(local: local, remote: remote, keepsUnlisted: false)
+      }
       let merged = Self.mergePlaylistSongs(local: local, remote: remote)
       DownloadStore.updatePlaylistPositions(playlistId: id, songs: merged)
       return merged
@@ -333,7 +337,10 @@ class AlbumViewModel: ObservableObject {
 
   /// Preserves the server-defined playlist order, substituting locally downloaded
   /// versions in place so the download indicator/offline playback still work.
-  static func mergePlaylistSongs(local: [Song], remote: [Song]) -> [Song] {
+  /// `keepsUnlisted` adds the downloaded songs the server no longer lists.
+  static func mergePlaylistSongs(
+    local: [Song], remote: [Song], keepsUnlisted: Bool = true
+  ) -> [Song] {
     var localByMediaFileId: [String: Song] = [:]
 
     for song in local where localByMediaFileId[song.mediaFileId] == nil {
@@ -355,7 +362,8 @@ class AlbumViewModel: ObservableObject {
     }
 
     // Keep any downloaded songs that are no longer part of the server playlist.
-    for localSong in local where !consumedMediaFileIds.contains(localSong.mediaFileId) {
+    for localSong in local
+    where keepsUnlisted && !consumedMediaFileIds.contains(localSong.mediaFileId) {
       merged.append(localSong)
     }
 
