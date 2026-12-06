@@ -121,6 +121,7 @@ struct AppTabs: View {
   @ObservedObject private var handoff = WatchLink.shared.handoff
   @Environment(\.palette) private var palette
   @Environment(\.horizontalSizeClass) private var sizeClass
+  @Environment(\.scenePhase) private var scenePhase
   // Not private: the debug launch hook selects a tab and pushes onto it.
   @State var tab = TabID.home
   @State var paths: [TabID: [Route]] = [:]
@@ -199,7 +200,7 @@ struct AppTabs: View {
         }
       }
       .sectionActions {
-        Button("New Smart Playlist", systemImage: "plus") { scene.newSmartPlaylist() }
+        Menu("New Playlist", systemImage: "plus") { NewPlaylistButtons() }
       }
       .tabPlacement(.sidebarOnly)
       .hidden(!isRegular)
@@ -217,6 +218,7 @@ struct AppTabs: View {
     }
     .sheet(isPresented: $scene.isSettingsPresented) { settingsSheet }
     .sheet(item: $scene.editing) { editorSheet($0) }
+    .playlistPicker(isOnTop: !scene.isNowPlayingPresented)
     .playlistPrompts()
     // Outside the cover, so Now Playing's menu gets it too.
     .environment(\.openRoute, EnvironmentAction(push))
@@ -227,8 +229,8 @@ struct AppTabs: View {
     .onReceive(scene.requests) { request in
       switch request {
       case .search:
-        // As Settings: an open editor keeps its draft.
-        guard scene.editing == nil else { return }
+        // As Settings: an open editor or Add to Playlist keeps its draft.
+        guard !scene.holdsDraft else { return }
         scene.closePresentations()
         show(.search)
       case .settings: openSettings()
@@ -236,14 +238,17 @@ struct AppTabs: View {
     }
     // How Play on Watch went, from Now Playing or the Watch screen.
     .onChange(of: handoff.phase) { if let message = handoff.message { app.show(message) } }
-    // The sidebar lists the playlists as the Library's Playlists loads them.
+    // The sidebar lists the playlists as the Library's Playlists loads them,
+    // and again when the window comes back to a list grown old.
     .task(id: isRegular) { if isRegular { albums.fetch(.playlists) } }
+    .onChange(of: scenePhase) { if $1 == .active, isRegular { albums.fetch(.playlists) } }
     .task { await startTourOnce() }
     #if DEBUG
       // Again once a debug trait override changed the size class.
       .task(id: isRegular) { await runDebugScreen() }
       .task { await runDebugIntent() }
       .task { await runDebugMenuAction() }
+      .task { await runDebugPlaylistAdd() }
     #endif
   }
 
@@ -276,8 +281,8 @@ struct AppTabs: View {
   /// Settings as a sheet in a regular width window, else pushed. Decided as
   /// it opens: an open Settings stays as it is when the window changes.
   func openSettings() {
-    // An editor with a draft is left only through its Cancel or Save.
-    guard scene.editing == nil else { return }
+    // A draft is left only through its own Cancel or its end.
+    guard !scene.holdsDraft else { return }
     // One presentation at a time: the sheet cannot open over the cover, and
     // pushed Settings would sit under it.
     scene.closePresentations()
@@ -371,7 +376,7 @@ struct AppTabs: View {
   /// The widgets' links: `ownwave://nowplaying`, `ownwave://album/<id>`, and
   /// `ownwave://`, which only brings the app forward.
   private func open(_ url: URL) {
-    guard url.scheme == "ownwave", scene.editing == nil else { return }
+    guard url.scheme == "ownwave", !scene.holdsDraft else { return }
     switch url.host() {
     case "nowplaying":
       if app.player.nowPlaying != nil { scene.showNowPlaying() }

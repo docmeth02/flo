@@ -60,7 +60,12 @@ struct CoverArt: View {
       .task(id: key) {
         guard !albumId.isEmpty, side > 0, loaded?.key != key else { return }
         let key = key
-        if let cached = Self.thumbnails.object(forKey: key as NSString) {
+        // The file's date in the thumbnail's key: a cover replaced on disk, as
+        // a playlist's mosaic after its songs changed, is decoded again.
+        let file = url.isEmpty ? DownloadStore.coverURL(albumId: albumId) : url
+        let date = try? FileManager.default.attributesOfItem(atPath: file)[.modificationDate]
+        let cacheKey = "\(key)@\((date as? Date)?.timeIntervalSince1970 ?? 0)" as NSString
+        if let cached = Self.thumbnails.object(forKey: cacheKey) {
           loaded = (key, cached)
           return
         }
@@ -73,7 +78,7 @@ struct CoverArt: View {
         let image = cgImage.map(UIImage.init(cgImage:))
         if let image, let cgImage {
           Self.thumbnails.setObject(
-            image, forKey: key as NSString, cost: cgImage.bytesPerRow * cgImage.height)
+            image, forKey: cacheKey, cost: cgImage.bytesPerRow * cgImage.height)
         }
         loaded = (key, image)
       }

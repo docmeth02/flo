@@ -99,14 +99,17 @@ struct SettingsView: View {
           SettingsRow("Download on cellular") {
             Toggle("Download on cellular", isOn: $downloadOverCellular)
           }
-          SettingsRow("Sync smart playlists", systemImage: Glyph.smartPlaylist) {
-            Toggle("Sync smart playlists", isOn: $syncPlaylists)
+          SettingsRow("Sync playlists", systemImage: Glyph.playlist) {
+            Toggle("Sync playlists", isOn: $syncPlaylists)
           }
         }
         Text(
-          "On: when you open Ownwave, at most once a day, downloaded smart playlists follow their "
-            + "rules. New songs download first, then songs that no longer match are removed.\n"
-            + "Off: a download stays as it is until you tap Update on the playlist."
+          "On: when you open Ownwave, at most once a day, downloaded playlists follow their songs "
+            + "on the server, smart playlists their rules. New songs download first, then songs "
+            + "that left are removed.\n"
+            + "Off: a download stays as it is until you tap Update. A playlist you edit on this "
+            + "\(AppPlatform.deviceName) always updates its download here. Each device keeps its "
+            + "own downloads."
         )
         .font(.meta)
         .foregroundStyle(palette.secondary)
@@ -142,9 +145,12 @@ struct SettingsView: View {
       .pageMargins()
       .padding(.bottom, 24)
     }
+    #if DEBUG
+      .defaultScrollAnchor(Self.debugScrollAnchor)
+    #endif
     .navigationBarTitleDisplayMode(.inline)
     // Keep Playing, Why this song, Sync queue, the cellular and download
-    // bitrates and smart playlist sync are what the watch follows.
+    // bitrates and playlist sync are what the watch follows.
     .onChange(of: keepPlaying) { WatchLink.shared.updateWatch() }
     .onChange(of: showMixReasons) { WatchLink.shared.updateWatch() }
     .onChange(of: queueSync.isEnabled) { WatchLink.shared.updateWatch() }
