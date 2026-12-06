@@ -28,6 +28,8 @@ struct SmartPlaylistEditor: View {
         self.playlist = playlist
         name = playlist.name
         self.tree = tree
+      case .newList, .songs:
+        return nil
       }
     }
   }

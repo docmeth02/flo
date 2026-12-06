@@ -195,7 +195,7 @@ struct CollectionDetailView: View {
   private func updateRow(_ drift: PlaylistSync.Drift) -> some View {
     return PlatterRows([
       PlatterRows.Row(
-        title: "Update", detail: drift.text,
+        title: "Update", detail: drift.text(isSmart: true),
         systemImage: "arrow.down.circle", label: Dusk.fill, wraps: true,
         action: {
           guard let smart, !isUpdating else { return }

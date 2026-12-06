@@ -38,11 +38,9 @@ enum CollectionDownload {
   @MainActor static func start(
     _ playlist: Playlist, underway: (String) -> Bool = { _ in false }
   ) async -> Outcome {
-    // A smart playlist with songs here is brought to the songs that match
-    // now, which also takes out those that left.
-    if playlist.isSmart,
-      !DownloadStore.downloadedMediaFileIds(collectionId: playlist.id).isEmpty
-    {
+    // A playlist with songs here is brought to the songs it has now, which
+    // also takes out those that left.
+    if !DownloadStore.downloadedMediaFileIds(collectionId: playlist.id).isEmpty {
       switch await PlaylistSync.shared.update(playlist) {
       case .started: return .ready
       case .updated, .upToDate, .empty: return .downloaded
@@ -55,8 +53,8 @@ enum CollectionDownload {
       playlist.songs = album.songs
       DownloadSession.shared.enqueue(playlist, complete: complete)
     }
-    // A smart playlist downloaded here is one the daily sync follows.
-    if playlist.isSmart, outcome == .ready || outcome == .downloaded {
+    // A playlist downloaded here is one the daily sync follows.
+    if outcome == .ready || outcome == .downloaded {
       PlaylistSync.shared.enrol(playlist.id)
     }
     return outcome

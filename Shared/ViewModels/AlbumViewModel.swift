@@ -43,6 +43,8 @@ class AlbumViewModel: ObservableObject {
   /// Counts the playlist changes made here: a list the server was asked for
   /// before one must not put the old playlists back.
   private var playlistRevision = 0
+  /// The playlist write under way or last made; the next waits for it.
+  private var lastPlaylistWrite: Task<Void, Never>?
 
   init() {
     NotificationCenter.default.addObserver(forName: .didLogout, object: nil, queue: nil) {
@@ -83,9 +85,10 @@ class AlbumViewModel: ObservableObject {
     }
   }
 
-  /// A playlist's downloaded songs at once, then the server's order with the
-  /// downloads in place. A smart playlist then shows the songs that match
-  /// now: its download is a snapshot that `PlaylistSync` alone changes.
+  /// A playlist's downloaded songs at once, then the server's list with the
+  /// downloads in place. The download is a snapshot that `PlaylistSync`
+  /// alone changes: a song that left the list stays on the device until its
+  /// update, and is not shown.
   @MainActor func loadSongs(of playlist: Playlist) -> AsyncStream<[Song]> {
     loadPlaylistSongs(id: playlist.id, isSmart: playlist.isSmart)
   }
@@ -93,12 +96,12 @@ class AlbumViewModel: ObservableObject {
   private func loadPlaylistSongs(id: String, isSmart: Bool = false) -> AsyncStream<[Song]> {
     Self.downloadedThenServer(DownloadStore.getPlaylistSongs(playlistId: id)) { local in
       let remote = try await LibraryAPI.getSongsByPlaylist(id: id)
-      if isSmart {
-        return Self.mergePlaylistSongs(local: local, remote: remote, keepsUnlisted: false)
+      // A playlist of picked songs plays offline in the order it has now. A
+      // smart one may be a day's random pick and keeps its update's order.
+      if !isSmart {
+        DownloadStore.setPlaylistPositions(playlistId: id, order: remote.map(\.mediaFileId))
       }
-      let merged = Self.mergePlaylistSongs(local: local, remote: remote)
-      DownloadStore.setPlaylistPositions(playlistId: id, order: merged.map(\.mediaFileId))
-      return merged
+      return Self.mergePlaylistSongs(local: local, remote: remote)
     }
   }
 
@@ -236,60 +239,125 @@ class AlbumViewModel: ObservableObject {
 
   // MARK: - Playlist changes
 
+  /// How many rows more than the list's count a Save takes out, so songs
+  /// another device added since the list was read go as well: the draft is
+  /// the whole playlist.
+  static let replaceMargin = 500
+
+  /// Runs `change` after the playlist write before it, so a Save never lands
+  /// between another's request and its refresh. A logout while it waited
+  /// ends it: the playlist is the previous account's.
+  @MainActor private func write<Value: Sendable>(
+    _ change: @escaping @MainActor (_ account: Int) async throws -> Value
+  ) async throws -> Value {
+    let previous = lastPlaylistWrite
+    let account = LibraryCacheManager.shared.generation
+    let task = Task { @MainActor in
+      await previous?.value
+      guard LibraryCacheManager.shared.generation == account else { throw CancellationError() }
+      return try await change(account)
+    }
+    lastPlaylistWrite = Task { _ = await task.result }
+    return try await task.value
+  }
+
   /// Creates a smart playlist and returns it as the server lists it, or as
   /// it was sent when the list could not be read again.
   @MainActor func createPlaylist(name: String, rules: SmartRules) async throws -> Playlist {
-    let account = LibraryCacheManager.shared.generation
-    let id = try await LibraryAPI.createPlaylist(name: name, rules: rules)
-    var created = Playlist(id: id, name: name)
-    created.rules = rules
-    created.ownerId = AuthService.shared.signedInUserId ?? ""
-    return try await listed(created, account: account)
+    try await write { account in
+      let id = try await LibraryAPI.createPlaylist(name: name, rules: rules)
+      var created = Self.ownPlaylist(id: id, name: name)
+      created.rules = rules
+      return try await self.listed(created, account: account, evaluates: true)
+    }
+  }
+
+  /// Creates a playlist of `songs` in their order.
+  @MainActor func createPlaylist(name: String, songs: [Song]) async throws -> Playlist {
+    try await write { account in
+      let id = try await LibraryAPI.createPlaylist(name: name, songIds: songs.map(\.playbackID))
+      return try await self.listed(Self.ownPlaylist(id: id, name: name), account: account)
+    }
+  }
+
+  private static func ownPlaylist(id: String, name: String) -> Playlist {
+    var playlist = Playlist(id: id, name: name)
+    playlist.ownerId = AuthService.shared.signedInUserId ?? ""
+    return playlist
   }
 
   /// Saves a smart playlist's name and rules.
   @MainActor func save(_ playlist: Playlist, name: String, rules: SmartRules) async throws
     -> Playlist
   {
-    let account = LibraryCacheManager.shared.generation
-    try await LibraryAPI.updatePlaylist(id: playlist.id, name: name, rules: rules)
-    var saved = playlist
-    saved.name = name
-    saved.rules = rules
-    return try await listed(saved, account: account)
+    try await write { account in
+      try await LibraryAPI.updatePlaylist(id: playlist.id, name: name, rules: rules)
+      var saved = playlist
+      saved.name = name
+      saved.rules = rules
+      return try await self.listed(saved, account: account, evaluates: true, songsChanged: true)
+    }
+  }
+
+  /// Saves a playlist's name and, when given, its songs, which become the
+  /// whole playlist in their order. One request, so it is saved or not.
+  @MainActor func save(_ playlist: Playlist, name: String, songs: [Song]?) async throws
+    -> Playlist
+  {
+    try await write { account in
+      let count = self.playlists.first { $0.id == playlist.id }?.songCount ?? playlist.songCount
+      try await LibraryAPI.changePlaylist(
+        id: playlist.id, name: name,
+        replacing: songs == nil ? 0 : count + Self.replaceMargin,
+        adding: songs?.map(\.playbackID) ?? [])
+      var saved = playlist
+      saved.name = name
+      return try await self.listed(saved, account: account, songsChanged: songs != nil)
+    }
+  }
+
+  /// Appends `songs` to a playlist of picked songs.
+  @MainActor func add(_ songs: [Song], to playlist: Playlist) async throws {
+    try await write { account in
+      try await LibraryAPI.changePlaylist(id: playlist.id, adding: songs.map(\.playbackID))
+      _ = try await self.listed(playlist, account: account, songsChanged: true)
+    }
   }
 
   @MainActor func rename(_ playlist: Playlist, to name: String) async throws {
-    let account = LibraryCacheManager.shared.generation
-    try await LibraryAPI.updatePlaylist(id: playlist.id, name: name)
-    var renamed = playlist
-    renamed.name = name
-    _ = try await listed(renamed, account: account, evaluates: false)
+    try await write { account in
+      try await LibraryAPI.updatePlaylist(id: playlist.id, name: name)
+      var renamed = playlist
+      renamed.name = name
+      _ = try await self.listed(renamed, account: account)
+    }
   }
 
   /// Deletes the playlist on the server, and with it its pin and its
   /// download on this device.
   @MainActor func delete(_ playlist: Playlist) async throws {
-    let account = LibraryCacheManager.shared.generation
-    try await LibraryAPI.deletePlaylist(id: playlist.id)
-    guard LibraryCacheManager.shared.generation == account else { throw CancellationError() }
-    playlistRevision += 1
-    playlists.removeAll { $0.id == playlist.id }
-    PinStore.shared.remove(playlist.id, .playlist)
-    // An update still asking the server must not queue its songs again.
-    PlaylistSync.shared.stop(playlist.id)
-    if DownloadStore.hasRecord(collectionId: playlist.id) {
-      removeDownload(id: playlist.id) { [weak self] in self?.fetchDownloadedAlbums() }
+    try await write { account in
+      try await LibraryAPI.deletePlaylist(id: playlist.id)
+      guard LibraryCacheManager.shared.generation == account else { throw CancellationError() }
+      self.playlistRevision += 1
+      self.playlists.removeAll { $0.id == playlist.id }
+      PinStore.shared.remove(playlist.id, .playlist)
+      // An update still asking the server must not queue its songs again.
+      PlaylistSync.shared.stop(playlist.id)
+      if DownloadStore.hasRecord(collectionId: playlist.id) {
+        self.removeDownload(id: playlist.id) { self.fetchDownloadedAlbums() }
+      }
+      await self.refresh(.playlists)
     }
-    await refresh(.playlists)
   }
 
-  /// Shows `changed` in the list at once, then reads the list again. A smart
-  /// playlist's songs are read first: that is what makes the server build
-  /// it, and its count and length in the list are from then. The change
-  /// stands when the list cannot be read: it was saved.
+  /// Shows `changed` in the list at once, then reads the list again, and
+  /// lets its download on this device follow. `evaluates` reads a smart
+  /// playlist's songs first: that is what makes the server build it, and its
+  /// count and length in the list are from then. The change stands when the
+  /// list cannot be read: it was saved.
   @MainActor private func listed(
-    _ changed: Playlist, account: Int, evaluates: Bool = true
+    _ changed: Playlist, account: Int, evaluates: Bool = false, songsChanged: Bool = false
   ) async throws -> Playlist {
     guard LibraryCacheManager.shared.generation == account else { throw CancellationError() }
     playlistRevision += 1
@@ -301,7 +369,21 @@ class AlbumViewModel: ObservableObject {
     if evaluates { _ = try? await LibraryAPI.getSongsByPlaylist(id: changed.id) }
     guard LibraryCacheManager.shared.generation == account else { throw CancellationError() }
     await refresh(.playlists)
-    return playlists.first { $0.id == changed.id } ?? changed
+    let current = playlists.first { $0.id == changed.id } ?? changed
+    followDownload(of: current, songsChanged: songsChanged)
+    return current
+  }
+
+  /// What a change made here means for the playlist's download on this
+  /// device: its name at once, and for changed songs an update, which
+  /// changing them here asked for. The mosaic of its albums is fetched
+  /// again.
+  @MainActor private func followDownload(of playlist: Playlist, songsChanged: Bool) {
+    if songsChanged { CoverArtCacheManager.shared.forget(albumId: playlist.id) }
+    guard DownloadStore.hasRecord(collectionId: playlist.id) else { return }
+    DownloadStore.saveAlbum(Album(from: playlist))
+    fetchDownloadedAlbums()
+    if songsChanged { Task { await PlaylistSync.shared.update(playlist) } }
   }
 
   // MARK: - Fetch methods
@@ -341,39 +423,12 @@ class AlbumViewModel: ObservableObject {
     }
   }
 
-  /// Preserves the server-defined playlist order, substituting locally downloaded
-  /// versions in place so the download indicator/offline playback still work.
-  /// `keepsUnlisted` adds the downloaded songs the server no longer lists.
-  static func mergePlaylistSongs(
-    local: [Song], remote: [Song], keepsUnlisted: Bool = true
-  ) -> [Song] {
-    var localByMediaFileId: [String: Song] = [:]
-
-    for song in local where localByMediaFileId[song.mediaFileId] == nil {
-      localByMediaFileId[song.mediaFileId] = song
-    }
-
-    var merged: [Song] = []
-    var consumedMediaFileIds = Set<String>()
-
-    for remoteSong in remote {
-      if let localSong = localByMediaFileId[remoteSong.mediaFileId],
-        !consumedMediaFileIds.contains(remoteSong.mediaFileId)
-      {
-        merged.append(localSong)
-        consumedMediaFileIds.insert(remoteSong.mediaFileId)
-      } else {
-        merged.append(remoteSong)
-      }
-    }
-
-    // Keep any downloaded songs that are no longer part of the server playlist.
-    for localSong in local
-    where keepsUnlisted && !consumedMediaFileIds.contains(localSong.mediaFileId) {
-      merged.append(localSong)
-    }
-
-    return merged
+  /// The server's list of a playlist, with the downloaded songs in place of
+  /// theirs so the rows show as downloaded. A song the list holds twice has
+  /// its download once.
+  static func mergePlaylistSongs(local: [Song], remote: [Song]) -> [Song] {
+    var downloads = Dictionary(local.map { ($0.mediaFileId, $0) }) { first, _ in first }
+    return remote.map { downloads.removeValue(forKey: $0.mediaFileId) ?? $0 }
   }
 
   /// `list` as loaded, or while it is empty its cached copy, read off the

@@ -170,9 +170,10 @@ struct PlaylistView: View {
         case .differs(let drift):
           // On one line, else a line each in a narrow column.
           ViewThatFits(in: .horizontal) {
-            Text(drift.text).fixedSize()
+            let text = drift.text(isSmart: current.isSmart)
+            Text(text).fixedSize()
             VStack(alignment: .leading, spacing: 2) {
-              ForEach(drift.text.components(separatedBy: " · "), id: \.self) { Text($0) }
+              ForEach(text.components(separatedBy: " · "), id: \.self) { Text($0) }
             }
           }
           Spacer(minLength: 0)

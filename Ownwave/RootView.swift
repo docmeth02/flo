@@ -305,13 +305,11 @@ struct AppTabs: View {
     .presentationSizing(.form)
   }
 
-  /// The smart playlist editor in a sheet of its own size, like Settings'.
-  @ViewBuilder private func editorSheet(_ editing: SceneModel.PlaylistEditing) -> some View {
-    if let draft = SmartPlaylistEditor.Draft(editing) {
-      SmartPlaylistEditor(draft, editing: editing, opened: openPlaylist)
-        .measuresContentWidth()
-        .presentationSizing(.form)
-    }
+  /// A playlist editor in a sheet of its own size, like Settings'.
+  private func editorSheet(_ editing: SceneModel.PlaylistEditing) -> some View {
+    PlaylistEditors(editing: editing, opened: openPlaylist)
+      .measuresContentWidth()
+      .presentationSizing(.form)
   }
 
   /// A playlist just created: its tab in the sidebar once the list has it,

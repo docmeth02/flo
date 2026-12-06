@@ -61,9 +61,10 @@ extension Playlist {
 
   /// "Playlist · 3 songs · 16 min", or "Smart · …", for its screen, from the server's counts
   /// until `songs` are loaded.
-  func meta(loaded songs: [Song]) -> String {
+  func meta(loaded songs: [Song], isListed: Bool = false) -> String {
     var length = songs.countAndLength
-    if length.isEmpty, songCount > 0 {
+    // An empty list the server gave is empty, whatever the count said before.
+    if length.isEmpty, songCount > 0, !isListed {
       length = songsAndLength(songCount, seconds: duration)
     }
     if length.isEmpty { return isSmart ? "Smart playlist" : "Playlist" }

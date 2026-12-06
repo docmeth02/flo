@@ -7,7 +7,7 @@ import Combine
 import SwiftUI
 
 /// What one window shows over its tabs: Now Playing, Settings as a sheet,
-/// the smart playlist editor, the toast and the first-run tour. The player is the app's, so the actions
+/// the playlist editors, Add to Playlist, the toast and the first-run tour. The player is the app's, so the actions
 /// that start something play on it and present the result here only.
 @MainActor
 final class SceneModel: ObservableObject {
@@ -17,8 +17,10 @@ final class SceneModel: ObservableObject {
   @Published var showsQueue = false
   /// Settings as a sheet, in a regular width window.
   @Published var isSettingsPresented = false
-  /// The smart playlist editor's sheet and what it opens with.
+  /// A playlist editor's sheet and what it opens with.
   @Published var editing: PlaylistEditing?
+  /// Add to Playlist's sheet and the songs it adds.
+  @Published var adding: PlaylistAddition?
   /// The playlist whose new name is asked for.
   @Published var renaming: Playlist?
   /// The playlist whose deletion waits to be confirmed.
@@ -42,13 +44,36 @@ final class SceneModel: ObservableObject {
     case new(SmartRules.Rule?)
     /// The rules of a playlist the editor can read.
     case rules(Playlist)
+    /// A new playlist of picked songs.
+    case newList
+    /// The songs of a playlist of picked songs.
+    case songs(Playlist)
 
     var id: String {
       switch self {
       case .new: "new"
-      case .rules(let playlist): playlist.id
+      case .newList: "new-list"
+      case .rules(let playlist), .songs(let playlist): playlist.id
       }
     }
+  }
+
+  /// What Add to Playlist adds, and how its sheet names it.
+  struct PlaylistAddition: Identifiable {
+    enum Source {
+      case songs([Song])
+      /// All its songs, which are asked for when a playlist is picked.
+      case album(Album)
+    }
+
+    let id = UUID()
+    let source: Source
+    /// "METAL FORTH", a song's title, "Queue".
+    let title: String
+    /// "BABYMETAL · 13 songs".
+    let detail: String
+    /// The album whose cover stands for it.
+    let coverAlbumId: String
   }
 
   struct Toast: Identifiable, Equatable {
@@ -83,11 +108,16 @@ final class SceneModel: ObservableObject {
     dismissToast()
   }
 
+  /// A playlist draft or an addition is open: it is left only through its
+  /// own Cancel or its end, so nothing else may present or navigate.
+  var holdsDraft: Bool { editing != nil || adding != nil }
+
   /// Closes Now Playing, the Settings sheet and what a playlist asked.
   func closePresentations() {
     isNowPlayingPresented = false
     isSettingsPresented = false
     editing = nil
+    adding = nil
     renaming = nil
     deleting = nil
   }
@@ -112,8 +142,7 @@ final class SceneModel: ObservableObject {
   /// Opens Now Playing on the player, or with `queue` on Up Next, in place
   /// of Settings.
   func showNowPlaying(queue: Bool = false) {
-    // An editor with a draft is left only through its Cancel or Save.
-    guard editing == nil else { return }
+    guard !holdsDraft else { return }
     isSettingsPresented = false
     showsQueue = queue
     isNowPlayingPresented = true
@@ -203,6 +232,34 @@ final class SceneModel: ObservableObject {
     present(.rules(playlist))
   }
 
+  /// Opens the editor on a new playlist of picked songs.
+  func newPlaylist() {
+    present(.newList)
+  }
+
+  func editSongs(of playlist: Playlist) {
+    guard playlist.hasEditableSongs else { return }
+    present(.songs(playlist))
+  }
+
+  /// Opens Add to Playlist over whatever shows, Now Playing included.
+  func addToPlaylist(_ addition: PlaylistAddition) {
+    guard ConnectivityMonitor.shared.canReachServer else { return show(.notAvailableOffline) }
+    guard !holdsDraft else { return }
+    adding = addition
+  }
+
+  /// Add to Playlist for the whole queue in its play order, the songs
+  /// already played included; a station has none.
+  func addQueueToPlaylist() {
+    let songs = player.queue.filter { !$0.isLiveRadio }.map(Song.init(from:))
+    guard let first = songs.first else { return }
+    addToPlaylist(
+      PlaylistAddition(
+        source: .songs(songs), title: "Queue", detail: songs.countAndLength,
+        coverAlbumId: first.albumId))
+  }
+
   private func present(_ editing: PlaylistEditing) {
     guard ConnectivityMonitor.shared.canReachServer else { return show(.notAvailableOffline) }
     closePresentations()
@@ -233,7 +290,7 @@ final class SceneModel: ObservableObject {
     }
   }
 
-  /// Brings a smart playlist's download to the songs the server lists now.
+  /// Brings a playlist's download to the songs the server lists now.
   func update(_ playlist: Playlist) {
     Task {
       if let message = await PlaylistSync.shared.update(playlist).message { show(message) }

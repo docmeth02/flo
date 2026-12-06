@@ -35,6 +35,8 @@ enum API {
     static let ping = "/rest/ping"
     static let savePlayQueueByIndex = "/rest/savePlayQueueByIndex"
     static let getPlayQueueByIndex = "/rest/getPlayQueueByIndex"
+    static let createPlaylist = "/rest/createPlaylist"
+    static let updatePlaylist = "/rest/updatePlaylist"
   }
 }
 
@@ -72,7 +74,8 @@ enum UserDefaultsKeys {
   static let mixVariety = "mixVariety"
   // The server's play queue is saved and offered (PlayQueueSync).
   static let syncQueue = "syncQueue"
-  static let syncSmartPlaylists = "syncSmartPlaylists"
+  /// Stored under its first name, from when only smart playlists synced.
+  static let syncPlaylists = "syncSmartPlaylists"
   // Per account, the last saved queue the user took over or turned down, by
   // its `changed` stamp.
   static let handledQueueChanges = "handledQueueChanges"

@@ -65,10 +65,34 @@ enum DownloadStore {
     let sortByPosition = NSSortDescriptor(key: "position", ascending: true)
     let sortByTrackNumber = NSSortDescriptor(key: "trackNumber", ascending: true)
 
-    return CoreDataManager.shared.getRecordByKey(
+    let songs = CoreDataManager.shared.getRecordByKey(
       entity: SongEntity.self, key: \SongEntity.albumId, value: playlistId,
       sortDescriptors: [sortByPosition, sortByTrackNumber]
     ).map(Song.init)
+    return repeats.load()[playlistId].map { ordered(songs, by: $0) } ?? songs
+  }
+
+  /// `songs` as `sequence` (media ids) lists them, one as often as it names
+  /// it, then those it does not name.
+  static func ordered(_ songs: [Song], by sequence: [String]) -> [Song] {
+    let byMediaFileId = Dictionary(songs.map { ($0.mediaFileId, $0) }) { first, _ in first }
+    let listed = Set(sequence)
+    return sequence.compactMap { byMediaFileId[$0] }
+      + songs.filter { !listed.contains($0.mediaFileId) }
+  }
+
+  /// The order (media ids) of each downloaded playlist that holds a song
+  /// more than once. A download has one row and one file per song, so the
+  /// rows alone cannot say where a song plays again. Settable for tests.
+  static var repeats = JSONFile<[String: [String]]>(
+    fileURL: URL.applicationSupportDirectory.appendingPathComponent("playlist-repeats.json"),
+    label: "playlist repeats", empty: [:])
+
+  private static func setRepeats(_ sequence: [String]?, of playlistId: String) {
+    var sequences = repeats.load()
+    guard sequences[playlistId] != sequence else { return }
+    sequences[playlistId] = sequence
+    repeats.save(sequences)
   }
 
   /// A playlist's downloaded song is stored as "pl:<playlist>:<media file>",
@@ -225,11 +249,12 @@ enum DownloadStore {
   /// any more. The playlist's record, folder and own cover stay. Throws
   /// while the rows could not be removed, with nothing changed; a file left
   /// behind only takes space until the download is removed.
-  static func removeSongs(collectionId: String, keeping: Set<String>) throws {
+  @discardableResult
+  static func removeSongs(collectionId: String, keeping: Set<String>) throws -> Bool {
     let removed = CoreDataManager.shared.getRecordByKey(
       entity: SongEntity.self, key: \SongEntity.albumId, value: collectionId
     ).filter { !keeping.contains($0.mediaFileId ?? "") }
-    guard !removed.isEmpty else { return }
+    guard !removed.isEmpty else { return false }
     let files = removed.compactMap(\.fileURL).filter { !$0.isEmpty }
     let albums = Set(removed.compactMap(\.songAlbumId)).filter { !$0.isEmpty }
 
@@ -247,6 +272,7 @@ enum DownloadStore {
     }
     DownloadSession.shared.songsRemoved.send(collectionId)
     DownloadSession.shared.downloadsRemoved.send()
+    return true
   }
 
   /// The cover paths of `albums` that no downloaded song's album and no
@@ -258,10 +284,11 @@ enum DownloadStore {
     return albums.subtracting(inUse).map { coverPath(id: $0) }
   }
 
-  /// Puts a downloaded playlist's songs in `order` (media ids), a song the
-  /// order names twice at its first place and one it does not name after
-  /// them.
+  /// Puts a downloaded playlist's songs in `order` (media ids): a song the
+  /// order does not name goes after them, and an order that names a song
+  /// twice is kept whole for `getPlaylistSongs`.
   static func setPlaylistPositions(playlistId: String, order: [String]) {
+    setRepeats(Set(order).count < order.count ? order : nil, of: playlistId)
     let place = Dictionary(order.enumerated().map { ($1, $0) }) { first, _ in first }
     let rows = CoreDataManager.shared.getRecordByKey(
       entity: SongEntity.self, key: \SongEntity.albumId, value: playlistId)
@@ -351,6 +378,7 @@ enum DownloadStore {
       entity: PlaylistEntity.self, key: \PlaylistEntity.id, value: id)
     CoreDataManager.shared.deleteRecordByKey(
       entity: SongEntity.self, key: \SongEntity.albumId, value: id)
+    setRepeats(nil, of: id)
     DownloadSession.shared.downloadsRemoved.send()
 
     completion(.success(()))
@@ -365,6 +393,7 @@ enum DownloadStore {
       switch result {
       case .success:
         CoreDataManager.shared.clearDownloads()
+        repeats.save([:])
         DownloadSession.shared.downloadsRemoved.send()
       case .failure(let error):
         debugLog("removing all downloads failed: \(error)")

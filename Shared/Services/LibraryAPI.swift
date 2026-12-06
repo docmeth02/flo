@@ -130,6 +130,35 @@ enum LibraryAPI {
       .put, endpoint: "\(API.NDEndpoint.getPlaylists)/\(id)", body: .object(body))
   }
 
+  /// Creates a playlist of `songIds` in their order, private to its owner;
+  /// the server's id of it.
+  static func createPlaylist(name: String, songIds: [String]) async throws -> String {
+    let response: DataResponse<SubsonicEnvelope<CreatedPlaylist>, AFError> =
+      await APIManager.shared.subsonicPost(
+        endpoint: API.SubsonicEndpoint.createPlaylist,
+        form: PlaylistForm.Create(name: name, songId: songIds))
+    guard let id = try response.result.get().payload({ $0?.id }) else {
+      throw AFError.responseSerializationFailed(reason: .inputDataNilOrZeroLength)
+    }
+    return id
+  }
+
+  /// Changes a playlist of picked songs in one request: a new name when
+  /// given, its first `replacing` songs taken out, then `adding` appended in
+  /// their order. With `replacing` at or above its length the playlist
+  /// becomes `adding`; rows past its end are ignored by the server.
+  static func changePlaylist(
+    id: String, name: String? = nil, replacing: Int = 0, adding songIds: [String]
+  ) async throws {
+    let response: DataResponse<SubsonicEnvelope<BasicResponse>, AFError> =
+      await APIManager.shared.subsonicPost(
+        endpoint: API.SubsonicEndpoint.updatePlaylist,
+        form: PlaylistForm.Change(
+          playlistId: id, name: name, songIndexToRemove: Array(0..<replacing),
+          songIdToAdd: songIds))
+    if let failure = try response.result.get().failure { throw failure }
+  }
+
   static func deletePlaylist(id: String) async throws {
     try await APIManager.shared.ndWrite(
       .delete, endpoint: "\(API.NDEndpoint.getPlaylists)/\(id)")
@@ -210,5 +239,21 @@ enum LibraryAPI {
     let params: [String: Any] = ["id": mediaFileId, "format": format, "bitrate": kbps]
     return URL(string: subsonicURL(endpoint: API.SubsonicEndpoint.download, parameters: params))
       .map { URLRequest(url: $0) }
+  }
+}
+
+/// The bodies of the Subsonic playlist writes, their fields in the order
+/// sent.
+enum PlaylistForm {
+  struct Create: Encodable {
+    let name: String
+    let songId: [String]
+  }
+
+  struct Change: Encodable {
+    let playlistId: String
+    let name: String?
+    let songIndexToRemove: [Int]
+    let songIdToAdd: [String]
   }
 }

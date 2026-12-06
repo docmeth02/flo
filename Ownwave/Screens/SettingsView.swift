@@ -25,8 +25,8 @@ struct SettingsView: View {
   private var streamOnCellular = UserDefaultsManager.streamOnCellular
   @AppStorage(UserDefaultsKeys.downloadOverCellular)
   private var downloadOverCellular = UserDefaultsManager.downloadOverCellular
-  @AppStorage(UserDefaultsKeys.syncSmartPlaylists)
-  private var syncSmartPlaylists = UserDefaultsManager.syncSmartPlaylists
+  @AppStorage(UserDefaultsKeys.syncPlaylists)
+  private var syncPlaylists = UserDefaultsManager.syncPlaylists
   @AppStorage(UserDefaultsKeys.enableMaxBitRate) private var wifiBitRate: String?
   @AppStorage(UserDefaultsKeys.cellularBitRate) private var cellularBitRate: String?
   @AppStorage(UserDefaultsKeys.downloadBitRate) private var downloadBitRate: String?
@@ -100,7 +100,7 @@ struct SettingsView: View {
             Toggle("Download on cellular", isOn: $downloadOverCellular)
           }
           SettingsRow("Sync smart playlists", systemImage: Glyph.smartPlaylist) {
-            Toggle("Sync smart playlists", isOn: $syncSmartPlaylists)
+            Toggle("Sync smart playlists", isOn: $syncPlaylists)
           }
         }
         Text(
@@ -150,7 +150,7 @@ struct SettingsView: View {
     .onChange(of: queueSync.isEnabled) { WatchLink.shared.updateWatch() }
     .onChange(of: cellularBitRate) { WatchLink.shared.updateWatch() }
     .onChange(of: downloadBitRate) { WatchLink.shared.updateWatch() }
-    .onChange(of: syncSmartPlaylists) {
+    .onChange(of: syncPlaylists) {
       WatchLink.shared.updateWatch()
       PlaylistSync.shared.checkIfDue()
     }

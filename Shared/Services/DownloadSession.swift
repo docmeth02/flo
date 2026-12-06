@@ -215,7 +215,7 @@ final class DownloadSession: NSObject, ObservableObject {
     queueSongs(of: album, complete: complete)
   }
 
-  private static func downloadCover(artId: String, as id: String) {
+  static func downloadCover(artId: String, as id: String) {
     Task {
       do {
         try await LibraryAPI.downloadCover(artId: artId, as: id)

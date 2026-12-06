@@ -463,10 +463,7 @@ extension PlayQueueSync {
     let form = SaveForm(
       id: snapshot.entries.map(\.song.playbackID), currentIndex: snapshot.activeIndex,
       position: Int((snapshot.position * 1000).rounded()))
-    // Sorted, the ids would lose the queue's order.
-    return try URLEncodedFormParameterEncoder(
-      encoder: URLEncodedFormEncoder(alphabetizeKeyValuePairs: false, arrayEncoding: .noBrackets)
-    ).encode(form, into: request)
+    return try URLEncodedFormParameterEncoder.inOrder.encode(form, into: request)
   }
 
   /// AuthService's encoded credentials with only the client name `c`

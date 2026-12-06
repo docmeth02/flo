@@ -20,8 +20,8 @@ struct WatchSettingsView: View {
   @AppStorage(UserDefaultsKeys.downloadBitRate) private var downloadBitRate: String?
   @AppStorage(UserDefaultsKeys.downloadOverCellular)
   private var downloadOverCellular = UserDefaultsManager.downloadOverCellular
-  @AppStorage(UserDefaultsKeys.syncSmartPlaylists)
-  private var syncSmartPlaylists = UserDefaultsManager.syncSmartPlaylists
+  @AppStorage(UserDefaultsKeys.syncPlaylists)
+  private var syncPlaylists = UserDefaultsManager.syncPlaylists
   @AppStorage(UserDefaultsKeys.settingsFollowPhone)
   private var settingsFollowPhone = UserDefaultsManager.settingsFollowPhone
   @AppStorage(UserDefaultsKeys.streamCacheMaxSize)
@@ -81,14 +81,14 @@ struct WatchSettingsView: View {
         .disabled(settingsFollowPhone)
         // Outside the group: an older iPhone shares the settings above but
         // not these.
-        Toggle(isOn: $syncSmartPlaylists) {
+        Toggle(isOn: $syncPlaylists) {
           IconRowLabel(title: "Sync smart playlists", systemImage: Glyph.smartPlaylist)
         }
         .joined(.middle)
         .tint(Dusk.fill)
-        .disabled(phone.syncSmartPlaylistsFollowsPhone)
+        .disabled(phone.syncPlaylistsFollowsPhone)
         .id(Anchor.smartPlaylists)
-        .onChange(of: syncSmartPlaylists) { PlaylistSync.shared.checkIfDue() }
+        .onChange(of: syncPlaylists) { PlaylistSync.shared.checkIfDue() }
         Toggle(isOn: $queueSync.isEnabled) {
           IconRowLabel(title: "Sync queue", systemImage: "arrow.triangle.2.circlepath")
         }
@@ -263,7 +263,7 @@ struct WatchSettingsView: View {
   }
 
   private var playbackFooter: String {
-    switch (settingsFollowPhone, phone.syncQueueFollowsPhone, phone.syncSmartPlaylistsFollowsPhone)
+    switch (settingsFollowPhone, phone.syncQueueFollowsPhone, phone.syncPlaylistsFollowsPhone)
     {
     case (true, true, true): "Follows your iPhone"
     case (true, false, true): "Follows your iPhone, except Sync queue."

@@ -93,4 +93,16 @@ extension Playlist {
   /// Whether its rules can be changed here: its owner's, understood by the
   /// editor, and not a file's that the server reads again.
   var hasEditableRules: Bool { isOwned && !isImported && rules?.tree != nil }
+
+  /// Whether its songs can be picked here: its owner's playlist of picked
+  /// songs, not a file's.
+  var hasEditableSongs: Bool { isOwned && !isImported && !isSmart }
+
+  /// The songs of `incoming` a playlist holding `existing` does not have
+  /// yet, each once and in their order: what Add to Playlist adds when
+  /// duplicates are left out.
+  static func newSongs(in incoming: [Song], notIn existing: [Song]) -> [Song] {
+    var held = Set(existing.map(\.playbackID))
+    return incoming.filter { held.insert($0.playbackID).inserted }
+  }
 }
