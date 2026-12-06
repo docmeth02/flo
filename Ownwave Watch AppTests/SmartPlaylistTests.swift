@@ -632,6 +632,9 @@ final class SmartRulesTests: XCTestCase {
     sync.settleAll()
     XCTAssertEqual(world.stored["p"], ["b", "x"])
     XCTAssertEqual(world.removals.map(\.order), [["b"]])
+    // While that song plays on, a return to the app has nothing to redo.
+    sync.settleAll()
+    XCTAssertEqual(world.removals.count, 1)
     // Done as far as a screen shows; its file goes once it no longer plays.
     XCTAssertFalse(sync.isPending("p"))
     let listed = [Song.fixture("row-b", mediaFileId: "b")]

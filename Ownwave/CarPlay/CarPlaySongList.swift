@@ -54,8 +54,8 @@ import Combine
 
   /// The playlist plays as an album, so its songs keep it as their origin.
   /// While it is open, a change to it the library list shows, such as an
-  /// edit on the phone, and songs an update removed from its download load
-  /// its songs again.
+  /// edit on the phone, songs an update removed from its download and the
+  /// end of an update that brought songs load its songs again.
   static func playlist(_ playlist: Playlist, controller: CarPlayController) -> SongListScreen {
     let screen = SongListScreen(title: playlist.name, controller: controller)
     screen.load(playlist, refreshing: false)
@@ -67,7 +67,13 @@ import Combine
       .dropFirst()
       .map { _ in }
     let removals = DownloadSession.shared.songsRemoved.filter { $0 == id }.map { _ in }
-    changes.merge(with: removals)
+    let updates = PlaylistSync.shared.$pending
+      .map { $0.contains(id) }
+      .removeDuplicates()
+      .dropFirst()
+      .filter { !$0 }
+      .map { _ in }
+    changes.merge(with: removals, updates)
       .debounce(for: CarPlayController.settle, scheduler: DispatchQueue.main)
       .sink { [weak screen] in
         screen?.load(albums.playlists.first { $0.id == id } ?? playlist, refreshing: true)

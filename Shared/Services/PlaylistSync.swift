@@ -147,8 +147,9 @@ import Foundation
   /// The playlists of the account signed in whose update is still arriving.
   @Published private(set) var pending: Set<String> = []
   /// The playlists whose update has everything but waits for the song
-  /// playing to let go of a file that left: done as far as a screen shows.
-  private var heldByPlayback: Set<String> = []
+  /// playing to let go of a file that left, with that song's media id: done
+  /// as far as a screen shows.
+  private var heldByPlayback: [String: String] = [:]
 
   private let store: JSONFile<State>
   private let environment: Environment
@@ -235,7 +236,7 @@ import Foundation
 
     let target = songs.map(\.mediaFileId)
     // A new target is no longer the one that only waited for playback.
-    let wasHeld = heldByPlayback.remove(id) != nil
+    let wasHeld = heldByPlayback.removeValue(forKey: id) != nil
     state.accounts[account, default: .init()].targets[id] = target
     state.accounts[account, default: .init()].enrolled.insert(id)
     // Not kept, the target could not survive a relaunch, and the songs
@@ -265,7 +266,7 @@ import Foundation
   /// the removal of its download do. Its songs on the device stay.
   func stop(_ playlistId: String) {
     bump(playlistId)
-    heldByPlayback.remove(playlistId)
+    heldByPlayback[playlistId] = nil
     guard loadState() else { return }
     var changed = false
     for account in state.accounts.keys {
@@ -296,7 +297,7 @@ import Foundation
     let server = listed.map(\.mediaFileId)
     var here = here
     // The song an update left for playback goes by itself when it ends.
-    if heldByPlayback.contains(playlistId), let playing = environment.playing(),
+    if heldByPlayback[playlistId] != nil, let playing = environment.playing(),
       !server.contains(playing)
     {
       here.remove(playing)
@@ -313,6 +314,8 @@ import Foundation
     guard loadState(), let account = environment.account(),
       let target = state.accounts[account]?.targets[id]
     else { return }
+    // Nothing is left to do for it until that song stops playing.
+    if let held = heldByPlayback[id], held == environment.playing() { return }
     var keeping = Set(target)
     let stored = environment.stored(id)
     guard keeping.isSubset(of: stored) else {
@@ -330,7 +333,7 @@ import Foundation
       return RequestLog.shared.note("playlist sync: songs not removed: \(error)")
     }
     guard waitsForPlayback else { return drop(id, of: account) }
-    heldByPlayback.insert(id)
+    heldByPlayback[id] = playing
     publishPending()
   }
 
@@ -340,7 +343,7 @@ import Foundation
   }
 
   private func drop(_ id: String, of account: String) {
-    heldByPlayback.remove(id)
+    heldByPlayback[id] = nil
     guard state.accounts[account]?.targets.removeValue(forKey: id) != nil else { return }
     save()
     publishPending()
@@ -363,7 +366,7 @@ import Foundation
 
   private func dropTargets() {
     for id in generations.keys { bump(id) }
-    heldByPlayback = []
+    heldByPlayback = [:]
     guard loadState() else { return }
     for account in state.accounts.keys { state.accounts[account]?.targets = [:] }
     save()
@@ -438,7 +441,7 @@ import Foundation
 
   private func publishPending() {
     let targets = environment.account().flatMap { state.accounts[$0]?.targets.keys }.map(Set.init)
-    let ids = (targets ?? []).subtracting(heldByPlayback)
+    let ids = (targets ?? []).subtracting(heldByPlayback.keys)
     if ids != pending { pending = ids }
   }
 }

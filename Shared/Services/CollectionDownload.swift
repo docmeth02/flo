@@ -98,7 +98,10 @@ enum CollectionDownload {
         enqueue(album, false)
         return .ready
       }
-    case .accountChanged, .underway, .noSongs: break
+    case .noSongs:
+      // Nothing is listed: a song that failed has nothing to retry.
+      DownloadSession.shared.cancel(collectionId: album.id)
+    case .accountChanged, .underway: break
     }
     return outcome
   }
@@ -112,8 +115,9 @@ enum CollectionDownload {
     let account = AuthService.shared.accountKey
     var album = album
     let answer = await serverSongs(of: album)
-    // An empty answer keeps what is known: the album may be gone there.
-    let listed = answer.flatMap { $0.isEmpty ? nil : $0 }
+    // An empty answer keeps what is known of an album, which may be gone
+    // there. A playlist that answers without songs has none.
+    let listed = answer.flatMap { $0.isEmpty && !album.isPlaylist ? nil : $0 }
     album.songs = listed ?? album.songs
     let complete = listed != nil
     guard AuthService.shared.accountKey == account else {

@@ -18,8 +18,8 @@ final class CollectionSongs: ObservableObject {
   /// Bumped by `reload()`, so the screen's task runs again.
   @Published private(set) var reloads = 0
   private var isLoaded = false
-  /// When the server last gave the songs shown.
-  private var listedAt: Date?
+  /// When the songs were last asked for.
+  private var askedAt: Date?
   /// The next load replaces songs already shown.
   private var isRefresh = false
   /// Counts the loads: one a newer load took over from changes nothing more.
@@ -30,6 +30,7 @@ final class CollectionSongs: ObservableObject {
   func load(_ makeStream: () -> AsyncStream<[Song]>) async {
     guard !isLoaded else { return }
     loads += 1
+    askedAt = Date()
     let load = loads
     let refreshes = isRefresh
     isRefresh = false
@@ -42,7 +43,6 @@ final class CollectionSongs: ObservableObject {
       if refreshes, lists == 1 { continue }
       self.songs = songs
       isListed = lists > 1
-      if isListed { listedAt = Date() }
     }
     guard load == loads else { return }
     // Cut short before the server's list, the next load is a refresh still.
@@ -58,10 +58,12 @@ final class CollectionSongs: ObservableObject {
     reloads += 1
   }
 
-  /// `refresh()` for songs loaded longer ago than a library list stays
-  /// fresh, as when the app comes back to the front.
+  /// `refresh()` for songs asked for longer ago than a library list stays
+  /// fresh, as when the app comes back to the front. Counted from the
+  /// asking, so a server that does not answer is not asked at every return,
+  /// and songs shown from the device alone are asked for again.
   func refreshIfStale() {
-    guard let listedAt, Date().timeIntervalSince(listedAt) >= ListState.reloadAfter else { return }
+    guard let askedAt, Date().timeIntervalSince(askedAt) >= ListState.reloadAfter else { return }
     refresh()
   }
 
