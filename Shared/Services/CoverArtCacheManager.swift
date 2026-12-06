@@ -72,6 +72,15 @@ class CoverArtCacheManager {
     return cachedFilePath(albumId: albumId)
   }
 
+  /// Drops the cached cover kept under `albumId`, as when a playlist's
+  /// songs changed and its mosaic with them; the next ask fetches it.
+  func forget(albumId: String) {
+    syncQueue.sync {
+      downloads.removeValue(forKey: albumId)?.cancel()
+      try? fileManager.removeItem(at: fileURL(albumId: albumId))
+    }
+  }
+
   func clearCache() {
     syncQueue.sync {
       generation += 1

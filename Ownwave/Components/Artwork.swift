@@ -30,6 +30,14 @@ struct CoverArt: View {
     return cache
   }()
 
+  /// A thumbnail's key in memory: `key` with the date of the file it was
+  /// decoded from, so a cover replaced on disk, as a playlist's mosaic after
+  /// its songs changed, is decoded again. Nil without the file.
+  private static func cacheKey(_ key: String, file: String) -> NSString? {
+    let date = try? FileManager.default.attributesOfItem(atPath: file)[.modificationDate]
+    return (date as? Date).map { "\(key)@\($0.timeIntervalSince1970)" as NSString }
+  }
+
   /// The album and the pixel size, rounded up so a few points of layout do
   /// not decode it again.
   private var key: String {
@@ -60,7 +68,12 @@ struct CoverArt: View {
       .task(id: key) {
         guard !albumId.isEmpty, side > 0, loaded?.key != key else { return }
         let key = key
-        if let cached = Self.thumbnails.object(forKey: key as NSString) {
+        // A cover on disk already is shown from memory when it was decoded
+        // before; one still to fetch has no thumbnail that could be its.
+        let known = url.isEmpty ? DownloadStore.coverURL(albumId: albumId) : url
+        if let cacheKey = Self.cacheKey(key, file: known),
+          let cached = Self.thumbnails.object(forKey: cacheKey)
+        {
           loaded = (key, cached)
           return
         }
@@ -71,9 +84,9 @@ struct CoverArt: View {
         }.value
         guard !Task.isCancelled else { return }
         let image = cgImage.map(UIImage.init(cgImage:))
-        if let image, let cgImage {
+        if let image, let cgImage, let path, let cacheKey = Self.cacheKey(key, file: path) {
           Self.thumbnails.setObject(
-            image, forKey: key as NSString, cost: cgImage.bytesPerRow * cgImage.height)
+            image, forKey: cacheKey, cost: cgImage.bytesPerRow * cgImage.height)
         }
         loaded = (key, image)
       }

@@ -143,7 +143,7 @@ struct LibraryView: View {
         }
       }
     case .playlists:
-      // New Smart Playlist heads the list, also while it has no playlists.
+      // New Playlist heads the list, also while it has no playlists.
       let playlists = sortedPlaylists
       if !playlists.isEmpty {
         ListHeader(
@@ -151,7 +151,7 @@ struct LibraryView: View {
           orders: PlaylistOrder.allCases.map { ($0, $0.label) }, order: $playlistOrder)
       }
       LazyPlatter(count: playlists.count + 1) {
-        NewSmartPlaylistRow().platterRow(0)
+        NewPlaylistRow().platterRow(0)
         ForEach(Array(playlists.enumerated()), id: \.element.id) { index, playlist in
           NavigationLink(value: Route.playlist(playlist)) {
             PlaylistRow(playlist: playlist) { Chevron() }
@@ -165,8 +165,8 @@ struct LibraryView: View {
         placeholder(albumViewModel.state(.playlists), empty: "No playlists yet")
       }
       ListFooter(
-        "Your server builds a smart playlist from its rules.\n"
-          + "Other playlists you make in Navidrome show up here too.")
+        "Playlists are kept on your server.\n"
+          + "Make and change them here or in Navidrome.")
     case .radios:
       listed(
         radios.state, isEmpty: radios.radios.isEmpty, empty: "No radios on the server"
@@ -405,7 +405,7 @@ struct LibraryView: View {
 private struct DownloadRow: View {
   let album: Album
   /// The playlist a downloaded playlist is, when the playlists list knows
-  /// it: its screen offers a smart playlist's Update.
+  /// it: its screen offers the Update, and a retry takes the playlist's way.
   let playlist: Playlist?
   let songCount: Int
 
@@ -418,10 +418,10 @@ private struct DownloadRow: View {
 
   var body: some View {
     Group {
-      // A failed album retries in place.
+      // A failed download retries in place, a known playlist as a playlist.
       if failed {
         Button {
-          scene.download(album)
+          if let playlist { scene.download(playlist) } else { scene.download(album) }
         } label: {
           row
         }

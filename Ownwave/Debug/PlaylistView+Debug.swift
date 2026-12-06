@@ -28,7 +28,7 @@
       hasRunAction = true
       switch ProcessInfo.processInfo.environment["FLO_DEBUG_SMART_ACTION"] {
       case "download": scene.download(playlist)
-      case "update": scene.update(playlist)
+      case "update": Task { await scene.update(playlist) }
       default: break
       }
     }

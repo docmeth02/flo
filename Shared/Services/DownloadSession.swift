@@ -190,7 +190,16 @@ final class DownloadSession: NSObject, ObservableObject {
       let artId = album.isPlaylist ? Playlist.mosaicId(for: id) : Album.coverArtId(for: id)
       Self.downloadCover(artId: artId, as: id)
     }
+    setOrder(of: album, complete: complete)
     queueSongs(of: album, complete: complete)
+  }
+
+  /// A playlist's songs are each saved at their place; where one plays
+  /// again is kept from the start, when the list is the server's whole one.
+  private func setOrder(of album: Album, complete: Bool) {
+    guard album.isPlaylist, complete else { return }
+    DownloadStore.setPlaylistPositions(
+      playlistId: album.id, order: album.songs.map(\.playbackID))
   }
 
   /// Downloads a playlist with its own cover, which Downloads shows, and the
@@ -199,6 +208,7 @@ final class DownloadSession: NSObject, ObservableObject {
     let id = playlist.id
     let album = Album(from: playlist)
     DownloadStore.saveAlbum(album)
+    setOrder(of: album, complete: complete)
     Self.downloadCover(artId: playlist.artId, as: id)
 
     // Once per album and one at a time, so they neither time out queued
@@ -215,7 +225,7 @@ final class DownloadSession: NSObject, ObservableObject {
     queueSongs(of: album, complete: complete)
   }
 
-  private static func downloadCover(artId: String, as id: String) {
+  static func downloadCover(artId: String, as id: String) {
     Task {
       do {
         try await LibraryAPI.downloadCover(artId: artId, as: id)

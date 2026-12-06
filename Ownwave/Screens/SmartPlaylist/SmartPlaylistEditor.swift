@@ -18,7 +18,7 @@ struct SmartPlaylistEditor: View {
     /// Nil for rules the editor cannot read, which it never writes over.
     init?(_ editing: SceneModel.PlaylistEditing) {
       switch editing {
-      case .new(let rule):
+      case .newSmart(let rule):
         playlist = nil
         name = ""
         // A rule to change rather than an empty group.
@@ -28,6 +28,8 @@ struct SmartPlaylistEditor: View {
         self.playlist = playlist
         name = playlist.name
         self.tree = tree
+      case .newList, .songs:
+        return nil
       }
     }
   }
@@ -46,8 +48,6 @@ struct SmartPlaylistEditor: View {
   @State var name: String
   @State var tree: SmartRules.Tree
   @State var path: [EditorRoute] = []
-  @State private var isSaving = false
-  @State private var confirmsDiscard = false
   @FocusState private var isNameFocused: Bool
   @StateObject private var names = LibraryNames()
 
@@ -61,7 +61,6 @@ struct SmartPlaylistEditor: View {
 
   private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
   private var isChanged: Bool { name != original.name || tree != original.tree }
-  private var canSave: Bool { saveHint == nil && !isSaving }
 
   /// Why Save is off, said under the form.
   private var saveHint: String? {
@@ -73,7 +72,10 @@ struct SmartPlaylistEditor: View {
   }
 
   var body: some View {
-    NavigationStack(path: $path) {
+    EditorSheet(
+      editing: editing, title: original.playlist == nil ? "New Smart Playlist" : "Edit Rules",
+      path: $path, isChanged: isChanged, saveHint: saveHint, save: save
+    ) {
       ScrollView {
         VStack(alignment: .leading, spacing: 18) {
           EditorSection("Name") {
@@ -93,57 +95,24 @@ struct SmartPlaylistEditor: View {
                 .padding(.top, 2)
             }
           }
-          if let saveHint {
-            Text(saveHint)
-              .font(.footnote)
-              .foregroundStyle(palette.secondary)
-              .frame(maxWidth: .infinity)
-          }
+          if let saveHint { SaveHint(saveHint) }
         }
         .pageMargins()
         .padding(.vertical, 12)
       }
       .scrollDismissesKeyboard(.interactively)
-      .navigationTitle(original.playlist == nil ? "New Smart Playlist" : "Edit Rules")
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbar { toolbar }
-      .containerBackground(palette.background, for: .navigation)
-      .navigationDestination(for: EditorRoute.self) { route in
-        switch route {
-        case .field(let id): FieldPicker(tree: $tree, ruleId: id)
-        case .value(let id): ValuePicker(tree: $tree, ruleId: id, names: names)
-        }
+    } destination: { route in
+      switch route {
+      case .field(let id): FieldPicker(tree: $tree, ruleId: id)
+      case .value(let id): ValuePicker(tree: $tree, ruleId: id, names: names)
       }
     }
-    // A changed draft goes only through Cancel, which asks first.
-    .interactiveDismissDisabled(isChanged || isSaving)
-    .toastOverlay(scene.toast, bottom: 16)
     .task {
       if original.playlist == nil { isNameFocused = true }
     }
     #if DEBUG
       .task { await runDebugHooks() }
     #endif
-  }
-
-  @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-    ToolbarItem(placement: .cancellationAction) {
-      Button("Cancel") {
-        if isChanged { confirmsDiscard = true } else { scene.editing = nil }
-      }
-      .disabled(isSaving)
-      .confirmationDialog("Discard your changes?", isPresented: $confirmsDiscard) {
-        Button("Discard Changes", role: .destructive) { scene.editing = nil }
-        Button("Keep Editing", role: .cancel) {}
-      }
-    }
-    ToolbarItem(placement: .confirmationAction) {
-      if isSaving {
-        ProgressView()
-      } else {
-        Button("Save") { Task { await save() } }.disabled(!canSave)
-      }
-    }
   }
 
   @ViewBuilder private var limitAndOrder: some View {
@@ -201,32 +170,17 @@ struct SmartPlaylistEditor: View {
   }
 
   /// Creates the playlist and shows it, or saves the rules of the one
-  /// edited; a failure keeps the sheet and says why.
-  func save() async {
-    guard canSave else { return }
-    isSaving = true
-    defer { isSaving = false }
+  /// edited; a failure keeps the sheet.
+  func save() async throws {
+    guard saveHint == nil else { return }
     let rules = SmartRules(tree)
-    do {
-      if let playlist = original.playlist {
-        _ = try await albums.save(playlist, name: trimmedName, rules: rules)
-        close()
-      } else {
-        let created = try await albums.createPlaylist(name: trimmedName, rules: rules)
-        // Not over whatever replaced the sheet meanwhile.
-        if close() { opened(created) }
-      }
-    } catch {
-      scene.show(
-        connectivity.canReachServer ? "Could not save the playlist" : .notAvailableOffline)
+    if let playlist = original.playlist {
+      _ = try await albums.save(playlist, name: trimmedName, rules: rules)
+      scene.closeEditor(editing)
+    } else {
+      let created = try await albums.createPlaylist(name: trimmedName, rules: rules)
+      // Not over whatever replaced the sheet meanwhile.
+      if scene.closeEditor(editing) { opened(created) }
     }
-  }
-
-  /// Closes the sheet unless something else replaced it meanwhile.
-  @discardableResult
-  private func close() -> Bool {
-    guard scene.editing?.id == editing.id else { return false }
-    scene.editing = nil
-    return true
   }
 }

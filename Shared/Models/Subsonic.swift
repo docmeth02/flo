@@ -11,6 +11,13 @@ struct BasicResponse: SubsonicResponseData {
   static var key = ""
 }
 
+/// The createPlaylist payload: the playlist made.
+struct CreatedPlaylist: SubsonicResponseData {
+  static let key = "playlist"
+
+  let id: String
+}
+
 /// The `error` object of a Subsonic response whose status is "failed".
 struct SubsonicError: Codable, Error {
   let code: Int

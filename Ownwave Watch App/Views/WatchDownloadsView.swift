@@ -56,7 +56,7 @@ struct WatchDownloadsView: View {
       storageChanges += 1
     }
     .onReceive(downloads.downloadsRemoved) { storageChanges += 1 }
-    // An update took songs that left a smart playlist out of its download.
+    // An update took songs that left a playlist out of its download.
     .onReceive(downloads.songsRemoved) { id in
       songCounts[id] = DownloadStore.downloadedMediaFileIds(collectionId: id).count
     }
@@ -86,8 +86,8 @@ struct WatchDownloadsView: View {
           ForEach(Array(albums.enumerated()), id: \.element.id) { index, album in
             let playlist = playlist(of: album)
             NavigationLink {
-              // As a playlist where the library knows it, so a smart one
-              // offers its Update.
+              // As a playlist where the library knows it, so it offers its
+              // Update.
               if let playlist {
                 WatchPlaylistDetailView(playlist: playlist)
               } else {
@@ -135,11 +135,13 @@ struct WatchDownloadsView: View {
 
   private func albumRow(_ album: Album, playlist: Playlist?) -> some View {
     let count = songCounts[album.id]
+    // A playlist has no artist of its own; the record's stands for "various".
+    let songs = count.map { counted($0, "song") } ?? ""
     let subtitle =
       playlist?.isSmart == true
       ? Playlist.smartLine(songs: count ?? 0)
-      : [album.albumArtist, count.map { counted($0, "song") } ?? ""]
-        .filter { !$0.isEmpty }.joined(separator: " · ")
+      : [album.isPlaylist ? "" : album.albumArtist, songs].filter { !$0.isEmpty }
+        .joined(separator: " · ")
     return CoverRow(
       tile: .cover(albumId: album.id), title: album.name, subtitle: subtitle,
       mark: playlist?.rowMark, titleLineLimit: 2, tileSize: WatchLayout.smallThumbnail

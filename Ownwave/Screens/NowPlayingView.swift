@@ -100,6 +100,8 @@ struct NowPlayingView: View {
     // The tabs' toast and tour sit under this cover. A step of the tabs shows
     // here too while something else opened the cover, not while it closes.
     .toastOverlay(scene.toast, bottom: 24)
+    // The tabs' Add to Playlist cannot present over this cover.
+    .playlistPicker(isOnTop: scene.isNowPlayingPresented)
     .tourOverlay(scene.tour.flatMap { $0.isOnNowPlaying || scene.isNowPlayingPresented ? $0 : nil })
     .coverShades($shades, albumId: albumId, url: player.coverArt)
     .onChange(of: player.nowPlaying != nil, initial: true) { _, playing in
@@ -596,7 +598,7 @@ private struct PlayerPage: View {
 }
 
 /// The song's •••: Play on Watch while a watch can take it, then the item
-/// menu.
+/// menu with Add Queue to Playlist.
 private struct SongMenu: View {
   let song: QueueEntity
 
@@ -609,7 +611,8 @@ private struct SongMenu: View {
       ItemMenuItems(
         target: .song(
           Song(from: song), context: song.contextName ?? "", isFromPlaylist: song.isFromPlaylist
-        ))
+        ),
+        addsQueue: true)
     } label: {
       GlassCircle.label("ellipsis")
     }

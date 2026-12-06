@@ -13,7 +13,9 @@
   // with the field or value picker pushed), on a playlist's rules, or the
   // rename or delete prompt. FLO_DEBUG_SMART_SAVE=<name> saves a new draft
   // under that name two seconds after the sheet opened. Except on new, the
-  // keyboard the name field raised is put away.
+  // keyboard the name field raised is put away. The playlist editor's own
+  // values (newlist, songs:<id>, addsongs) are described in
+  // PlaylistEditor+Debug.swift.
   extension AppTabs {
     func runDebugSmartEditor() async {
       let value = ProcessInfo.processInfo.environment["FLO_DEBUG_SMART"] ?? "new"
@@ -21,12 +23,15 @@
       switch parts[0] {
       case "artist":
         scene.newSmartPlaylist(startingWith: SmartRules.Rule(.albumArtist, .is, .text("BABYMETAL")))
-      case "edit", "rename", "delete":
+      case "newlist", "addsongs":
+        scene.newPlaylist()
+      case "edit", "songs", "rename", "delete":
         await albums.refresh(.playlists)
         guard parts.count == 2, let playlist = albums.playlists.first(where: { $0.id == parts[1] })
         else { return debugLog("smart editor hook: no playlist \(value)") }
         switch parts[0] {
         case "edit": scene.editRules(of: playlist)
+        case "songs": scene.editSongs(of: playlist)
         case "rename": scene.renaming = playlist
         default: scene.deleting = playlist
         }
@@ -59,8 +64,12 @@
       guard let saveAs = env["FLO_DEBUG_SMART_SAVE"], saveAs.hasPrefix("zz ") else { return }
       try? await Task.sleep(for: .seconds(2))
       name = saveAs
-      await save()
-      debugLog("smart editor hook: saved \(saveAs)")
+      do {
+        try await save()
+        debugLog("smart editor hook: saved \(saveAs)")
+      } catch {
+        debugLog("smart editor hook: failed to save \(saveAs): \(error)")
+      }
     }
   }
 

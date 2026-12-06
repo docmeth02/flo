@@ -274,6 +274,8 @@ final class SmartRulesTests: XCTestCase {
           if self.removalFails { throw Failure() }
           self.removals.append((keeping, order))
           self.stored[id]?.formIntersection(keeping)
+          // With nothing to keep the whole download goes.
+          if keeping.isEmpty { self.downloads.remove(id) }
         },
         playing: { self.playing },
         now: { self.now },
@@ -327,10 +329,14 @@ final class SmartRulesTests: XCTestCase {
 
   func testSaysWhatAnUpdateWouldChange() {
     typealias Drift = PlaylistSync.Drift
+    let both = Drift(server: ["a", "b", "c"], here: ["c", "x", "y"])
+    XCTAssertEqual(both.text(isSmart: true), "2 new · 2 no longer match")
+    XCTAssertEqual(both.text(isSmart: false), "2 new · 2 removed")
     XCTAssertEqual(
-      Drift(server: ["a", "b", "c"], here: ["c", "x", "y"]).text, "2 new · 2 no longer match")
-    XCTAssertEqual(Drift(server: ["a"], here: ["a", "x"]).text, "1 no longer matches")
-    XCTAssertEqual(Drift(server: ["a", "b"], here: ["a"]).text, "1 new")
+      Drift(server: ["a"], here: ["a", "x"]).text(isSmart: true), "1 no longer matches")
+    XCTAssertEqual(Drift(server: ["a"], here: ["a", "x"]).text(isSmart: false), "1 removed")
+    XCTAssertEqual(Drift(server: ["a", "b"], here: ["a"]).text(isSmart: false), "1 new")
+    XCTAssertEqual(Drift(server: [], here: ["a", "b"]).text(isSmart: false), "All songs removed")
   }
 
   /// What a playlist's screen says of its download.
@@ -348,12 +354,15 @@ final class SmartRulesTests: XCTestCase {
     // A song that failed for good: Update asks again.
     XCTAssertEqual(notice(listed: listed, .failed), differs)
 
-    XCTAssertNil(notice(smart: false, listed: listed))
+    XCTAssertEqual(notice(smart: false, listed: listed), differs)
     XCTAssertNil(notice(listed: listed, here: []))
     XCTAssertNil(notice(listed: listed, here: ["a", "b"]))
-    // Not asked yet, and a list without songs, which an update leaves alone.
+    // Not asked yet, and rules that match nothing, which an update leaves
+    // alone. A playlist of picked songs without any was emptied.
     XCTAssertNil(notice(listed: nil))
     XCTAssertNil(notice(listed: []))
+    XCTAssertEqual(
+      notice(smart: false, listed: []), .differs(.init(server: [], here: ["a", "x"])))
     // A first download is no update.
     XCTAssertNil(notice(listed: listed, .downloading(percent: 10)))
 
@@ -384,7 +393,8 @@ final class SmartRulesTests: XCTestCase {
     world.stored["p"]?.insert("d")
     sync.settle("p")
     XCTAssertEqual(world.removals.map(\.keeping), [["b", "c", "d"]])
-    XCTAssertEqual(world.removals.map(\.order), [["b", "c", "d"]])
+    // The order keeps a song where the list names it again.
+    XCTAssertEqual(world.removals.map(\.order), [["b", "c", "d", "c"]])
     XCTAssertEqual(world.stored["p"], ["b", "c", "d"])
     XCTAssertFalse(sync.isPending("p"))
   }
@@ -459,17 +469,62 @@ final class SmartRulesTests: XCTestCase {
     XCTAssertEqual(world.stored["p"], ["a", "b"])
   }
 
-  /// Only a downloaded smart playlist is ever brought to the server's list.
-  func testLeavesOrdinaryAndUndownloadedPlaylistsAlone() async {
+  /// Only a downloaded playlist is brought to the server's list, of either
+  /// kind.
+  func testFollowsEveryDownloadedPlaylist() async {
     world.server["p"] = ["b"]
     let sync = makeSync()
     let undownloaded = await sync.update(playlist)
     XCTAssertEqual(undownloaded, .superseded)
+    XCTAssertTrue(world.queued.isEmpty)
 
     download("a")
-    let ordinary = await sync.update(Playlist(id: "p", name: "Plain"))
-    XCTAssertEqual(ordinary, .superseded)
-    XCTAssertTrue(world.queued.isEmpty)
+    let picked = await sync.update(Playlist(id: "p", name: "Picked"))
+    XCTAssertEqual(picked, .started)
+    XCTAssertEqual(world.queued, [["b"]])
+  }
+
+  /// A playlist of picked songs without any was emptied by its owner: an
+  /// update they asked for takes its download, the daily run does not.
+  func testAnEmptiedPlaylistLosesItsDownloadOnlyWhenAsked() async {
+    let picked = Playlist(id: "p", name: "Picked")
+    download("a", "b")
+    world.server["p"] = []
+    let sync = makeSync()
+
+    let automatic = await sync.update(picked, asked: false)
+    XCTAssertEqual(automatic, .empty)
+    XCTAssertTrue(world.removals.isEmpty)
+
+    let asked = await sync.update(picked)
+    XCTAssertEqual(asked, .updated)
+    XCTAssertEqual(world.removals.map(\.keeping), [[]])
+    XCTAssertFalse(world.downloads.contains("p"))
+    XCTAssertFalse(sync.isPending("p"))
+  }
+
+  /// The song playing keeps its file when its playlist was emptied, and a
+  /// song of another collection is no reason to keep anything.
+  func testAnEmptiedPlaylistKeepsOnlyItsPlayingSong() async {
+    let picked = Playlist(id: "p", name: "Picked")
+    download("a", "b")
+    world.server["p"] = []
+    world.playing = "elsewhere"
+    let sync = makeSync()
+    await sync.update(picked)
+    XCTAssertEqual(world.removals.map(\.keeping), [[]])
+
+    download("a", "b")
+    world.playing = "a"
+    await sync.update(picked)
+    XCTAssertEqual(world.removals.last?.keeping, ["a"])
+    XCTAssertEqual(world.stored["p"], ["a"])
+
+    world.playing = nil
+    sync.playbackMoved()
+    XCTAssertEqual(world.removals.last?.keeping, [])
+    XCTAssertFalse(world.downloads.contains("p"))
+    XCTAssertFalse(sync.isPending("p"))
   }
 
   func testARelaunchFinishesTheUpdate() async {
@@ -577,6 +632,27 @@ final class SmartRulesTests: XCTestCase {
     sync.settleAll()
     XCTAssertEqual(world.stored["p"], ["b", "x"])
     XCTAssertEqual(world.removals.map(\.order), [["b"]])
+    // While that song plays on, a return to the app has nothing to redo.
+    sync.settleAll()
+    XCTAssertEqual(world.removals.count, 1)
+    // Done as far as a screen shows; its file goes once it no longer plays.
+    XCTAssertFalse(sync.isPending("p"))
+    let listed = [Song.fixture("row-b", mediaFileId: "b")]
+    XCTAssertNil(
+      sync.notice(for: "p", isSmart: true, listed: listed, here: ["b", "x"], status: .idle))
+    let again = await sync.update(playlist)
+    XCTAssertEqual(again, .upToDate)
+    // A new song meanwhile is an update like any other.
+    world.server["p"] = ["b", "c"]
+    let more = await sync.update(playlist)
+    XCTAssertEqual(more, .started)
+    XCTAssertTrue(sync.isPending("p"))
+    world.stored["p"]?.insert("c")
+    sync.settle("p")
+    XCTAssertFalse(sync.isPending("p"))
+    world.playing = nil
+    sync.playbackMoved()
+    XCTAssertEqual(world.stored["p"], ["b", "c"])
     XCTAssertFalse(sync.isPending("p"))
   }
 
@@ -595,17 +671,14 @@ final class SmartRulesTests: XCTestCase {
   }
 
   /// Once a day, for the playlists this account downloaded, and only those
-  /// the server still lists as smart.
+  /// the server still lists.
   func testTheDailyRunFollowsEnrolledPlaylists() async {
-    var gone = Playlist(id: "gone", name: "Gone")
-    gone.rules = playlist.rules
-    let plain = Playlist(id: "plain", name: "Plain")
-    world.lists = .success([playlist, plain])
-    world.downloads = ["p", "plain", "gone", "other"]
-    world.stored = ["p": ["a"], "plain": ["a"], "gone": ["a"], "other": ["a"]]
-    world.server = ["p": ["b"], "plain": ["b"], "gone": ["b"], "other": ["b"]]
+    world.lists = .success([playlist, Playlist(id: "other", name: "Other")])
+    world.downloads = ["p", "gone", "other"]
+    world.stored = ["p": ["a"], "gone": ["a"], "other": ["a"]]
+    world.server = ["p": ["b"], "gone": ["b"], "other": ["b"]]
     let sync = makeSync()
-    for id in ["p", "plain", "gone"] { sync.enrol(id) }
+    for id in ["p", "gone"] { sync.enrol(id) }
 
     sync.checkIfDue()
     await until { !sync.isChecking }
@@ -620,6 +693,25 @@ final class SmartRulesTests: XCTestCase {
     sync.checkIfDue()
     await until { !sync.isChecking }
     XCTAssertEqual(world.queued.last, ["c"])
+  }
+
+  /// The daily run follows a playlist of picked songs as well, and leaves
+  /// one that lists nothing alone.
+  func testTheDailyRunFollowsPickedSongsButNeverEmpties() async {
+    let picked = Playlist(id: "picked", name: "Picked")
+    let emptied = Playlist(id: "emptied", name: "Emptied")
+    world.lists = .success([picked, emptied])
+    world.downloads = ["picked", "emptied"]
+    world.stored = ["picked": ["a"], "emptied": ["a"]]
+    world.server = ["picked": ["b"], "emptied": []]
+    let sync = makeSync()
+    for id in ["picked", "emptied"] { sync.enrol(id) }
+
+    sync.checkIfDue()
+    await until { !sync.isChecking }
+    XCTAssertEqual(world.queued, [["b"]])
+    XCTAssertTrue(world.removals.isEmpty)
+    XCTAssertEqual(world.stored["emptied"], ["a"])
   }
 
   func testTheDailyRunWaitsForItsSettingAndTheServer() async {

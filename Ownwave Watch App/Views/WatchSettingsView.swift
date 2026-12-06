@@ -20,8 +20,8 @@ struct WatchSettingsView: View {
   @AppStorage(UserDefaultsKeys.downloadBitRate) private var downloadBitRate: String?
   @AppStorage(UserDefaultsKeys.downloadOverCellular)
   private var downloadOverCellular = UserDefaultsManager.downloadOverCellular
-  @AppStorage(UserDefaultsKeys.syncSmartPlaylists)
-  private var syncSmartPlaylists = UserDefaultsManager.syncSmartPlaylists
+  @AppStorage(UserDefaultsKeys.syncPlaylists)
+  private var syncPlaylists = UserDefaultsManager.syncPlaylists
   @AppStorage(UserDefaultsKeys.settingsFollowPhone)
   private var settingsFollowPhone = UserDefaultsManager.settingsFollowPhone
   @AppStorage(UserDefaultsKeys.streamCacheMaxSize)
@@ -41,7 +41,7 @@ struct WatchSettingsView: View {
 
   /// Ids of rows screenshots scroll to (FLO_DEBUG_SETTINGS_SCROLL).
   enum Anchor: String {
-    case smartPlaylists
+    case syncPlaylists
   }
 
   var body: some View {
@@ -81,14 +81,14 @@ struct WatchSettingsView: View {
         .disabled(settingsFollowPhone)
         // Outside the group: an older iPhone shares the settings above but
         // not these.
-        Toggle(isOn: $syncSmartPlaylists) {
-          IconRowLabel(title: "Sync smart playlists", systemImage: Glyph.smartPlaylist)
+        Toggle(isOn: $syncPlaylists) {
+          IconRowLabel(title: "Sync playlists", systemImage: Glyph.playlist)
         }
         .joined(.middle)
         .tint(Dusk.fill)
-        .disabled(phone.syncSmartPlaylistsFollowsPhone)
-        .id(Anchor.smartPlaylists)
-        .onChange(of: syncSmartPlaylists) { PlaylistSync.shared.checkIfDue() }
+        .disabled(phone.syncPlaylistsFollowsPhone)
+        .id(Anchor.syncPlaylists)
+        .onChange(of: syncPlaylists) { PlaylistSync.shared.checkIfDue() }
         Toggle(isOn: $queueSync.isEnabled) {
           IconRowLabel(title: "Sync queue", systemImage: "arrow.triangle.2.circlepath")
         }
@@ -263,15 +263,15 @@ struct WatchSettingsView: View {
   }
 
   private var playbackFooter: String {
-    switch (settingsFollowPhone, phone.syncQueueFollowsPhone, phone.syncSmartPlaylistsFollowsPhone)
+    switch (settingsFollowPhone, phone.syncQueueFollowsPhone, phone.syncPlaylistsFollowsPhone)
     {
     case (true, true, true): "Follows your iPhone"
     case (true, false, true): "Follows your iPhone, except Sync queue."
-    case (true, true, false): "Follows your iPhone, except Sync smart playlists."
+    case (true, true, false): "Follows your iPhone, except Sync playlists."
     case (true, false, false):
-      "Follows your iPhone, except Sync smart playlists and Sync queue."
+      "Follows your iPhone, except Sync playlists and Sync queue."
     default:
-      "Keep Playing continues with Smart Shuffle when the queue ends. Sync queue lets your iPhone continue it. Sync smart playlists brings their downloads up to date once a day. Cellular is used only without Wi-Fi or iPhone."
+      "Keep Playing continues with Smart Shuffle when the queue ends. Sync queue lets your iPhone continue it. Sync playlists brings their downloads up to date once a day. Cellular is used only without Wi-Fi or iPhone."
     }
   }
 

@@ -390,8 +390,9 @@
   }
 
   extension CollectionDetailView {
-    /// FLO_DEBUG_SMART_DRIFT=<new>:<gone> shows a smart playlist's Update
-    /// row with those counts, without a download that differs.
+    /// FLO_DEBUG_SMART_DRIFT=<new>:<gone> shows a playlist's Update row with
+    /// those counts, without a download that differs. With no new songs the
+    /// server's list is empty, so 0:<gone> reads "All songs removed".
     static let debugDrift: PlaylistSync.Drift? = {
       guard let value = ProcessInfo.processInfo.environment["FLO_DEBUG_SMART_DRIFT"] else {
         return nil

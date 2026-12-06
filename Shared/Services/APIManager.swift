@@ -89,12 +89,29 @@ class APIManager {
   func subsonicRequest<T: Decodable>(
     endpoint: String, parameters: Parameters?
   ) async -> DataResponse<T, AFError> {
+    await subsonic(endpoint) { session.request($0, parameters: parameters) }
+  }
+
+  /// A Subsonic call whose parameters go in the body in the order `form`
+  /// declares them, so a list of ids keeps its order and is not bound by
+  /// the length of a URL.
+  func subsonicPost<T: Decodable>(
+    endpoint: String, form: some Encodable & Sendable
+  ) async -> DataResponse<T, AFError> {
+    await subsonic(endpoint) {
+      session.request($0, method: .post, parameters: form, encoder: .inOrder)
+    }
+  }
+
+  private func subsonic<T: Decodable>(
+    _ endpoint: String, request: (String) -> DataRequest
+  ) async -> DataResponse<T, AFError> {
     guard !UserDefaultsManager.serverBaseURL.isEmpty else { return Self.signedOut() }
     let authSession = AuthService.shared.sessionSnapshot()
     let url =
       "\(UserDefaultsManager.serverBaseURL)\(endpoint)\(authSession.subsonicCredentials)"
 
-    let response = await session.request(url, parameters: parameters)
+    let response = await request(url)
       .validate(statusCode: 200..<300)
       .serializingDecodable(T.self, automaticallyCancelling: false).response
     Self.notifyIfSessionExpired(
@@ -325,4 +342,13 @@ extension Notification.Name {
   static let didLogin = Notification.Name("flo.didLogin")
   /// The scrobble outbox delivered everything it held.
   static let scrobbleOutboxFlushed = Notification.Name("flo.scrobbleOutboxFlushed")
+}
+
+extension ParameterEncoder where Self == URLEncodedFormParameterEncoder {
+  /// Repeated keys for a list, in the order given: sorted, a list of ids
+  /// would lose its order.
+  static var inOrder: URLEncodedFormParameterEncoder {
+    URLEncodedFormParameterEncoder(
+      encoder: URLEncodedFormEncoder(alphabetizeKeyValuePairs: false, arrayEncoding: .noBrackets))
+  }
 }

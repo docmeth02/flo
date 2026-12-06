@@ -24,6 +24,8 @@ import Combine
   private weak var controller: CarPlayController?
   private var rows: [Row] = []
   private var subscriptions = Set<AnyCancellable>()
+  /// The songs loading; a newer load replaces it.
+  private var loading: AnyCancellable?
 
   /// A list over `template`, which the Liked tab brings along.
   init(template: CPListTemplate, controller: CarPlayController) {
@@ -51,13 +53,32 @@ import Combine
   }
 
   /// The playlist plays as an album, so its songs keep it as their origin.
+  /// While it is open, a change to it the library list shows, such as an
+  /// edit on the phone, songs an update removed from its download and the
+  /// end of an update that brought songs load its songs again.
   static func playlist(_ playlist: Playlist, controller: CarPlayController) -> SongListScreen {
     let screen = SongListScreen(title: playlist.name, controller: controller)
-    screen.load(controller.albums.loadSongs(of: playlist), numbered: false) { songs in
-      var loaded = playlist
-      loaded.songs = songs
-      return Album(from: loaded)
-    }
+    screen.load(playlist, refreshing: false)
+    let id = playlist.id
+    let albums = controller.albums
+    let changes = albums.$playlists
+      .compactMap { $0.first { $0.id == id }?.songsStamp }
+      .removeDuplicates()
+      .dropFirst()
+      .map { _ in }
+    let removals = DownloadSession.shared.songsRemoved.filter { $0 == id }.map { _ in }
+    let updates = PlaylistSync.shared.$pending
+      .map { $0.contains(id) }
+      .removeDuplicates()
+      .dropFirst()
+      .filter { !$0 }
+      .map { _ in }
+    changes.merge(with: removals, updates)
+      .debounce(for: CarPlayController.settle, scheduler: DispatchQueue.main)
+      .sink { [weak screen] in
+        screen?.load(albums.playlists.first { $0.id == id } ?? playlist, refreshing: true)
+      }
+      .store(in: &screen.subscriptions)
     return screen
   }
 
@@ -126,23 +147,55 @@ import Combine
     return CPListSection(items: rows.map(\.item), header: header, sectionIndexTitle: nil)
   }
 
+  /// The playlist's songs, as the phone loads them. `refreshing` keeps the
+  /// songs shown until the server's list is here.
+  private func load(_ playlist: Playlist, refreshing: Bool) {
+    guard let controller else { return }
+    load(
+      controller.albums.loadSongs(of: playlist), numbered: false,
+      empty: playlist.emptyText,
+      refreshing: refreshing
+    ) { songs in
+      var loaded = playlist
+      loaded.songs = songs
+      return Album(from: loaded)
+    }
+  }
+
   /// Shows each list `stream` yields under a Shuffle row; `playable` makes
-  /// the album the player takes of the songs.
+  /// the album the player takes of the songs. A song loader's stream gives
+  /// the device's songs, then the server's: `empty` is what an empty list
+  /// from the server says, while without it an empty list changes nothing.
+  /// `refreshing` skips the device's list, so the rows shown stay until the
+  /// server answers, and stay when it cannot be asked.
   private func load(
-    _ stream: AsyncStream<[Song]>, numbered: Bool, as playable: @escaping ([Song]) -> Album
+    _ stream: AsyncStream<[Song]>, numbered: Bool, empty: String? = nil,
+    refreshing: Bool = false, as playable: @escaping ([Song]) -> Album
   ) {
-    template.showsSpinnerWhileEmpty = true
+    if !refreshing { template.showsSpinnerWhileEmpty = true }
     let task = Task { [weak self] in
+      var lists = 0
       for await songs in stream {
-        self?.show(playable(songs), numbered: numbered)
+        lists += 1
+        guard let self else { return }
+        if refreshing, lists == 1 { continue }
+        if songs.isEmpty, lists > 1, let empty {
+          rows = []
+          template.emptyViewTitleVariants = [empty]
+          template.updateSections([])
+        } else {
+          show(playable(songs), numbered: numbered)
+        }
       }
-      guard let self else { return }
+      guard let self, !Task.isCancelled else { return }
       template.showsSpinnerWhileEmpty = false
-      if !ConnectivityMonitor.shared.canReachServer {
+      // Nothing to show and no server to ask, also after a refresh that cut
+      // the first load short.
+      if rows.isEmpty, !ConnectivityMonitor.shared.canReachServer {
         template.emptyViewTitleVariants = [.notAvailableOffline]
       }
     }
-    subscriptions.insert(AnyCancellable(task.cancel))
+    loading = AnyCancellable(task.cancel)
   }
 
   private func show(_ collection: Album, numbered: Bool) {

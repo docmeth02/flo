@@ -55,7 +55,7 @@ final class ModelTests: XCTestCase {
   }
 
   /// A playlist keeps the server's order, a song it holds twice and its
-  /// downloads in place; a download it no longer holds goes last.
+  /// downloads in place; a download it no longer holds is not shown.
   func testPlaylistSongsKeepTheServerOrder() {
     let local = [
       Song.fixture("pl:p:m2", mediaFileId: "m2"), Song.fixture("pl:p:m9", mediaFileId: "m9"),
@@ -66,7 +66,7 @@ final class ModelTests: XCTestCase {
     ]
     XCTAssertEqual(
       AlbumViewModel.mergePlaylistSongs(local: local, remote: remote).map(\.id),
-      ["m1", "pl:p:m2", "m2", "pl:p:m9"])
+      ["m1", "pl:p:m2", "m2"])
   }
 
   /// Off first, then rising to the most the device has room for, with the

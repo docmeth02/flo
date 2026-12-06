@@ -1,0 +1,134 @@
+import Alamofire
+import XCTest
+
+#if canImport(Ownwave_Watch_App)
+  @testable import Ownwave_Watch_App
+#endif
+
+/// Creating and changing playlists of picked songs.
+final class PlaylistEditingTests: XCTestCase {
+  private func body(_ form: some Encodable) throws -> String {
+    let request = try URLEncodedFormParameterEncoder.inOrder.encode(
+      form, into: URLRequest(url: "https://music.lan/rest/x", method: .post))
+    return String(decoding: try XCTUnwrap(request.httpBody), as: UTF8.self)
+  }
+
+  /// The songs go in their order, one as often as it is named.
+  func testANewPlaylistSendsItsSongsInOrder() throws {
+    XCTAssertEqual(
+      try body(PlaylistForm.Create(name: "Work out", songId: ["b", "a", "b"])),
+      "name=Work%20out&songId=b&songId=a&songId=b")
+    XCTAssertEqual(try body(PlaylistForm.Create(name: "Empty", songId: [])), "name=Empty")
+  }
+
+  /// One request renames, takes the old rows out and puts the draft in; what
+  /// is not given is not sent, so adding songs changes nothing else.
+  func testAChangeSendsOnlyWhatChanges() throws {
+    typealias Change = PlaylistForm.Change
+    XCTAssertEqual(
+      try body(
+        Change(playlistId: "p", name: "New", songIndexToRemove: [0, 1], songIdToAdd: ["b", "a"])),
+      "playlistId=p&name=New&songIndexToRemove=0&songIndexToRemove=1&songIdToAdd=b&songIdToAdd=a")
+    XCTAssertEqual(
+      try body(Change(playlistId: "p", name: nil, songIndexToRemove: [], songIdToAdd: ["a"])),
+      "playlistId=p&songIdToAdd=a")
+    XCTAssertEqual(
+      try body(Change(playlistId: "p", name: "Only", songIndexToRemove: [], songIdToAdd: [])),
+      "playlistId=p&name=Only")
+  }
+
+  /// Leaving duplicates out drops what the playlist holds and what the
+  /// songs on their way name twice, by the id a song plays under.
+  func testNewSongsLeaveOutWhatIsThere() {
+    let existing = [Song.fixture("pl:p:m1", mediaFileId: "m1"), Song.fixture("m2")]
+    let incoming = [
+      Song.fixture("m3"), Song.fixture("row", mediaFileId: "m1"), Song.fixture("m2"),
+      Song.fixture("m3"), Song.fixture("m4"),
+    ]
+    XCTAssertEqual(
+      Playlist.newSongs(in: incoming, notIn: existing).map(\.playbackID), ["m3", "m4"])
+    XCTAssertTrue(Playlist.newSongs(in: existing, notIn: existing).isEmpty)
+  }
+
+  /// A downloaded playlist plays a song as often as it lists it.
+  func testADownloadKeepsASongItHoldsTwice() {
+    let rows = ["a", "b", "x"].map { Song.fixture("pl:p:\($0)", mediaFileId: $0) }
+    XCTAssertEqual(
+      DownloadStore.ordered(rows, by: ["b", "a", "b", "gone"]).map(\.mediaFileId),
+      ["b", "a", "b", "x"])
+  }
+
+  /// A list the server gave without songs is empty whatever was counted
+  /// before.
+  func testAnEmptyListSaysNoCount() {
+    var playlist = Playlist(id: "p", name: "Picked")
+    playlist.songCount = 3
+    playlist.duration = 600
+    XCTAssertEqual(playlist.meta(loaded: []), "Playlist · 3 songs · 10 min")
+    XCTAssertEqual(playlist.meta(loaded: [], isListed: true), "Playlist")
+  }
+
+  /// A refresh keeps the songs on screen until the server's list is here,
+  /// and what is shown when the server gave none.
+  @MainActor func testARefreshKeepsWhatIsShown() async {
+    let loader = CollectionSongs()
+    let first = [Song.fixture("a")]
+    await loader.load {
+      AsyncStream {
+        $0.yield([])
+        $0.yield(first)
+        $0.finish()
+      }
+    }
+    XCTAssertEqual(loader.songs, first)
+
+    loader.refresh()
+    var shown: [[Song]] = []
+    let watching = loader.$songs.dropFirst().sink { shown.append($0) }
+    let second = [Song.fixture("a"), Song.fixture("b")]
+    await loader.load {
+      AsyncStream {
+        $0.yield([])
+        $0.yield(second)
+        $0.finish()
+      }
+    }
+    XCTAssertEqual(shown, [second])
+    XCTAssertTrue(loader.isListed)
+
+    loader.refresh()
+    await loader.load {
+      AsyncStream {
+        $0.yield([])
+        $0.finish()
+      }
+    }
+    XCTAssertEqual(loader.songs, second)
+    watching.cancel()
+  }
+
+  /// A load a newer one took over from shows nothing more and leaves the
+  /// newer one's state alone.
+  @MainActor func testALoadTakenOverChangesNothing() async {
+    let loader = CollectionSongs()
+    var older: AsyncStream<[Song]>.Continuation!
+    let slow = AsyncStream<[Song]> { older = $0 }
+    let first = Task { await loader.load { slow } }
+    await Task.yield()
+
+    loader.refresh()
+    let newer = [Song.fixture("new")]
+    await loader.load {
+      AsyncStream {
+        $0.yield([])
+        $0.yield(newer)
+        $0.finish()
+      }
+    }
+    older.yield([Song.fixture("old")])
+    older.finish()
+    await first.value
+    XCTAssertEqual(loader.songs, newer)
+    XCTAssertTrue(loader.isListed)
+  }
+}

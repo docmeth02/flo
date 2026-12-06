@@ -59,11 +59,25 @@ extension Playlist {
     return songCount > 0 ? "Smart · " + summary : "Smart playlist"
   }
 
+  /// What its screen says when the server lists no songs for it.
+  var emptyText: String { isSmart ? "No songs match these rules" : "No songs yet" }
+
+  /// What its songs follow from, for a screen that reloads them when it
+  /// changes: a smart playlist's rules, since the server stamps its date at
+  /// each build, and the date of a playlist of picked songs.
+  var songsStamp: SongsStamp { SongsStamp(rules: rules, updatedAt: isSmart ? "" : updatedAt) }
+
+  struct SongsStamp: Hashable {
+    let rules: SmartRules?
+    let updatedAt: String
+  }
+
   /// "Playlist · 3 songs · 16 min", or "Smart · …", for its screen, from the server's counts
   /// until `songs` are loaded.
-  func meta(loaded songs: [Song]) -> String {
+  func meta(loaded songs: [Song], isListed: Bool = false) -> String {
     var length = songs.countAndLength
-    if length.isEmpty, songCount > 0 {
+    // An empty list the server gave is empty, whatever the count said before.
+    if length.isEmpty, songCount > 0, !isListed {
       length = songsAndLength(songCount, seconds: duration)
     }
     if length.isEmpty { return isSmart ? "Smart playlist" : "Playlist" }

@@ -9,6 +9,8 @@ import SwiftUI
 /// rows and headers show.
 struct ItemMenuItems: View {
   let target: MenuTarget
+  /// Now Playing's song menu: Add Queue to Playlist beside Add to Playlist.
+  var addsQueue = false
 
   @EnvironmentObject private var app: AppModel
   @EnvironmentObject private var scene: SceneModel
@@ -71,23 +73,56 @@ struct ItemMenuItems: View {
         Button("Send to Watch", systemImage: "applewatch") { watch.send(album) }
       }
     }
-    newSmartPlaylist
+    Section {
+      addToPlaylist
+      newSmartPlaylist
+    }
   }
 
-  // MARK: - Smart playlists
+  // MARK: - Playlists
 
   // Each needs the server, so they wait while it cannot be reached.
 
-  /// Edit Rules, Rename and Delete for a playlist of the user's.
+  /// Edit Rules or Edit Playlist, Rename and Delete for a playlist of the
+  /// user's.
   private func playlistChanges(_ playlist: Playlist) -> some View {
     Section {
       if playlist.hasEditableRules {
         Button("Edit Rules", systemImage: "slider.horizontal.3") { scene.editRules(of: playlist) }
+      } else if playlist.hasEditableSongs {
+        Button("Edit Playlist", systemImage: Glyph.playlist) { scene.editSongs(of: playlist) }
       }
       Button("Rename", systemImage: "pencil") { scene.renaming = playlist }
       Button("Delete", systemImage: "trash", role: .destructive) { scene.deleting = playlist }
     }
     .disabled(!ConnectivityMonitor.shared.canReachServer)
+  }
+
+  /// Add to Playlist for a song or an album, and in Now Playing for the
+  /// queue.
+  @ViewBuilder private var addToPlaylist: some View {
+    let isOffline = !ConnectivityMonitor.shared.canReachServer
+    switch target {
+    case .song(let song, _, _):
+      Button("Add to Playlist", systemImage: "text.badge.plus") {
+        scene.addToPlaylist(SceneModel.PlaylistAddition(song: song))
+      }
+      .disabled(isOffline)
+      if addsQueue {
+        Button("Add Queue to Playlist", systemImage: "text.badge.plus") {
+          scene.addQueueToPlaylist()
+        }
+        .disabled(isOffline)
+      }
+    // A downloaded playlist shown as an album is no album to add.
+    case .album(let album) where !album.isPlaylist:
+      Button("Add to Playlist", systemImage: "text.badge.plus") {
+        scene.addToPlaylist(SceneModel.PlaylistAddition(album: album))
+      }
+      .disabled(isOffline)
+    default:
+      EmptyView()
+    }
   }
 
   /// A new smart playlist that starts from the artist, or from a song's or

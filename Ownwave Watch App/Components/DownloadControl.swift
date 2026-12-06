@@ -5,12 +5,14 @@
 
 import SwiftUI
 
-/// Download, progress, missing songs, a failed download and removal of an
-/// album or playlist.
+/// Download, progress, a playlist's update, missing songs, a failed download
+/// and removal of an album or playlist.
 struct DownloadControl: View {
   enum State: Equatable {
     case none
     case downloading(percent: Int)
+    /// The new songs of a playlist's update arriving.
+    case updating(percent: Int)
     /// Sent by the iPhone, which alone can stop it, so it has no Cancel.
     case receiving(percent: Int)
     case partial(missing: Int)
@@ -37,10 +39,10 @@ struct DownloadControl: View {
       PlatterRows([
         PlatterRows.Row(title: "Download", systemImage: "arrow.down.circle", action: onDownload)
       ])
-    case .downloading(let percent), .receiving(let percent):
+    case .downloading(let percent), .updating(let percent), .receiving(let percent):
       VStack(spacing: 6) {
         HStack(alignment: .firstTextBaseline) {
-          Text("Downloading").font(.row)
+          Text(state == .updating(percent: percent) ? "Updating" : "Downloading").font(.row)
           Spacer()
           Text("\(percent)%")
             .font(.counter)
@@ -48,7 +50,7 @@ struct DownloadControl: View {
         }
         ProgressView(value: Double(percent), total: 100)
           .tint(Dusk.fill)
-        if case .downloading = state {
+        if state != .receiving(percent: percent) {
           Button("Cancel", action: onCancel)
             .buttonStyle(
               TintedButtonStyle(tint: .destructive, platter: Dusk.surface2, height: 36))
