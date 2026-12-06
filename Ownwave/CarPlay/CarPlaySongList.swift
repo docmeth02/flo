@@ -61,13 +61,9 @@ import Combine
     screen.load(playlist, refreshing: false)
     let id = playlist.id
     let albums = controller.albums
-    // What it is built from. A smart playlist's date says nothing: the
-    // server stamps it at each build.
     let changes = albums.$playlists
-      .compactMap { $0.first { $0.id == id } }
-      .removeDuplicates {
-        ($0.rules, $0.isSmart ? "" : $0.updatedAt) == ($1.rules, $1.isSmart ? "" : $1.updatedAt)
-      }
+      .compactMap { $0.first { $0.id == id }?.songsStamp }
+      .removeDuplicates()
       .dropFirst()
       .map { _ in }
     let removals = DownloadSession.shared.songsRemoved.filter { $0 == id }.map { _ in }
@@ -151,7 +147,7 @@ import Combine
     guard let controller else { return }
     load(
       controller.albums.loadSongs(of: playlist), numbered: false,
-      empty: playlist.isSmart ? "No songs match these rules" : "No songs yet",
+      empty: playlist.emptyText,
       refreshing: refreshing
     ) { songs in
       var loaded = playlist

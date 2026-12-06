@@ -12,7 +12,7 @@ enum CollectionDownload {
   enum Outcome {
     /// Handed to the download session.
     case ready
-    /// No songs: the server is away and none are known.
+    /// No songs: the server is away and none are known, or it has none.
     case unavailable
     /// Every song is on the device already.
     case downloaded
@@ -22,6 +22,12 @@ enum CollectionDownload {
     /// Started another way while the songs were asked, such as the iPhone
     /// sending it to the watch, or by an earlier tap still asking them.
     case underway
+  }
+
+  /// What `.unavailable` tells the user: the server cannot be reached, or
+  /// it answered and there is nothing to download.
+  @MainActor static var unavailableMessage: String {
+    ConnectivityMonitor.shared.canReachServer ? "No songs to download" : .notAvailableOffline
   }
 
   /// Downloads the album; `underway` tells, once its songs are known,
@@ -39,9 +45,10 @@ enum CollectionDownload {
     _ playlist: Playlist, underway: (String) -> Bool = { _ in false }
   ) async -> Outcome {
     // A playlist with songs here is brought to the songs it has now, which
-    // also takes out those that left.
+    // also takes out those that left. Not when it has none now: a Download
+    // or Try again is no wish to lose the download, as its Update is.
     if !DownloadStore.downloadedMediaFileIds(collectionId: playlist.id).isEmpty {
-      switch await PlaylistSync.shared.update(playlist) {
+      switch await PlaylistSync.shared.update(playlist, asked: false) {
       case .started: return .ready
       case .updated, .upToDate, .empty: return .downloaded
       case .superseded: return .underway

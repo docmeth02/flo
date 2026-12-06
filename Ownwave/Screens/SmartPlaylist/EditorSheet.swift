@@ -29,6 +29,8 @@ struct EditorSheet<Route: Hashable, Form: View, Destination: View>: View {
   var body: some View {
     NavigationStack(path: $path) {
       form
+        // What Save sent is the draft: it must not change under way.
+        .disabled(isSaving)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
@@ -61,6 +63,7 @@ struct EditorSheet<Route: Hashable, Form: View, Destination: View>: View {
   }
 
   private func saving() async {
+    guard !isSaving else { return }
     isSaving = true
     defer { isSaving = false }
     do {

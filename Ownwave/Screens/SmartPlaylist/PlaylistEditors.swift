@@ -14,14 +14,14 @@ struct PlaylistEditors: View {
 
   var body: some View {
     switch editing {
-    case .new, .rules:
+    case .newSmart, .rules:
       if let draft = SmartPlaylistEditor.Draft(editing) {
         SmartPlaylistEditor(draft, editing: editing, opened: opened)
       }
     case .newList:
       PlaylistEditor(nil, editing: editing, opened: opened)
-    case .songs(let playlist):
-      PlaylistEditor(playlist, editing: editing, opened: opened)
+    case .songs(let playlist, let adding):
+      PlaylistEditor(playlist, editing: editing, opensSearch: adding, opened: opened)
     }
   }
 }

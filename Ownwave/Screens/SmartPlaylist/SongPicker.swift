@@ -27,6 +27,9 @@ struct SongPicker: View {
   /// The album whose track list is being asked for.
   @State private var fetchingAlbum: String?
   @State private var question: DuplicateQuestion?
+  @State private var albumTask: Task<Void, Never>?
+  /// The query `found` answers; another is still being searched.
+  @State private var searched = ""
 
   /// What a search depends on: it runs again when the query or a list
   /// changes.
@@ -81,7 +84,9 @@ struct SongPicker: View {
       }.value
       guard !Task.isCancelled else { return }
       found = results
+      searched = query
     }
+    .onDisappear { albumTask?.cancel() }
     #if DEBUG
       .task { await runDebugHooks() }
     #endif
@@ -91,7 +96,7 @@ struct SongPicker: View {
     if library == nil {
       ProgressView().frame(maxWidth: .infinity).padding(.vertical, 24)
     } else if let found {
-      if found.songs.isEmpty && found.albums.isEmpty {
+      if found.songs.isEmpty && found.albums.isEmpty, searched == query {
         note("Nothing matches “\(query.trimmingCharacters(in: .whitespacesAndNewlines))”.")
       }
       if !found.songs.isEmpty {
@@ -188,16 +193,20 @@ struct SongPicker: View {
     }
   }
 
-  /// The album's full track list, from the server, in album order.
+  /// The album's full track list, from the server; leaving the picker
+  /// before it is here adds nothing.
   func offer(_ album: Album) {
     fetchingAlbum = album.id
-    Task {
+    albumTask = Task {
       defer { fetchingAlbum = nil }
       do {
-        let songs = try await LibraryAPI.getSongFromAlbum(id: album.id)
-        guard !songs.isEmpty else { return scene.show("No songs found on this album") }
-        offer(songs.sorted(by: Song.albumOrder))
+        let songs = try await album.tracks()
+        guard !Task.isCancelled else { return }
+        offer(songs)
+      } catch let empty as Album.NoTracks {
+        scene.show(empty.localizedDescription)
       } catch {
+        guard !Task.isCancelled else { return }
         scene.show(connectivity.canReachServer ? "Could not load the album" : .notAvailableOffline)
       }
     }

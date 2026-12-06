@@ -6,7 +6,7 @@
 import SwiftUI
 
 /// The editor of a playlist of picked songs, new or the server's: the name,
-/// Add songs, and the songs, each removed or moved on its own. Nothing is
+/// Add Songs, and the songs, each removed or moved on its own. Nothing is
 /// sent before Save, which sends the name and the whole list at once.
 struct PlaylistEditor: View {
   /// One song in the draft. A playlist can hold a song more than once, and
@@ -23,6 +23,8 @@ struct PlaylistEditor: View {
   let editing: SceneModel.PlaylistEditing
   /// The playlist whose songs are edited; nil for a new one.
   let playlist: Playlist?
+  /// Add Songs opens by itself once the songs are read.
+  var opensSearch = false
   /// Shows a playlist just created.
   let opened: (Playlist) -> Void
 
@@ -42,10 +44,11 @@ struct PlaylistEditor: View {
   @FocusState private var isNameFocused: Bool
 
   init(
-    _ playlist: Playlist?, editing: SceneModel.PlaylistEditing,
+    _ playlist: Playlist?, editing: SceneModel.PlaylistEditing, opensSearch: Bool = false,
     opened: @escaping (Playlist) -> Void
   ) {
     self.playlist = playlist
+    self.opensSearch = opensSearch
     self.editing = editing
     self.opened = opened
     _name = State(initialValue: playlist?.name ?? "")
@@ -71,7 +74,7 @@ struct PlaylistEditor: View {
       editing: editing, title: playlist == nil ? "New Playlist" : "Edit Playlist", path: $path,
       isChanged: isChanged, saveHint: saveHint, save: save
     ) {
-      // The name and Add songs sit in the songs' header: a list row would
+      // The name and Add Songs sit in the songs' header: a list row would
       // clip them to its own corners.
       List {
         Section {
@@ -128,7 +131,7 @@ struct PlaylistEditor: View {
     } label: {
       HStack(spacing: 14) {
         Image(systemName: "plus").font(.system(size: 20, weight: .medium))
-        Text("Add songs")
+        Text("Add Songs")
         Spacer(minLength: 8)
         Chevron()
       }
@@ -138,6 +141,9 @@ struct PlaylistEditor: View {
     }
     .buttonStyle(.plain)
     .card(horizontal: 16, vertical: 0)
+    // A song added before the playlist's own are read could be one it has.
+    .disabled(loadedIds == nil)
+    .opacity(loadedIds == nil ? 0.45 : 1)
   }
 
   @ViewBuilder private var songs: some View {
@@ -197,15 +203,15 @@ struct PlaylistEditor: View {
     }
   }
 
-  /// Reads an existing playlist's songs from the server; songs added
-  /// meanwhile stay after them.
+  /// Reads an existing playlist's songs from the server.
   private func load() async {
     guard let playlist, loadedIds == nil else { return }
     loadFailed = false
     do {
       let songs = try await LibraryAPI.getSongsByPlaylist(id: playlist.id)
-      entries = songs.map { Entry(song: $0) } + entries
+      entries = songs.map { Entry(song: $0) }
       loadedIds = songs.map(\.playbackID)
+      if opensSearch, path.isEmpty { path = [.addSongs] }
     } catch {
       loadFailed = true
     }

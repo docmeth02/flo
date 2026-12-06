@@ -228,18 +228,14 @@ struct NewPlaylistRow: View {
 }
 
 /// The kinds a new playlist can be, as the Library's New Playlist row and
-/// the sidebar's action offer them; each opens its editor, which needs the
-/// server.
+/// the sidebar's action offer them; each opens its editor, or says that it
+/// needs the server.
 struct NewPlaylistButtons: View {
   @EnvironmentObject private var scene: SceneModel
-  @ObservedObject private var connectivity = ConnectivityMonitor.shared
 
   var body: some View {
-    Group {
-      Button("Playlist", systemImage: Glyph.playlist) { scene.newPlaylist() }
-      Button("Smart Playlist", systemImage: Glyph.smartPlaylist) { scene.newSmartPlaylist() }
-    }
-    .disabled(!connectivity.canReachServer)
+    Button("Playlist", systemImage: Glyph.playlist) { scene.newPlaylist() }
+    Button("Smart Playlist", systemImage: Glyph.smartPlaylist) { scene.newSmartPlaylist() }
   }
 }
 

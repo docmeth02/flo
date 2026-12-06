@@ -166,7 +166,7 @@ struct LibraryView: View {
       }
       ListFooter(
         "Playlists are kept on your server.\n"
-          + "Changes here or in Navidrome reach all your devices.")
+          + "Make and change them here or in Navidrome.")
     case .radios:
       listed(
         radios.state, isEmpty: radios.radios.isEmpty, empty: "No radios on the server"

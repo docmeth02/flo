@@ -316,9 +316,12 @@ class AlbumViewModel: ObservableObject {
     try await write { account in
       try await LibraryAPI.updatePlaylist(id: playlist.id, name: name, rules: rules)
       var saved = self.current(playlist)
+      // Rules sent again unchanged, for a new name, pick no other songs.
+      let rulesChanged = saved.rules != rules
       saved.name = name
       saved.rules = rules
-      return try await self.listed(saved, account: account, evaluates: true, songsChanged: true)
+      return try await self.listed(
+        saved, account: account, evaluates: true, songsChanged: rulesChanged)
     }
   }
 

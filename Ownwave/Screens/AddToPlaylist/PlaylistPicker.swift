@@ -119,6 +119,8 @@ struct PlaylistPicker: View {
       if let asked { add(songs, to: asked) }
     }
     .onAppear { albums.fetch(.playlists) }
+    // Swiped away while its songs were read: nothing is written afterwards.
+    .onDisappear { if !isWriting { work?.cancel() } }
     #if DEBUG
       .task { await runDebugHooks() }
     #endif
@@ -174,9 +176,6 @@ struct PlaylistPicker: View {
 
   // MARK: - Adding
 
-  /// An album the server lists without songs.
-  private struct NoSongs: Error {}
-
   /// Reads the playlist's songs and adds those of the addition, asking first
   /// when it holds some of them already. Not private: the debug launch hook
   /// picks a playlist.
@@ -215,7 +214,8 @@ struct PlaylistPicker: View {
     run(Self.newRow) {
       let songs = try await resolvedSongs()
       try await write { _ = try await albums.createPlaylist(name: name, songs: songs) }
-      finish(added: songs.count, to: name)
+      close()
+      scene.show("Created “\(name)” with \(counted(songs.count, "song"))")
     } failed: {
       "Could not create the playlist"
     }
@@ -236,14 +236,22 @@ struct PlaylistPicker: View {
         busyRow = nil
         isWriting = false
         guard !Task.isCancelled else { return }
-        scene.show(connectivity.canReachServer ? failure() : .notAvailableOffline)
+        if let empty = error as? Album.NoTracks {
+          scene.show(empty.localizedDescription)
+        } else {
+          scene.show(connectivity.canReachServer ? failure() : .notAvailableOffline)
+        }
       }
     }
   }
 
-  /// The write, after which Cancel has nothing left to stop.
+  /// The write, after which Cancel has nothing left to stop. Not for a
+  /// sheet that was closed while its songs were read, nor while the server
+  /// went away since the question was asked.
   private func write(_ change: () async throws -> Void) async throws {
     try Task.checkCancellation()
+    guard scene.adding?.id == addition.id else { throw CancellationError() }
+    guard connectivity.canReachServer else { throw URLError(.notConnectedToInternet) }
     isWriting = true
     try await change()
   }
@@ -255,18 +263,16 @@ struct PlaylistPicker: View {
     let resolved: [Song]
     switch addition.source {
     case .songs(let songs): resolved = songs
-    case .album(let album):
-      resolved = try await LibraryAPI.getSongFromAlbum(id: album.id).sorted(by: Song.albumOrder)
+    case .album(let album): resolved = try await album.tracks()
     }
     try Task.checkCancellation()
-    guard !resolved.isEmpty else { throw NoSongs() }
     songs = resolved
     return resolved
   }
 
   private func finish(added count: Int, to name: String) {
     close()
-    scene.show(count == 1 ? "Added to “\(name)”" : "Added \(count) to “\(name)”")
+    scene.show(count == 1 ? "Added to “\(name)”" : "Added \(count) songs to “\(name)”")
   }
 
   /// Closes the sheet unless something else replaced it meanwhile.

@@ -13,9 +13,10 @@ struct CollectionDetailView: View {
   /// What a playlist's screen adds to an album's: its download is a snapshot
   /// that `update` brings to the songs the server lists now.
   struct PlaylistParts {
-    /// Built by the server from rules: its meta line carries the mark, and
-    /// an empty list means nothing matches.
+    /// Built by the server from rules: its meta line carries the mark.
     let isSmart: Bool
+    /// What a list without songs says.
+    let emptyText: String
     /// The songs shown are the server's list, not only the download.
     let isListed: Bool
     /// Runs the playlist's Update and says what to show.
@@ -168,7 +169,7 @@ struct CollectionDetailView: View {
           })
 
         if let playlist, playlist.isListed, songs.isEmpty {
-          Text(playlist.isSmart ? "No songs match these rules" : "No songs yet")
+          Text(playlist.emptyText)
             .font(.meta)
             .foregroundStyle(Dusk.secondary)
             .padding(.top, 8)

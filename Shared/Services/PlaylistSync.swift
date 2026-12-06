@@ -146,6 +146,9 @@ import Foundation
 
   /// The playlists of the account signed in whose update is still arriving.
   @Published private(set) var pending: Set<String> = []
+  /// The playlists whose update has everything but waits for the song
+  /// playing to let go of a file that left: done as far as a screen shows.
+  private var heldByPlayback: Set<String> = []
 
   private let store: JSONFile<State>
   private let environment: Environment
@@ -256,6 +259,7 @@ import Foundation
   /// the removal of its download do. Its songs on the device stay.
   func stop(_ playlistId: String) {
     bump(playlistId)
+    heldByPlayback.remove(playlistId)
     guard loadState() else { return }
     var changed = false
     for account in state.accounts.keys {
@@ -311,10 +315,18 @@ import Foundation
       // The target stays and the removal is tried again at the next settle.
       return RequestLog.shared.note("playlist sync: songs not removed: \(error)")
     }
-    if !waitsForPlayback { drop(id, of: account) }
+    guard waitsForPlayback else { return drop(id, of: account) }
+    heldByPlayback.insert(id)
+    publishPending()
+  }
+
+  /// The song playing changed: a file an update left for it can go now.
+  func playbackMoved() {
+    if !heldByPlayback.isEmpty { settleAll() }
   }
 
   private func drop(_ id: String, of account: String) {
+    heldByPlayback.remove(id)
     guard state.accounts[account]?.targets.removeValue(forKey: id) != nil else { return }
     save()
     publishPending()
@@ -337,6 +349,7 @@ import Foundation
 
   private func dropTargets() {
     for id in generations.keys { bump(id) }
+    heldByPlayback = []
     guard loadState() else { return }
     for account in state.accounts.keys { state.accounts[account]?.targets = [:] }
     save()
@@ -410,7 +423,8 @@ import Foundation
   }
 
   private func publishPending() {
-    let ids = environment.account().flatMap { state.accounts[$0]?.targets.keys }.map(Set.init) ?? []
+    let targets = environment.account().flatMap { state.accounts[$0]?.targets.keys }.map(Set.init)
+    let ids = (targets ?? []).subtracting(heldByPlayback)
     if ids != pending { pending = ids }
   }
 }
@@ -427,6 +441,8 @@ extension PlaylistSync.Environment {
     isArriving: { DownloadSession.shared.isDownloading(collectionId: $0) },
     stored: { DownloadStore.storedMediaFileIds(collectionId: $0) },
     queue: { playlist, songs in
+      // Renamed on another device since it was downloaded.
+      DownloadStore.saveAlbum(Album(from: playlist))
       // A row without its file would count as here and never download.
       DownloadStore.dropRowsWithoutFiles(collectionId: playlist.id)
       let wanted = Set(songs.map(\.mediaFileId))

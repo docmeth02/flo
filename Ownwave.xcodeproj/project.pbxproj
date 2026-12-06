@@ -459,6 +459,7 @@
 		EE1A59CAFF5138BDA9D754E3 /* Timeout.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD32A475E766D40892B7EEC3 /* Timeout.swift */; };
 		EE57760EAFA9479E111B52BA /* PlaylistEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F1CEAF96D0682067A23216F /* PlaylistEditor.swift */; };
 		EE8257FFD4E35E3713B38C38 /* SmartPlaybackService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C533CDA257C450543A1A341D /* SmartPlaybackService.swift */; };
+		EE9E2719E7E944F499FC09F8 /* AlbumTracks.swift in Sources */ = {isa = PBXBuildFile; fileRef = C07BDBD7BCC8B5C589F3CC30 /* AlbumTracks.swift */; };
 		EF97020801F33FE05D5B6F6B /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 701D2E56428E6BED3D942740 /* HomeView.swift */; };
 		EFA482DA52C4F9F921FC9EAE /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 62F2E157B5FB30433F46F877 /* Assets.xcassets */; };
 		F0059C58799694BFF891B367 /* ItemMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = E54EF9E850C784520CE5E75A /* ItemMenu.swift */; };
@@ -711,6 +712,7 @@
 		BD931F8D85EE37252BC4064F /* CarPlaySceneDelegate.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CarPlaySceneDelegate.swift; sourceTree = "<group>"; };
 		BEE814E52D97293CDBE25A7F /* SmartPlaylistTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SmartPlaylistTests.swift; sourceTree = "<group>"; };
 		BF2805B2B3AE86B8713D6AEA /* MixRanker.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MixRanker.swift; sourceTree = "<group>"; };
+		C07BDBD7BCC8B5C589F3CC30 /* AlbumTracks.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AlbumTracks.swift; sourceTree = "<group>"; };
 		C2002653E7063326C1B10DD9 /* PlaylistView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PlaylistView.swift; sourceTree = "<group>"; };
 		C33E4D7DFB09BB760978CACE /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		C3815A3AB0FCE05F32A9910C /* UpNextList.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = UpNextList.swift; sourceTree = "<group>"; };
@@ -858,6 +860,7 @@
 			children = (
 				D7197BC3D5B9D22A346A4999 /* PlaylistPicker.swift */,
 				6ABA4072E69DADECAD6D8AFA /* DuplicateQuestion.swift */,
+				C07BDBD7BCC8B5C589F3CC30 /* AlbumTracks.swift */,
 			);
 			name = AddToPlaylist;
 			path = AddToPlaylist;
@@ -2038,6 +2041,7 @@
 				EE57760EAFA9479E111B52BA /* PlaylistEditor.swift in Sources */,
 				FEDA786C80EAA241AE7324AB /* SongPicker.swift in Sources */,
 				A69D40EDF8452B7DDEE55E3B /* DuplicateQuestion.swift in Sources */,
+				EE9E2719E7E944F499FC09F8 /* AlbumTracks.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

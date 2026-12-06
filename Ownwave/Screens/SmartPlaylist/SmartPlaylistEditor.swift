@@ -18,7 +18,7 @@ struct SmartPlaylistEditor: View {
     /// Nil for rules the editor cannot read, which it never writes over.
     init?(_ editing: SceneModel.PlaylistEditing) {
       switch editing {
-      case .new(let rule):
+      case .newSmart(let rule):
         playlist = nil
         name = ""
         // A rule to change rather than an empty group.

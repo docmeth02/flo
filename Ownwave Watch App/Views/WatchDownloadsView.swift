@@ -135,11 +135,13 @@ struct WatchDownloadsView: View {
 
   private func albumRow(_ album: Album, playlist: Playlist?) -> some View {
     let count = songCounts[album.id]
+    // A playlist has no artist of its own; the record's stands for "various".
+    let songs = count.map { counted($0, "song") } ?? ""
     let subtitle =
       playlist?.isSmart == true
       ? Playlist.smartLine(songs: count ?? 0)
-      : [album.albumArtist, count.map { counted($0, "song") } ?? ""]
-        .filter { !$0.isEmpty }.joined(separator: " · ")
+      : [album.isPlaylist ? "" : album.albumArtist, songs].filter { !$0.isEmpty }
+        .joined(separator: " · ")
     return CoverRow(
       tile: .cover(albumId: album.id), title: album.name, subtitle: subtitle,
       mark: playlist?.rowMark, titleLineLimit: 2, tileSize: WatchLayout.smallThumbnail

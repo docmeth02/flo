@@ -21,7 +21,12 @@ import Foundation
     let isLiveRadio: Bool
   }
 
-  static var current: Target?
+  static var current: Target? {
+    didSet {
+      // A download's update may have waited for the song before to end.
+      if current?.playbackID != oldValue?.playbackID { PlaylistSync.shared.playbackMoved() }
+    }
+  }
 
   /// Makes the song the target, nil for none. Its artist id is looked up off
   /// the main thread and filled in while the song is still the target.

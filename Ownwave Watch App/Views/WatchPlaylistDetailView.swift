@@ -39,7 +39,8 @@ struct WatchPlaylistDetailView: View {
         albumViewModel.removeDownload(id: playlist.id, removed: loader.reload)
       },
       playlist: CollectionDetailView.PlaylistParts(
-        isSmart: current.isSmart, isListed: loader.isListed, update: update)
+        isSmart: current.isSmart, emptyText: current.emptyText, isListed: loader.isListed,
+        update: update)
     )
     .task(id: loader.reloads) { await loader.load { albumViewModel.loadSongs(of: current) } }
     // Songs that left it were removed from its download.
@@ -53,18 +54,16 @@ struct WatchPlaylistDetailView: View {
       albumViewModel.fetch(.playlists)
       loader.refreshIfStale()
     }
-    // Saved again elsewhere: its songs may differ. A smart playlist's date
-    // says nothing, the server stamps it at each build.
-    .onChange(of: current.rules) { loader.refresh() }
-    .onChange(of: current.isSmart ? "" : current.updatedAt) { loader.refresh() }
+    // Saved again elsewhere: its songs may differ.
+    .onChange(of: current.songsStamp) { loader.refresh() }
   }
 
   /// Brings the download to the songs the playlist has now and says how it
   /// went.
   private func update() async -> String? {
     let outcome = await PlaylistSync.shared.update(current)
-    // The list shown is older than the one the update was given.
-    if outcome == .upToDate { loader.refresh() }
+    // The list shown may be older than the one the update had.
+    loader.refresh()
     return outcome.message
   }
 }

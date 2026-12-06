@@ -41,19 +41,20 @@ final class SceneModel: ObservableObject {
 
   enum PlaylistEditing: Identifiable {
     /// A new smart playlist, starting with a rule when given.
-    case new(SmartRules.Rule?)
+    case newSmart(SmartRules.Rule?)
     /// The rules of a playlist the editor can read.
     case rules(Playlist)
     /// A new playlist of picked songs.
     case newList
-    /// The songs of a playlist of picked songs.
-    case songs(Playlist)
+    /// The songs of a playlist of picked songs, `adding` with its song
+    /// search open.
+    case songs(Playlist, adding: Bool)
 
     var id: String {
       switch self {
-      case .new: "new"
+      case .newSmart: "new"
       case .newList: "new-list"
-      case .rules(let playlist), .songs(let playlist): playlist.id
+      case .rules(let playlist), .songs(let playlist, _): playlist.id
       }
     }
   }
@@ -225,7 +226,7 @@ final class SceneModel: ObservableObject {
   /// Opens the editor on a new smart playlist, in place of Now Playing and
   /// Settings.
   func newSmartPlaylist(startingWith rule: SmartRules.Rule? = nil) {
-    present(.new(rule))
+    present(.newSmart(rule))
   }
 
   /// Only rules the editor can read: it never writes over others.
@@ -239,9 +240,11 @@ final class SceneModel: ObservableObject {
     present(.newList)
   }
 
-  func editSongs(of playlist: Playlist) {
+  /// `adding` opens the editor on its song search, as for a playlist that
+  /// has no songs yet.
+  func editSongs(of playlist: Playlist, adding: Bool = false) {
     guard playlist.hasEditableSongs else { return }
-    present(.songs(playlist))
+    present(.songs(playlist, adding: adding))
   }
 
   /// Opens Add to Playlist over whatever shows, Now Playing included.
@@ -294,11 +297,10 @@ final class SceneModel: ObservableObject {
     }
   }
 
-  /// Brings a playlist's download to the songs the server lists now.
-  func update(_ playlist: Playlist) {
-    Task {
-      if let message = await PlaylistSync.shared.update(playlist).message { show(message) }
-    }
+  /// Brings a playlist's download to the songs the server lists now and
+  /// says how it went.
+  func update(_ playlist: Playlist) async {
+    if let message = await PlaylistSync.shared.update(playlist).message { show(message) }
   }
 
   /// Stops a playlist's download and its update.
@@ -316,7 +318,7 @@ final class SceneModel: ObservableObject {
       } else {
         show("Downloading \(TranscodingSettings.phrase(bitRate))")
       }
-    case .unavailable: show(.notAvailableOffline)
+    case .unavailable: show(CollectionDownload.unavailableMessage)
     case .downloaded: show("Already on this \(AppPlatform.deviceName)")
     case .accountChanged, .underway: break
     }

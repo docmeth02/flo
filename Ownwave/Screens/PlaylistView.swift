@@ -99,10 +99,8 @@ struct PlaylistView: View {
         Self.runDebugAction(scene: scene, playlist: loaded)
       #endif
     }
-    // What the server builds it from changed. Its date says nothing: the
-    // server stamps a smart playlist each time it builds it.
-    .onChange(of: current.rules) { loader.refresh() }
-    .onChange(of: current.isSmart ? "" : current.updatedAt) { loader.refresh() }
+    // Saved again here or elsewhere: its songs may differ.
+    .onChange(of: current.songsStamp) { loader.refresh() }
     // Back in front: a change made elsewhere meanwhile shows.
     .onChange(of: scenePhase) {
       guard $1 == .active else { return }
@@ -197,7 +195,11 @@ struct PlaylistView: View {
           }
           Spacer(minLength: 0)
           Button {
-            scene.update(current)
+            Task {
+              await scene.update(current)
+              // The list shown may be older than the one the update had.
+              loader.refresh()
+            }
           } label: {
             Text("Update").padding(.horizontal, 16)
           }
@@ -231,14 +233,13 @@ struct PlaylistView: View {
       }
     } else if loader.isListed {
       VStack(spacing: 0) {
-        if current.isSmart {
-          StateView(kind: .empty("No songs match these rules"), systemImage: Glyph.smartPlaylist)
-          if current.hasEditableRules {
-            EmptyPlaylistButton(title: "Edit Rules", playlist: current)
-          }
-        } else {
-          StateView(kind: .empty("No songs yet"), systemImage: Glyph.playlist)
-          if current.hasEditableSongs { EmptyPlaylistButton(title: "Add Songs", playlist: current) }
+        StateView(
+          kind: .empty(current.emptyText),
+          systemImage: current.isSmart ? Glyph.smartPlaylist : Glyph.playlist)
+        if current.hasEditableRules {
+          EmptyPlaylistButton(title: "Edit Rules", playlist: current)
+        } else if current.hasEditableSongs {
+          EmptyPlaylistButton(title: "Add Songs", playlist: current)
         }
       }
     }
@@ -270,10 +271,13 @@ struct PlaylistView: View {
 }
 
 extension Playlist {
-  /// Why a playlist of the user's cannot be changed here; nil when it can,
-  /// and for someone else's.
+  /// Why the playlist cannot be changed here; nil when it can, and while
+  /// its owner is not known.
   fileprivate var editNote: String? {
-    guard isOwned else { return nil }
+    guard isOwned else {
+      return ownerId.isEmpty || ownerName.isEmpty
+        ? nil : "Shared by \(ownerName). Only its owner can change it."
+    }
     if isImported { return "Imported from a file on your server. Edit it there." }
     if let rules, rules.tree == nil {
       return "Made in another app. Its rules cannot be changed here."
@@ -346,7 +350,11 @@ private struct EmptyPlaylistButton: View {
 
   var body: some View {
     Button(title) {
-      if playlist.isSmart { scene.editRules(of: playlist) } else { scene.editSongs(of: playlist) }
+      if playlist.isSmart {
+        scene.editRules(of: playlist)
+      } else {
+        scene.editSongs(of: playlist, adding: true)
+      }
     }
     .buttonStyle(PlatterButtonStyle(height: 44))
     .frame(maxWidth: 200)

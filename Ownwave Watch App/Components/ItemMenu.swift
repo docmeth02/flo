@@ -334,7 +334,7 @@ extension CollectionDownload {
     }
     switch outcome {
     case .ready: return "Downloading"
-    case .unavailable: return .notAvailableOffline
+    case .unavailable: return CollectionDownload.unavailableMessage
     case .downloaded: return "Already on this watch"
     case .accountChanged, .underway: return nil
     }

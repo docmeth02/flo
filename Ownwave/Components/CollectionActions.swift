@@ -78,6 +78,8 @@ struct CollectionActions: View {
     .onReceive(downloads.songsRemoved) { id in
       if id == collection.id { refreshDownloadState() }
     }
+    // An emptied playlist's update takes its whole download.
+    .onReceive(downloads.downloadsRemoved) { refreshDownloadState() }
   }
 
   @ViewBuilder private var shuffleButton: some View {

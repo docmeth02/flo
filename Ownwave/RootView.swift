@@ -388,6 +388,8 @@ struct AppTabs: View {
           let album = albums.recentAlbums.first(where: { $0.id == id })
             ?? listed.first(where: { $0.id == id })
         else { return }
+        // A draft opened while the albums were read stays.
+        guard !scene.holdsDraft else { return }
         scene.closePresentations()
         tab = .home
         paths[.home, default: []].append(.album(album))
