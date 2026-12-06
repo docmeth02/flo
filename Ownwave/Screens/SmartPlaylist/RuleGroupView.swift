@@ -326,7 +326,7 @@ private struct NumberField: View {
   }
 
   var body: some View {
-    TextField(title, text: $text, prompt: Text("0"))
+    TextField(title, text: $text, prompt: Text(""))
       .keyboardType(.numberPad)
       .monospacedDigit()
       .multilineTextAlignment(.center)

@@ -112,7 +112,7 @@ struct MenuValueLabel: View {
 }
 
 /// The names a text rule picks from that the library lists hold no copy
-/// of: the genres, asked for once per editor.
+/// of: the genres, asked for until the server listed them.
 @MainActor
 final class LibraryNames: ObservableObject {
   /// Nil until the server listed them, and when it could not.
@@ -122,6 +122,9 @@ final class LibraryNames: ObservableObject {
   func loadGenres() {
     guard !asksForGenres else { return }
     asksForGenres = true
-    Task { genres = try? await LibraryAPI.getGenres() }
+    Task {
+      genres = try? await LibraryAPI.getGenres()
+      asksForGenres = genres != nil
+    }
   }
 }

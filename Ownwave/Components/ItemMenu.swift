@@ -95,7 +95,7 @@ struct ItemMenuItems: View {
   @ViewBuilder private var newSmartPlaylist: some View {
     let isOffline = !ConnectivityMonitor.shared.canReachServer
     let starts = smartStarts
-    if case .artist(let artist) = target {
+    if case .artist(let artist) = target, Self.isKnown(artist.name) {
       Button("New Smart Playlist", systemImage: Glyph.smartPlaylist) {
         scene.newSmartPlaylist(startingWith: SmartRules.Rule(.albumArtist, .is, .text(artist.name)))
       }

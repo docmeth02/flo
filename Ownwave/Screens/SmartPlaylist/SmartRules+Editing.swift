@@ -28,9 +28,11 @@ extension SmartRules.Tree {
     }
   }
 
-  /// Removes a rule or a nested group.
+  /// Removes a rule or a nested group, and with a group's last rule the
+  /// group: an empty one could not be saved.
   mutating func remove(_ id: UUID) {
     match.modify(id) { $0 = nil }
+    match.dropEmptyGroups()
   }
 }
 
@@ -44,6 +46,14 @@ extension SmartRules.Group {
       }
     }
     return nil
+  }
+
+  fileprivate mutating func dropEmptyGroups() {
+    nodes = nodes.compactMap { node in
+      guard case .group(var group) = node else { return node }
+      group.dropEmptyGroups()
+      return group.nodes.isEmpty ? nil : .group(group)
+    }
   }
 
   /// Hands the node `id` to `change`, at any depth; a node set to nil is

@@ -61,8 +61,15 @@ struct SmartPlaylistEditor: View {
 
   private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
   private var isChanged: Bool { name != original.name || tree != original.tree }
-  private var canSave: Bool {
-    !trimmedName.isEmpty && tree.isComplete && connectivity.canReachServer && !isSaving
+  private var canSave: Bool { saveHint == nil && !isSaving }
+
+  /// Why Save is off, said under the form.
+  private var saveHint: String? {
+    if !connectivity.canReachServer { return .notAvailableOffline }
+    if tree.match.nodes.isEmpty { return "Add a rule to save." }
+    if !tree.isComplete { return "Fill in every rule to save." }
+    if trimmedName.isEmpty { return "Name the playlist to save." }
+    return nil
   }
 
   var body: some View {
@@ -85,6 +92,12 @@ struct SmartPlaylistEditor: View {
                 .padding(.horizontal, 4)
                 .padding(.top, 2)
             }
+          }
+          if let saveHint {
+            Text(saveHint)
+              .font(.footnote)
+              .foregroundStyle(palette.secondary)
+              .frame(maxWidth: .infinity)
           }
         }
         .pageMargins()

@@ -274,8 +274,10 @@ struct AppTabs: View {
   /// Settings as a sheet in a regular width window, else pushed. Decided as
   /// it opens: an open Settings stays as it is when the window changes.
   func openSettings() {
-    // One presentation at a time: the sheet cannot open over the cover or
-    // the editor, and pushed Settings would sit under them.
+    // An editor with a draft is left only through its Cancel or Save.
+    guard scene.editing == nil else { return }
+    // One presentation at a time: the sheet cannot open over the cover, and
+    // pushed Settings would sit under it.
     scene.closePresentations()
     if isRegular {
       scene.isSettingsPresented = true

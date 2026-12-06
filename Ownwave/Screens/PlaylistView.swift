@@ -163,14 +163,11 @@ struct PlaylistView: View {
   /// "3 new · 2 no longer match" with Update, or "Updating" while the songs
   /// of an update arrive.
   @ViewBuilder private var updateBanner: some View {
-    let drift = drift
-    // A song that failed for good ends the wait: Update asks again.
-    let isUpdating =
-      switch downloads.status(collectionId: playlist.id) {
-      case .downloading: true
-      case .failed: false
-      case .idle: sync.isPending(playlist.id)
-      }
+    let status = downloads.status(collectionId: playlist.id)
+    // A song that failed for good ends the wait: Update asks again. A first
+    // download is no update, and its own button shows how far it is.
+    let isUpdating = sync.isPending(playlist.id) && status != .failed
+    let drift = status == .idle || status == .failed ? drift : nil
     if isUpdating || drift != nil {
       HStack(spacing: 12) {
         if isUpdating {
