@@ -200,7 +200,8 @@ struct AppTabs: View {
         }
       }
       .sectionActions {
-        Menu("New Playlist", systemImage: "plus") { NewPlaylistButtons() }
+        // A menu here draws its label and does nothing on a tap.
+        Button("New Playlist", systemImage: "plus") { scene.askPlaylistKind() }
       }
       .tabPlacement(.sidebarOnly)
       .hidden(!isRegular)
