@@ -97,7 +97,10 @@ struct ItemMenuItems: View {
     let starts = smartStarts
     if case .artist(let artist) = target, Self.isKnown(artist.name) {
       Button("New Smart Playlist", systemImage: Glyph.smartPlaylist) {
-        scene.newSmartPlaylist(startingWith: SmartRules.Rule(.albumArtist, .is, .text(artist.name)))
+        // A name the library only credits on songs is no album artist.
+        scene.newSmartPlaylist(
+          startingWith: SmartRules.Rule(
+            artist.isAlbumArtist ? .albumArtist : .artist, .is, .text(artist.name)))
       }
       .disabled(isOffline)
     } else if !starts.isEmpty {
@@ -145,11 +148,15 @@ struct ItemMenuItems: View {
   }
 
   /// A name a rule can match: not empty, and not a stand-in for a missing
-  /// tag ("Unknown Genre", Navidrome's "[Unknown Artist]").
+  /// tag (the app's "Unknown Genre", Navidrome's "[Unknown Artist]").
   private static func isKnown(_ name: String) -> Bool {
     let name = name.trimmingCharacters(in: .whitespaces)
-    return !name.isEmpty && !name.hasPrefix("Unknown ") && !name.hasPrefix("[Unknown")
+    return !name.isEmpty && !standIns.contains(name)
   }
+
+  private static let standIns: Set<String> = [
+    "Unknown Artist", "Unknown Album", "Unknown Genre", "[Unknown Artist]", "[Unknown Album]",
+  ]
 
   private func button(_ title: String, _ systemImage: String, _ action: MenuActions.Action)
     -> some View

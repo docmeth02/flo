@@ -91,12 +91,12 @@ struct CollectionDetailView: View {
     #if DEBUG
       if smart != nil, let drift = Self.debugDrift { return drift }
     #endif
-    guard let smart, smart.isListed, downloaded, !songs.isEmpty,
-      !sync.isPending(collectionId), downloads.status(collectionId: collectionId) == .idle,
-      !phone.isReceiving(collectionId: collectionId)
+    guard let smart, downloaded, !phone.isReceiving(collectionId: collectionId),
+      case .differs(let drift) = sync.notice(
+        for: collectionId, isSmart: true, listed: smart.isListed ? songs : nil,
+        here: downloadedIds, status: downloads.status(collectionId: collectionId))
     else { return nil }
-    let drift = PlaylistSync.Drift(server: songs.map(\.mediaFileId), here: downloadedIds)
-    return drift.isEmpty ? nil : drift
+    return drift
   }
 
   var body: some View {
@@ -161,7 +161,7 @@ struct CollectionDetailView: View {
           })
 
         if smart?.isListed == true && songs.isEmpty {
-          Text("No songs match")
+          Text("No songs match these rules")
             .font(.meta)
             .foregroundStyle(Dusk.secondary)
             .padding(.top, 8)
@@ -193,13 +193,9 @@ struct CollectionDetailView: View {
 
   /// "Update" with what it changes: "3 new · 2 no longer match".
   private func updateRow(_ drift: PlaylistSync.Drift) -> some View {
-    let parts = [
-      drift.new > 0 ? "\(drift.new) new" : nil,
-      drift.gone > 0 ? "\(drift.gone) no longer \(drift.gone == 1 ? "matches" : "match")" : nil,
-    ]
     return PlatterRows([
       PlatterRows.Row(
-        title: "Update", detail: parts.compactMap { $0 }.joined(separator: " · "),
+        title: "Update", detail: drift.text,
         systemImage: "arrow.down.circle", label: Dusk.fill, wraps: true,
         action: {
           guard let smart, !isUpdating else { return }

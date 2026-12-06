@@ -117,7 +117,8 @@ struct ValuePicker: View {
   }
 
   /// The names the library holds for `field`, sorted and each once; nil
-  /// for a field without a list, or while it is not loaded.
+  /// for a field without a list, and for the genres until the server gave
+  /// them.
   private func library(_ field: SmartRules.Field) -> [String]? {
     let names: [String]? =
       switch field {

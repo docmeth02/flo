@@ -38,6 +38,18 @@ enum CollectionDownload {
   @MainActor static func start(
     _ playlist: Playlist, underway: (String) -> Bool = { _ in false }
   ) async -> Outcome {
+    // A smart playlist with songs here is brought to the songs that match
+    // now, which also takes out those that left.
+    if playlist.isSmart,
+      !DownloadStore.downloadedMediaFileIds(collectionId: playlist.id).isEmpty
+    {
+      switch await PlaylistSync.shared.update(playlist) {
+      case .started: return .ready
+      case .updated, .upToDate, .empty: return .downloaded
+      case .unavailable, .notSaved: return .unavailable
+      case .superseded: return .underway
+      }
+    }
     let outcome = await start(Album(from: playlist), underway: underway) { album, complete in
       var playlist = playlist
       playlist.songs = album.songs

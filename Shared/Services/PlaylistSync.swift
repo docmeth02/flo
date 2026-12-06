@@ -33,7 +33,7 @@ import Foundation
       /// The smart playlists this account downloaded or updated: the only
       /// ones the daily run touches.
       var enrolled: Set<String> = []
-      /// When the daily run last got the server's playlists.
+      /// When the daily run last had the server's answer for every playlist.
       var checkedAt: Date?
       /// The media ids, in the server's order, each update works towards,
       /// by playlist id.
@@ -81,8 +81,30 @@ import Foundation
     case empty
     /// The target could not be kept on disk, so nothing was started.
     case notSaved
-    /// A logout, a removal or a newer update meanwhile.
+    /// Nothing to do: no downloaded smart playlist, or a logout, a removal
+    /// or a newer update meanwhile.
     case superseded
+
+    /// What its screen tells the user, nil for nothing.
+    var message: String? {
+      switch self {
+      case .started: "Updating the download"
+      case .updated: "Download updated"
+      case .upToDate: "Already up to date"
+      case .unavailable: .notAvailableOffline
+      case .empty: "No songs match now"
+      case .notSaved: "Could not start the update"
+      case .superseded: nil
+      }
+    }
+  }
+
+  /// What a downloaded smart playlist's screen says about its download.
+  enum Notice: Equatable {
+    /// The songs of an update are arriving.
+    case updating
+    /// It differs from the songs that match now: its Update is offered.
+    case differs(Drift)
   }
 
   /// How a download differs from the server's list.
@@ -93,6 +115,14 @@ import Foundation
     let gone: Int
 
     var isEmpty: Bool { new == 0 && gone == 0 }
+
+    /// "3 new · 2 no longer match", without a side that is zero.
+    var text: String {
+      [
+        new > 0 ? "\(new) new" : nil,
+        gone > 0 ? "\(gone) no longer \(gone == 1 ? "matches" : "match")" : nil,
+      ].compactMap { $0 }.joined(separator: " · ")
+    }
 
     /// `server` are the list's media ids, `here` the download's; a song the
     /// list holds twice counts once.
@@ -117,7 +147,8 @@ import Foundation
   /// Bumped per playlist by every update and by what ends one, so an answer
   /// that comes late does nothing.
   private var generations: [String: Int] = [:]
-  private var isChecking = false
+  /// A daily run is waiting or under way.
+  private(set) var isChecking = false
   private var observers: Set<AnyCancellable> = []
 
   init(store: JSONFile<State>, environment: Environment) {
@@ -227,6 +258,23 @@ import Foundation
   }
 
   func isPending(_ playlistId: String) -> Bool { pending.contains(playlistId) }
+
+  /// What the playlist's screen says of its download: `listed` are the songs
+  /// the server gave it (nil while it has not), `here` the media ids of its
+  /// download. Nothing for an ordinary playlist, without a download, during
+  /// a first download, and for a list without songs, which an update would
+  /// leave alone. A song that failed for good ends the wait, so the Update
+  /// asks again.
+  func notice(
+    for playlistId: String, isSmart: Bool, listed: [Song]?, here: Set<String>,
+    status: DownloadSession.Status
+  ) -> Notice? {
+    guard isSmart, !here.isEmpty else { return nil }
+    if isPending(playlistId), status != .failed { return .updating }
+    guard status == .idle || status == .failed, let listed, !listed.isEmpty else { return nil }
+    let drift = Drift(server: listed.map(\.mediaFileId), here: here)
+    return drift.isEmpty ? nil : .differs(drift)
+  }
 
   // MARK: - Settling
 
@@ -369,8 +417,11 @@ extension PlaylistSync.Environment {
     queue: { playlist, songs in
       // A row without its file would count as here and never download.
       DownloadStore.dropRowsWithoutFiles(collectionId: playlist.id)
-      DownloadSession.shared.cancel(
-        collectionId: playlist.id, keeping: Set(songs.map(\.mediaFileId)))
+      let wanted = Set(songs.map(\.mediaFileId))
+      DownloadSession.shared.cancel(collectionId: playlist.id, keeping: wanted)
+      // Nothing missing: no record, cover or job needs writing again.
+      guard !wanted.isSubset(of: DownloadStore.downloadedMediaFileIds(collectionId: playlist.id))
+      else { return }
       var listed = playlist
       listed.songs = songs
       DownloadSession.shared.enqueue(listed, complete: true)

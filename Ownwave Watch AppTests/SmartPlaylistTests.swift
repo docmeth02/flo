@@ -325,6 +325,46 @@ final class SmartRulesTests: XCTestCase {
     XCTAssertTrue(PlaylistSync.Drift(server: ["a", "a"], here: ["a"]).isEmpty)
   }
 
+  func testSaysWhatAnUpdateWouldChange() {
+    typealias Drift = PlaylistSync.Drift
+    XCTAssertEqual(
+      Drift(server: ["a", "b", "c"], here: ["c", "x", "y"]).text, "2 new · 2 no longer match")
+    XCTAssertEqual(Drift(server: ["a"], here: ["a", "x"]).text, "1 no longer matches")
+    XCTAssertEqual(Drift(server: ["a", "b"], here: ["a"]).text, "1 new")
+  }
+
+  /// What a playlist's screen says of its download.
+  func testTellsAScreenWhenAnUpdateIsOffered() async {
+    let sync = makeSync()
+    let listed = ["a", "b"].map { Song.fixture("row-\($0)", mediaFileId: $0) }
+    func notice(
+      smart: Bool = true, listed: [Song]?, here: Set<String> = ["a", "x"],
+      _ status: DownloadSession.Status = .idle
+    ) -> PlaylistSync.Notice? {
+      sync.notice(for: "p", isSmart: smart, listed: listed, here: here, status: status)
+    }
+    let differs = PlaylistSync.Notice.differs(.init(server: ["a", "b"], here: ["a", "x"]))
+    XCTAssertEqual(notice(listed: listed), differs)
+    // A song that failed for good: Update asks again.
+    XCTAssertEqual(notice(listed: listed, .failed), differs)
+
+    XCTAssertNil(notice(smart: false, listed: listed))
+    XCTAssertNil(notice(listed: listed, here: []))
+    XCTAssertNil(notice(listed: listed, here: ["a", "b"]))
+    // Not asked yet, and a list without songs, which an update leaves alone.
+    XCTAssertNil(notice(listed: nil))
+    XCTAssertNil(notice(listed: []))
+    // A first download is no update.
+    XCTAssertNil(notice(listed: listed, .downloading(percent: 10)))
+
+    download("a", "x")
+    world.server["p"] = ["a", "b"]
+    await sync.update(playlist)
+    XCTAssertEqual(notice(listed: listed, .downloading(percent: 0)), .updating)
+    XCTAssertEqual(notice(listed: listed), .updating)
+    XCTAssertEqual(notice(listed: listed, .failed), differs)
+  }
+
   /// The songs that left go only once every new one is on the device.
   func testRemovesOnlyAfterEverythingArrived() async {
     download("a", "b")
@@ -568,18 +608,17 @@ final class SmartRulesTests: XCTestCase {
     for id in ["p", "plain", "gone"] { sync.enrol(id) }
 
     sync.checkIfDue()
-    await until { !world.queued.isEmpty }
-    await settle()
+    await until { !sync.isChecking }
     XCTAssertEqual(world.queued, [["b"]])
 
     // Not again within the day, then again after it.
     world.server["p"] = ["c"]
     sync.checkIfDue()
-    await settle()
+    await until { !sync.isChecking }
     XCTAssertEqual(world.queued.count, 1)
     world.now += PlaylistSync.checkInterval
     sync.checkIfDue()
-    await until { world.queued.count == 2 }
+    await until { !sync.isChecking }
     XCTAssertEqual(world.queued.last, ["c"])
   }
 
@@ -592,22 +631,22 @@ final class SmartRulesTests: XCTestCase {
 
     world.enabled = false
     sync.checkIfDue()
-    await settle()
+    await until { !sync.isChecking }
     world.enabled = true
     world.reachable = false
     sync.checkIfDue()
-    await settle()
+    await until { !sync.isChecking }
     XCTAssertTrue(world.queued.isEmpty)
 
     // A list that could not be read does not use up the day.
     world.reachable = true
     world.lists = .failure(World.Failure())
     sync.checkIfDue()
-    await settle()
+    await until { !sync.isChecking }
     XCTAssertTrue(world.queued.isEmpty)
     world.lists = .success([playlist])
     sync.checkIfDue()
-    await until { !world.queued.isEmpty }
+    await until { !sync.isChecking }
     XCTAssertEqual(world.queued, [["b"]])
   }
 
@@ -625,13 +664,12 @@ final class SmartRulesTests: XCTestCase {
     sync.enrol("z")
 
     sync.checkIfDue()
-    await until { !world.queued.isEmpty }
-    await settle()
+    await until { !sync.isChecking }
     XCTAssertEqual(world.queued, [["y"]])
 
     world.server["p"] = ["b"]
     sync.checkIfDue()
-    await until { world.queued.count == 3 }
+    await until { !sync.isChecking }
     XCTAssertEqual(Set(world.queued), [["y"], ["b"]])
   }
 }

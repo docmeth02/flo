@@ -31,9 +31,7 @@ enum DownloadStore {
     guard
       let localPath = CoreDataManager.shared.getRecordByKey(
         entity: SongEntity.self, key: \SongEntity.mediaFileId, value: id
-      ).compactMap(\.fileURL).first(where: {
-        !$0.isEmpty && LocalFileManager.shared.fileExists(fileName: $0)
-      })
+      ).first(where: hasFile)?.fileURL
     else { return nil }
 
     return LocalFileManager.shared.fileURL(for: localPath)
@@ -83,29 +81,6 @@ enum DownloadStore {
       entity: SongEntity.self, key: \SongEntity.albumId, value: id, limit: 1)
 
     return songs.first?.id?.hasPrefix(playlistSongPrefix) ?? false
-  }
-
-  static func updatePlaylistPositions(playlistId: String, songs: [Song]) {
-    let existing = CoreDataManager.shared.getRecordByKey(
-      entity: SongEntity.self, key: \SongEntity.albumId, value: playlistId)
-
-    guard !existing.isEmpty else { return }
-
-    var changed = false
-
-    for (index, song) in songs.enumerated() where song.id.hasPrefix(playlistSongPrefix) {
-      guard let entity = existing.first(where: { $0.id == song.id }) else { continue }
-
-      let position = Int32(index)
-      if entity.position != position {
-        entity.position = position
-        changed = true
-      }
-    }
-
-    if changed {
-      CoreDataManager.shared.saveRecord()
-    }
   }
 
   /// The album's downloaded cover, if one is on disk.
@@ -283,8 +258,9 @@ enum DownloadStore {
     return albums.subtracting(inUse).map { coverPath(id: $0) }
   }
 
-  /// Puts a downloaded playlist's songs in `order` (media ids); a song not
-  /// in it keeps its place after them.
+  /// Puts a downloaded playlist's songs in `order` (media ids), a song the
+  /// order names twice at its first place and one it does not name after
+  /// them.
   static func setPlaylistPositions(playlistId: String, order: [String]) {
     let place = Dictionary(order.enumerated().map { ($1, $0) }) { first, _ in first }
     let rows = CoreDataManager.shared.getRecordByKey(

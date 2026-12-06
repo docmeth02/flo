@@ -90,13 +90,6 @@ extension Playlist {
 
   var isOwned: Bool { isOwned(by: AuthService.shared.signedInUserId) }
 
-  /// The playlist under another name.
-  func renamed(_ name: String) -> Playlist {
-    var renamed = self
-    renamed.name = name
-    return renamed
-  }
-
   /// Whether its rules can be changed here: its owner's, understood by the
   /// editor, and not a file's that the server reads again.
   var hasEditableRules: Bool { isOwned && !isImported && rules?.tree != nil }

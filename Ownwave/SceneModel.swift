@@ -112,8 +112,9 @@ final class SceneModel: ObservableObject {
   /// Opens Now Playing on the player, or with `queue` on Up Next, in place
   /// of Settings.
   func showNowPlaying(queue: Bool = false) {
+    // An editor with a draft is left only through its Cancel or Save.
+    guard editing == nil else { return }
     isSettingsPresented = false
-    editing = nil
     showsQueue = queue
     isNowPlayingPresented = true
   }
@@ -235,15 +236,7 @@ final class SceneModel: ObservableObject {
   /// Brings a smart playlist's download to the songs the server lists now.
   func update(_ playlist: Playlist) {
     Task {
-      switch await PlaylistSync.shared.update(playlist) {
-      case .started: show("Updating the download")
-      case .updated: show("Download updated")
-      case .upToDate: show("Already up to date")
-      case .unavailable: show(.notAvailableOffline)
-      case .empty: show("No songs match now. The download stays as it is.")
-      case .notSaved: show("Could not start the update")
-      case .superseded: break
-      }
+      if let message = await PlaylistSync.shared.update(playlist).message { show(message) }
     }
   }
 

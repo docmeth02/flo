@@ -51,7 +51,7 @@ struct PlaylistView: View {
               cover: CoverArt(albumId: current.id, artId: current.artId, radius: 14),
               title: current.name)
             meta.padding(.top, 6)
-            details(current).padding(.top, 10)
+            details(current, top: 10)
             actions.padding(.top, 18)
             updateBanner.padding(.top, 18)
           }
@@ -69,7 +69,7 @@ struct PlaylistView: View {
                 .font(.heroTitle)
                 .multilineTextAlignment(.center)
               meta
-              details(current).padding(.top, 6)
+              details(current, top: 6)
             }
             actions
             updateBanner
@@ -95,12 +95,13 @@ struct PlaylistView: View {
     .task(id: loader.reloads) {
       await loader.load { albumViewModel.loadSongs(of: current) }
       #if DEBUG
-        runDebugAction()
+        Self.runDebugAction(scene: scene, playlist: loaded)
       #endif
     }
-    // What the server builds it from changed.
+    // What the server builds it from changed. Its date says nothing: the
+    // server stamps a smart playlist each time it builds it.
     .onChange(of: current.rules) { loader.reload() }
-    .onChange(of: current.updatedAt) { loader.reload() }
+    .onChange(of: current.isSmart ? "" : current.updatedAt) { loader.reload() }
     .onAppear { refreshDownload() }
     .onChange(of: isGone) { leaveIfGone() }
     .onReceive(downloads.downloadFinished) { id in
@@ -119,31 +120,32 @@ struct PlaylistView: View {
 
   /// "Smart · 25 songs · 1 h 38 min" for a smart playlist.
   private var meta: some View {
-    let meta = current.meta(loaded: loader.songs)
-    return PlaylistLine(
-      text: current.isSmart ? "Smart" + meta.dropFirst("Playlist".count) : meta,
-      isSmart: current.isSmart
-    )
-    .font(.rowSubtitle)
-    .foregroundStyle(palette.secondary)
-    .lineLimit(1)
+    PlaylistLine(text: current.meta(loaded: loader.songs), isSmart: current.isSmart)
+      .font(.rowSubtitle)
+      .foregroundStyle(palette.secondary)
+      .lineLimit(1)
   }
 
   /// A smart playlist's rules, and why they cannot be edited here; a note
-  /// for a download whose playlist the server no longer has.
-  @ViewBuilder private func details(_ current: Playlist) -> some View {
-    let alignment: TextAlignment = isWide ? .leading : .center
-    VStack(alignment: isWide ? .leading : .center, spacing: 6) {
-      if let rules = current.rules {
-        SmartRulesText(playlist: current, rules: rules).multilineTextAlignment(alignment)
+  /// for a download whose playlist the server no longer has. Nothing, and no
+  /// room taken, for any other playlist.
+  @ViewBuilder private func details(_ current: Playlist, top: CGFloat) -> some View {
+    let isKeptDownload = isGone && stored != nil
+    if current.isSmart || isKeptDownload {
+      let alignment: TextAlignment = isWide ? .leading : .center
+      VStack(alignment: isWide ? .leading : .center, spacing: 6) {
+        if let rules = current.rules {
+          SmartRulesText(playlist: current, rules: rules).multilineTextAlignment(alignment)
+        }
+        if isKeptDownload {
+          Text("No longer on your server. This download stays until you remove it.")
+            .multilineTextAlignment(alignment)
+        }
       }
-      if isGone, stored != nil {
-        Text("No longer on your server. This download stays until you remove it.")
-          .multilineTextAlignment(alignment)
-      }
+      .font(.meta)
+      .foregroundStyle(palette.secondary)
+      .padding(.top, top)
     }
-    .font(.meta)
-    .foregroundStyle(palette.secondary)
   }
 
   private var actions: some View {
@@ -152,36 +154,25 @@ struct PlaylistView: View {
 
   // MARK: - Update
 
-  /// How its download differs from the songs that match now: for a smart
-  /// playlist with a download, once the server gave its list.
-  private var drift: PlaylistSync.Drift? {
-    guard current.isSmart, let download, loader.isListed else { return nil }
-    let drift = PlaylistSync.Drift(server: loader.songs.map(\.mediaFileId), here: download)
-    return drift.isEmpty ? nil : drift
-  }
-
   /// "3 new · 2 no longer match" with Update, or "Updating" while the songs
   /// of an update arrive.
   @ViewBuilder private var updateBanner: some View {
-    let status = downloads.status(collectionId: playlist.id)
-    // A song that failed for good ends the wait: Update asks again. A first
-    // download is no update, and its own button shows how far it is.
-    let isUpdating = sync.isPending(playlist.id) && status != .failed
-    let drift = status == .idle || status == .failed ? drift : nil
-    if isUpdating || drift != nil {
+    let notice = sync.notice(
+      for: playlist.id, isSmart: current.isSmart, listed: loader.isListed ? loader.songs : nil,
+      here: download ?? [], status: downloads.status(collectionId: playlist.id))
+    if let notice {
       HStack(spacing: 12) {
-        if isUpdating {
+        switch notice {
+        case .updating:
           Text("Updating")
           Spacer(minLength: 0)
           ProgressView()
-        } else if let drift {
-          let parts = [(drift.new, "new"), (drift.gone, "no longer match")]
-            .filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }
+        case .differs(let drift):
           // On one line, else a line each in a narrow column.
           ViewThatFits(in: .horizontal) {
-            Text(parts.joined(separator: " · ")).fixedSize()
+            Text(drift.text).fixedSize()
             VStack(alignment: .leading, spacing: 2) {
-              ForEach(parts, id: \.self) { Text($0) }
+              ForEach(drift.text.components(separatedBy: " · "), id: \.self) { Text($0) }
             }
           }
           Spacer(minLength: 0)
@@ -369,29 +360,3 @@ private struct PlaylistTrackRow: View {
     .songActions(menu, play: play)
   }
 }
-
-#if DEBUG
-  extension PlaylistView {
-    /// FLO_DEBUG_SMART_DRIFT=<new>:<gone>: the download as if it lacked the
-    /// first <new> songs listed and held <gone> songs that left.
-    fileprivate static func debugDownload(of songs: [Song]) -> Set<String>? {
-      guard let value = ProcessInfo.processInfo.environment["FLO_DEBUG_SMART_DRIFT"] else {
-        return nil
-      }
-      let counts = value.split(separator: ":").compactMap { Int($0) }
-      guard counts.count == 2 else { return nil }
-      return Set(songs.dropFirst(counts[0]).map(\.mediaFileId))
-        .union((0..<counts[1]).map { "gone-\($0)" })
-    }
-
-    /// FLO_DEBUG_SMART_ACTION=download|update: taps Download or Update once
-    /// the songs are loaded.
-    fileprivate func runDebugAction() {
-      switch ProcessInfo.processInfo.environment["FLO_DEBUG_SMART_ACTION"] {
-      case "download": scene.download(loaded)
-      case "update": scene.update(current)
-      default: break
-      }
-    }
-  }
-#endif

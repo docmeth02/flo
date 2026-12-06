@@ -270,22 +270,10 @@ final class DownloadSession: NSObject, ObservableObject {
     for job in jobs where job.collectionId == collection.id { submit(job) }
   }
 
-  /// Drops the collection's jobs; a file arriving for one is discarded.
-  func cancel(collectionId: String) {
-    let ids = jobs.filter { $0.collectionId == collectionId }.map(\.id)
-    guard !ids.isEmpty else { return }
-    for id in ids {
-      tasks.removeValue(forKey: id)?.cancel()
-      retries.removeValue(forKey: id)?.cancel()
-    }
-    jobs.removeAll { $0.collectionId == collectionId }
-    batches[collectionId] = nil
-    store.save(jobs)
-  }
-
-  /// Drops the collection's jobs for songs other than `keeping` (media ids):
-  /// a song that left a smart playlist must not arrive after all.
-  func cancel(collectionId: String, keeping: Set<String>) {
+  /// Drops the collection's jobs, but for the songs in `keeping` (media
+  /// ids); a file arriving for a dropped one is discarded. A smart playlist's
+  /// update keeps the songs it still lists, so one that left never arrives.
+  func cancel(collectionId: String, keeping: Set<String> = []) {
     let ids = jobs.filter { $0.collectionId == collectionId && !keeping.contains($0.mediaFileId) }
       .map(\.id)
     guard !ids.isEmpty else { return }
@@ -295,6 +283,7 @@ final class DownloadSession: NSObject, ObservableObject {
     }
     jobs.removeAll { ids.contains($0.id) }
     batches[collectionId]?.subtract(ids)
+    if batches[collectionId]?.isEmpty == true { batches[collectionId] = nil }
     store.save(jobs)
   }
 

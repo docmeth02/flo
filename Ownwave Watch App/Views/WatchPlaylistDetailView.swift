@@ -25,19 +25,12 @@ struct WatchPlaylistDetailView: View {
     return loaded
   }
 
-  /// "Smart · 25 songs · 98 min" after the mark for a smart playlist.
-  private var meta: String {
-    guard current.isSmart else { return current.meta(loaded: loader.songs) }
-    if loader.songs.isEmpty { return loader.isListed ? "Smart playlist" : current.markedSummary }
-    return "Smart · " + loader.songs.countAndLength
-  }
-
   var body: some View {
     CollectionDetailView(
       collectionId: playlist.id,
       artId: current.artId,
       title: current.name,
-      meta: meta,
+      meta: current.meta(loaded: loader.songs),
       songs: loader.songs,
       trackNumber: { index, _ in index + 1 },
       playable: { Album(from: loadedPlaylist) },
@@ -53,25 +46,17 @@ struct WatchPlaylistDetailView: View {
     .onReceive(DownloadSession.shared.songsRemoved) { id in
       if id == playlist.id { loader.reload() }
     }
-    // Saved again elsewhere: the songs that match may differ.
-    .onChange(of: [AnyHashable(current.rules), AnyHashable(current.updatedAt)]) {
-      loader.reload()
-    }
+    // Saved again elsewhere: the songs that match may differ. A smart
+    // playlist's date says nothing, the server stamps it at each build.
+    .onChange(of: current.rules) { loader.reload() }
+    .onChange(of: current.isSmart ? "" : current.updatedAt) { loader.reload() }
   }
 
   /// Brings the download to the songs that match now and says how it went.
   private func update() async -> String? {
-    switch await PlaylistSync.shared.update(current) {
-    case .started: return "Updating"
-    case .updated: return "Download updated"
-    case .upToDate:
-      // The list shown is older than the one the update was given.
-      loader.reload()
-      return "Already up to date"
-    case .unavailable: return .notAvailableOffline
-    case .empty: return "No songs match now"
-    case .notSaved: return "Could not start the update"
-    case .superseded: return nil
-    }
+    let outcome = await PlaylistSync.shared.update(current)
+    // The list shown is older than the one the update was given.
+    if outcome == .upToDate { loader.reload() }
+    return outcome.message
   }
 }

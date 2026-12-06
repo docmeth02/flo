@@ -227,6 +227,8 @@ struct AppTabs: View {
     .onReceive(scene.requests) { request in
       switch request {
       case .search:
+        // As Settings: an open editor keeps its draft.
+        guard scene.editing == nil else { return }
         scene.closePresentations()
         show(.search)
       case .settings: openSettings()
@@ -371,7 +373,7 @@ struct AppTabs: View {
   /// The widgets' links: `ownwave://nowplaying`, `ownwave://album/<id>`, and
   /// `ownwave://`, which only brings the app forward.
   private func open(_ url: URL) {
-    guard url.scheme == "ownwave" else { return }
+    guard url.scheme == "ownwave", scene.editing == nil else { return }
     switch url.host() {
     case "nowplaying":
       if app.player.nowPlaying != nil { scene.showNowPlaying() }

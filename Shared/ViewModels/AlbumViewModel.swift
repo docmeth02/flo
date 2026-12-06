@@ -97,7 +97,7 @@ class AlbumViewModel: ObservableObject {
         return Self.mergePlaylistSongs(local: local, remote: remote, keepsUnlisted: false)
       }
       let merged = Self.mergePlaylistSongs(local: local, remote: remote)
-      DownloadStore.updatePlaylistPositions(playlistId: id, songs: merged)
+      DownloadStore.setPlaylistPositions(playlistId: id, order: merged.map(\.mediaFileId))
       return merged
     }
   }
@@ -253,7 +253,8 @@ class AlbumViewModel: ObservableObject {
   {
     let account = LibraryCacheManager.shared.generation
     try await LibraryAPI.updatePlaylist(id: playlist.id, name: name, rules: rules)
-    var saved = playlist.renamed(name)
+    var saved = playlist
+    saved.name = name
     saved.rules = rules
     return try await listed(saved, account: account)
   }
@@ -261,7 +262,9 @@ class AlbumViewModel: ObservableObject {
   @MainActor func rename(_ playlist: Playlist, to name: String) async throws {
     let account = LibraryCacheManager.shared.generation
     try await LibraryAPI.updatePlaylist(id: playlist.id, name: name)
-    _ = try await listed(playlist.renamed(name), account: account, evaluates: false)
+    var renamed = playlist
+    renamed.name = name
+    _ = try await listed(renamed, account: account, evaluates: false)
   }
 
   /// Deletes the playlist on the server, and with it its pin and its
