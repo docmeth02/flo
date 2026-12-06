@@ -172,7 +172,9 @@ struct PlaylistRow<Trailing: View>: View {
         .frame(width: 46, height: 46)
       VStack(alignment: .leading, spacing: 2) {
         Text(playlist.name).font(.rowTitle).foregroundStyle(palette.text)
-        Text(playlist.summary).font(.rowSubtitle).foregroundStyle(palette.secondary)
+        PlaylistLine(text: playlist.markedSummary, isSmart: playlist.isSmart)
+          .font(.rowSubtitle)
+          .foregroundStyle(palette.secondary)
       }
       .lineLimit(1)
       Spacer(minLength: 0)
@@ -180,6 +182,60 @@ struct PlaylistRow<Trailing: View>: View {
     }
     .padding(.vertical, 8)
     .contentShape(Rectangle())
+  }
+}
+
+/// A line about a playlist. A smart playlist's starts with "Smart", which
+/// shows in the accent after the mark.
+struct PlaylistLine: View {
+  let text: String
+  let isSmart: Bool
+
+  @Environment(\.palette) private var palette
+
+  private static let smart = "Smart"
+
+  var body: some View {
+    if isSmart, text.hasPrefix(Self.smart) {
+      HStack(spacing: 5) {
+        Image(systemName: Glyph.smartPlaylist)
+          .foregroundStyle(palette.accent)
+          .accessibilityHidden(true)
+        Text(
+          "\(Text(Self.smart).foregroundStyle(palette.accent))\(text.dropFirst(Self.smart.count))")
+      }
+    } else {
+      Text(text)
+    }
+  }
+}
+
+/// The first row of the playlists: opens the editor on a new smart
+/// playlist, which needs the server.
+struct NewSmartPlaylistRow: View {
+  @EnvironmentObject private var scene: SceneModel
+  @ObservedObject private var connectivity = ConnectivityMonitor.shared
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    Button {
+      scene.newSmartPlaylist()
+    } label: {
+      HStack(spacing: 12) {
+        GlyphTile(systemImage: "plus", radius: 7).frame(width: 46, height: 46)
+        VStack(alignment: .leading, spacing: 2) {
+          Text("New Smart Playlist").font(.rowTitle).foregroundStyle(palette.accent)
+          Text("Rules pick the songs").font(.rowSubtitle).foregroundStyle(palette.secondary)
+        }
+        .lineLimit(1)
+        Spacer(minLength: 0)
+      }
+      .padding(.vertical, 8)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .disabled(!connectivity.canReachServer)
+    .opacity(connectivity.canReachServer ? 1 : 0.45)
   }
 }
 

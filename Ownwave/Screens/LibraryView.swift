@@ -143,26 +143,30 @@ struct LibraryView: View {
         }
       }
     case .playlists:
-      listed(
-        albumViewModel.state(.playlists), isEmpty: albumViewModel.playlists.isEmpty,
-        empty: "No playlists yet"
-      ) {
-        let playlists = sortedPlaylists
+      // New Smart Playlist heads the list, also while it has no playlists.
+      let playlists = sortedPlaylists
+      if !playlists.isEmpty {
         ListHeader(
           count: counted(playlists.count, "playlist"),
           orders: PlaylistOrder.allCases.map { ($0, $0.label) }, order: $playlistOrder)
-        LazyPlatter(count: playlists.count) {
-          ForEach(Array(playlists.enumerated()), id: \.element.id) { index, playlist in
-            NavigationLink(value: Route.playlist(playlist)) {
-              PlaylistRow(playlist: playlist) { Chevron() }
-            }
-            .buttonStyle(.plain)
-            .itemMenu(.playlist(playlist))
-            .platterRow(index)
-          }
-        }
-        ListFooter("Playlists you make in Navidrome show up here.")
       }
+      LazyPlatter(count: playlists.count + 1) {
+        NewSmartPlaylistRow().platterRow(0)
+        ForEach(Array(playlists.enumerated()), id: \.element.id) { index, playlist in
+          NavigationLink(value: Route.playlist(playlist)) {
+            PlaylistRow(playlist: playlist) { Chevron() }
+          }
+          .buttonStyle(.plain)
+          .itemMenu(.playlist(playlist))
+          .platterRow(index + 1)
+        }
+      }
+      if playlists.isEmpty {
+        placeholder(albumViewModel.state(.playlists), empty: "No playlists yet")
+      }
+      ListFooter(
+        "Your server builds a smart playlist from its rules.\n"
+          + "Other playlists you make in Navidrome show up here too.")
     case .radios:
       listed(
         radios.state, isEmpty: radios.radios.isEmpty, empty: "No radios on the server"
@@ -307,9 +311,14 @@ struct LibraryView: View {
           }
           .buttonStyle(.plain)
         }
+        let playlists = Dictionary(
+          albumViewModel.playlists.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         ForEach(Array(albums.enumerated()), id: \.element.id) { index, album in
-          DownloadRow(album: album, songCount: songCounts[album.id, default: 0])
-            .platterRow(cachedRows + index)
+          DownloadRow(
+            album: album, playlist: album.isPlaylist ? playlists[album.id] : nil,
+            songCount: songCounts[album.id, default: 0]
+          )
+          .platterRow(cachedRows + index)
         }
       }
       // The setting, not the files: earlier downloads keep their bitrate.
@@ -326,18 +335,23 @@ struct LibraryView: View {
     if !isEmpty {
       rows()
     } else {
-      Group {
-        if state.isLoading {
-          StateView(kind: .loading)
-        } else if state.failed {
-          StateView(
-            kind: .error("The server could not be reached.", retry: { Task { await refresh() } }))
-        } else {
-          StateView(kind: .empty(empty), systemImage: chip.systemImage)
-        }
-      }
-      .pagePlaceholder()
+      placeholder(state, empty: empty)
     }
+  }
+
+  /// An empty list's loading, failed or empty state.
+  private func placeholder(_ state: ListState, empty: String) -> some View {
+    Group {
+      if state.isLoading {
+        StateView(kind: .loading)
+      } else if state.failed {
+        StateView(
+          kind: .error("The server could not be reached.", retry: { Task { await refresh() } }))
+      } else {
+        StateView(kind: .empty(empty), systemImage: chip.systemImage)
+      }
+    }
+    .pagePlaceholder()
   }
 
   /// Shows the chip's list from the cache at once and reloads it unless it
@@ -358,6 +372,8 @@ struct LibraryView: View {
       albumViewModel.fetch(.artists)
     case .downloads:
       albumViewModel.fetchDownloadedAlbums()
+      // A downloaded playlist the list knows opens as a playlist.
+      albumViewModel.fetch(.playlists)
       songCounts = DownloadStore.downloadedSongCounts()
       cachedSongs = StreamCacheManager.shared.getCachedSongs()
       measureDownloads()
@@ -388,6 +404,9 @@ struct LibraryView: View {
 /// it downloads, and a failure a tap retries.
 private struct DownloadRow: View {
   let album: Album
+  /// The playlist a downloaded playlist is, when the playlists list knows
+  /// it: its screen offers a smart playlist's Update.
+  let playlist: Playlist?
   let songCount: Int
 
   @EnvironmentObject private var scene: SceneModel
@@ -406,12 +425,14 @@ private struct DownloadRow: View {
         } label: {
           row
         }
+      } else if let playlist {
+        NavigationLink(value: Route.playlist(playlist)) { row }
       } else {
         NavigationLink(value: Route.album(album)) { row }
       }
     }
     .buttonStyle(.plain)
-    .itemMenu(.album(album))
+    .itemMenu(playlist.map(MenuTarget.playlist) ?? .album(album))
   }
 
   private var row: some View {
