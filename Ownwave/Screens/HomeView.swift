@@ -539,6 +539,12 @@ private struct PinLink: View {
   private var row: some View {
     HStack(spacing: 10) {
       art
+      if case .playlist(let playlist) = target, playlist.isSmart {
+        Image(systemName: Glyph.smartPlaylist)
+          .font(.rowSubtitle.weight(.semibold))
+          .foregroundStyle(palette.accent)
+          .accessibilityLabel("Smart")
+      }
       Text(target.title)
         .font(.rowSubtitle.weight(.semibold))
         .foregroundStyle(palette.text)
@@ -608,9 +614,15 @@ private struct ShelfTile: View {
         Text(target.title)
           .font(.rowSubtitle.weight(.semibold))
           .foregroundStyle(palette.text)
-        Text(subtitle)
-          .font(.meta)
-          .foregroundStyle(palette.secondary)
+        Group {
+          if case .playlist(let playlist) = target {
+            PlaylistLine(text: playlist.markedSummary, isSmart: playlist.isSmart)
+          } else {
+            Text("Internet radio")
+          }
+        }
+        .font(.meta)
+        .foregroundStyle(palette.secondary)
       }
       .lineLimit(1)
     }
@@ -623,10 +635,5 @@ private struct ShelfTile: View {
       CoverArt(albumId: playlist.id, artId: playlist.artId, radius: Self.radius)
     default: GlyphTile(systemImage: Glyph.radio, radius: Self.radius)
     }
-  }
-
-  private var subtitle: String {
-    if case .playlist(let playlist) = target { return playlist.summary }
-    return "Internet radio"
   }
 }

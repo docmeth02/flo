@@ -373,7 +373,7 @@ extension CarPlayController {
 
   private func playlistRow(_ playlist: Playlist) -> CPListItem {
     let item = CPListItem(
-      text: playlist.name, detailText: playlist.summary,
+      text: playlist.name, detailText: playlist.markedSummary,
       image: images.tile(Glyph.playlist, size: CarPlayImages.rowSize))
     item.accessoryType = .disclosureIndicator
     item.handler = { [weak self] _, completion in

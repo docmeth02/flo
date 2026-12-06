@@ -75,6 +75,9 @@ struct CollectionActions: View {
     .onReceive(downloads.downloadFinished) { id in
       if id == collection.id { refreshDownloadState() }
     }
+    .onReceive(downloads.songsRemoved) { id in
+      if id == collection.id { refreshDownloadState() }
+    }
   }
 
   @ViewBuilder private var shuffleButton: some View {
@@ -124,6 +127,11 @@ struct CollectionActions: View {
     case .failed: return .failed
     case .idle: break
     }
+    // A smart playlist's download is a snapshot that its screen updates, so
+    // songs that match since do not make it a missing download.
+    if case .playlist(let playlist) = target, playlist.isSmart, !downloadedIds.isEmpty {
+      return .done
+    }
     // Unknown until the songs are loaded.
     guard !collection.songs.isEmpty else { return .none }
     let missing = collection.songs.contains { !downloadedIds.contains($0.playbackID) }
@@ -143,7 +151,12 @@ struct CollectionActions: View {
     case .downloading(let percent):
       Menu {
         Button("Cancel Download", systemImage: "xmark", role: .destructive) {
-          downloads.cancel(collectionId: collection.id)
+          // A playlist's update ends with its download.
+          if case .playlist(let playlist) = target {
+            scene.cancelDownload(of: playlist)
+          } else {
+            downloads.cancel(collectionId: collection.id)
+          }
         }
       } label: {
         DownloadRing(percent: percent)
