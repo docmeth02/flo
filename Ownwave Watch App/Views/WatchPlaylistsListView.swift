@@ -29,7 +29,7 @@ struct WatchPlaylistsListView: View {
         }
       }
       if playlists.count < LibraryHint.shortList {
-        LibraryHint("Playlists you make in Navidrome show up here.")
+        LibraryHint("Playlists you make on your iPhone or in Navidrome show up here.")
       }
     }
     .navigationDestination(item: $openedPlaylist) { WatchPlaylistDetailView(playlist: $0) }

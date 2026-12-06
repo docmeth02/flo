@@ -10,9 +10,12 @@ import SwiftUI
 /// shade. The caller supplies the download and removal calls, which differ
 /// between albums and playlists.
 struct CollectionDetailView: View {
-  /// What a smart playlist's screen adds: its download is a snapshot that
-  /// `update` brings to the songs the server lists now.
-  struct Smart {
+  /// What a playlist's screen adds to an album's: its download is a snapshot
+  /// that `update` brings to the songs the server lists now.
+  struct PlaylistParts {
+    /// Built by the server from rules: its meta line carries the mark, and
+    /// an empty list means nothing matches.
+    let isSmart: Bool
     /// The songs shown are the server's list, not only the download.
     let isListed: Bool
     /// Runs the playlist's Update and says what to show.
@@ -52,7 +55,7 @@ struct CollectionDetailView: View {
   /// Starts the download and says what to show about it.
   let onDownload: () async -> String?
   let onRemove: () -> Void
-  var smart: Smart?
+  var playlist: PlaylistParts?
 
   @Environment(\.showPlayer) private var showPlayer
   @State private var downloaded = false
@@ -70,7 +73,9 @@ struct CollectionDetailView: View {
 
   private var downloadState: DownloadControl.State {
     let status = downloads.status(collectionId: collectionId)
-    if case .downloading(let percent) = status { return .downloading(percent: percent) }
+    if case .downloading(let percent) = status {
+      return notice == .updating ? .updating(percent: percent) : .downloading(percent: percent)
+    }
     // Songs the iPhone is still sending are on their way, not missing.
     if phone.isReceiving(collectionId: collectionId) {
       return .receiving(
@@ -78,25 +83,27 @@ struct CollectionDetailView: View {
     }
     if status == .failed { return .failed }
     // An interrupted download leaves some tracks behind; offer the rest. A
-    // smart playlist's songs missing here are new ones, which Update brings.
-    if downloaded && smart == nil && missingTrackCount > 0 {
+    // playlist's songs missing here are new ones, which Update brings.
+    if downloaded && playlist == nil && missingTrackCount > 0 {
       return .partial(missing: missingTrackCount)
     }
     return downloaded ? .done : .none
   }
 
-  /// How a smart playlist's download differs from the songs the server lists
-  /// now; nil while it matches, or an update or download is under way.
-  private var drift: PlaylistSync.Drift? {
+  /// What a playlist's download shows besides its state: how it differs
+  /// from the songs the server lists now, or that an update's songs are
+  /// arriving. Nil for an album, and while a first download or a send from
+  /// the iPhone is under way.
+  private var notice: PlaylistSync.Notice? {
     #if DEBUG
-      if smart != nil, let drift = Self.debugDrift { return drift }
+      if playlist != nil, let drift = Self.debugDrift { return .differs(drift) }
     #endif
-    guard let smart, downloaded, !phone.isReceiving(collectionId: collectionId),
-      case .differs(let drift) = sync.notice(
-        for: collectionId, isSmart: true, listed: smart.isListed ? songs : nil,
-        here: downloadedIds, status: downloads.status(collectionId: collectionId))
-    else { return nil }
-    return drift
+    guard let playlist, downloaded, !phone.isReceiving(collectionId: collectionId) else {
+      return nil
+    }
+    return sync.notice(
+      for: collectionId, isSmart: playlist.isSmart, listed: playlist.isListed ? songs : nil,
+      here: downloadedIds, status: downloads.status(collectionId: collectionId))
   }
 
   var body: some View {
@@ -112,7 +119,7 @@ struct CollectionDetailView: View {
             .lineLimit(2)
             .multilineTextAlignment(.center)
           if !meta.isEmpty {
-            MarkedText(meta, mark: smart == nil ? nil : Glyph.smartPlaylist)
+            MarkedText(meta, mark: playlist?.isSmart == true ? Glyph.smartPlaylist : nil)
               .lineLimit(1)
               .minimumScaleFactor(0.8)
           }
@@ -139,8 +146,8 @@ struct CollectionDetailView: View {
         }
         .id(Anchor.actions)
 
-        if let drift {
-          updateRow(drift)
+        if let playlist, case .differs(let drift) = notice {
+          updateRow(drift, of: playlist)
         }
 
         DownloadControl(
@@ -152,7 +159,7 @@ struct CollectionDetailView: View {
           },
           onCancel: {
             downloads.cancel(collectionId: collectionId)
-            if smart != nil { PlaylistSync.shared.stop(collectionId) }
+            if playlist != nil { PlaylistSync.shared.stop(collectionId) }
           },
           onRemove: {
             onRemove()
@@ -160,8 +167,8 @@ struct CollectionDetailView: View {
             downloadedIds = []
           })
 
-        if smart?.isListed == true && songs.isEmpty {
-          Text("No songs match these rules")
+        if let playlist, playlist.isListed, songs.isEmpty {
+          Text(playlist.isSmart ? "No songs match these rules" : "No songs yet")
             .font(.meta)
             .foregroundStyle(Dusk.secondary)
             .padding(.top, 8)
@@ -191,17 +198,18 @@ struct CollectionDetailView: View {
     }
   }
 
-  /// "Update" with what it changes: "3 new · 2 no longer match".
-  private func updateRow(_ drift: PlaylistSync.Drift) -> some View {
+  /// "Update" with what it changes: "3 new · 2 removed", or "3 new · 2 no
+  /// longer match" for a smart playlist.
+  private func updateRow(_ drift: PlaylistSync.Drift, of playlist: PlaylistParts) -> some View {
     return PlatterRows([
       PlatterRows.Row(
-        title: "Update", detail: drift.text(isSmart: true),
+        title: "Update", detail: drift.text(isSmart: playlist.isSmart),
         systemImage: "arrow.down.circle", label: Dusk.fill, wraps: true,
         action: {
-          guard let smart, !isUpdating else { return }
+          guard !isUpdating else { return }
           isUpdating = true
           Task {
-            if let text = await smart.update() { toast = Toast.Message(text: text) }
+            if let text = await playlist.update() { toast = Toast.Message(text: text) }
             isUpdating = false
             refreshDownloadState()
           }

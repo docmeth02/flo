@@ -588,7 +588,12 @@ extension CarPlayController {
 
   // MARK: - Pushed screens
 
+  /// A downloaded playlist the library knows opens as that playlist, as on
+  /// the phone, so it follows its edits.
   func openAlbum(_ album: Album) {
+    if album.isPlaylist, let playlist = albums.playlists.first(where: { $0.id == album.id }) {
+      return openPlaylist(playlist)
+    }
     push(SongListScreen.album(album, controller: self))
   }
 
