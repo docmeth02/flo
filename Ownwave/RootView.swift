@@ -195,6 +195,9 @@ struct AppTabs: View {
           }
         }
       }
+      .sectionActions {
+        Button("New Smart Playlist", systemImage: "plus") { scene.newSmartPlaylist() }
+      }
       .tabPlacement(.sidebarOnly)
       .hidden(!isRegular)
     }
@@ -210,6 +213,8 @@ struct AppTabs: View {
       NowPlayingView()
     }
     .sheet(isPresented: $scene.isSettingsPresented) { settingsSheet }
+    .sheet(item: $scene.editing) { editorSheet($0) }
+    .playlistPrompts()
     // Outside the cover, so Now Playing's menu gets it too.
     .environment(\.openRoute, EnvironmentAction(push))
     .onOpenURL(perform: open)
@@ -266,15 +271,14 @@ struct AppTabs: View {
   /// Settings as a sheet in a regular width window, else pushed. Decided as
   /// it opens: an open Settings stays as it is when the window changes.
   func openSettings() {
+    // One presentation at a time: the sheet cannot open over the cover or
+    // the editor, and pushed Settings would sit under them.
+    scene.closePresentations()
     if isRegular {
-      // One presentation at a time: the sheet cannot open over the cover.
-      scene.isNowPlayingPresented = false
       scene.isSettingsPresented = true
-    } else {
-      // Also from under Now Playing, and once: Settings may already be on
-      // the stack, with Server over it.
-      scene.isNowPlayingPresented = false
-      if paths[shown]?.contains(.settings) != true { push(.settings) }
+    } else if paths[shown]?.contains(.settings) != true {
+      // Once: Settings may already be on the stack, with Server over it.
+      push(.settings)
     }
   }
 
@@ -292,6 +296,25 @@ struct AppTabs: View {
     }
     .measuresContentWidth()
     .presentationSizing(.form)
+  }
+
+  /// The smart playlist editor in a sheet of its own size, like Settings'.
+  @ViewBuilder private func editorSheet(_ editing: SceneModel.PlaylistEditing) -> some View {
+    if let draft = SmartPlaylistEditor.Draft(editing) {
+      SmartPlaylistEditor(draft, editing: editing, opened: openPlaylist)
+        .measuresContentWidth()
+        .presentationSizing(.form)
+    }
+  }
+
+  /// A playlist just created: its tab in the sidebar once the list has it,
+  /// else pushed onto the tab in front.
+  private func openPlaylist(_ playlist: Playlist) {
+    if isRegular, playlists.contains(where: { $0.id == playlist.id }) {
+      show(.playlist(playlist.id))
+    } else {
+      push(.playlist(playlist))
+    }
   }
 
   /// Keeps the place when the window crosses between the sidebar and the
