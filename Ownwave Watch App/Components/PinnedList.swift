@@ -100,15 +100,17 @@ extension MenuTarget {
 }
 
 extension Playlist {
-  /// "3 songs · 16 min" for a playlist's row; a smart one's reads "Smart ·
-  /// 25 songs" after its mark, without the length the row has no room for.
+  /// "3 songs · 16 min" for a playlist's row; a smart one's reads "25 songs"
+  /// after its mark, which stands for "Smart": the row has no room for both
+  /// and the length.
   var rowLine: String {
     isSmart ? Self.smartLine(songs: songCount) : songsAndLength(songCount, seconds: duration)
   }
 
-  /// "Smart · 25 songs", or "Smart playlist" while the count is unknown.
+  /// "25 songs" for the line after a smart playlist's mark, or "Smart
+  /// playlist" while the count is unknown.
   static func smartLine(songs: Int) -> String {
-    songs > 0 ? "Smart · " + counted(songs, "song") : "Smart playlist"
+    songs > 0 ? counted(songs, "song") : "Smart playlist"
   }
 
   /// The glyph before `rowLine`: a smart playlist's mark.
