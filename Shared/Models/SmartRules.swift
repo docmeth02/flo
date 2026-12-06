@@ -417,6 +417,12 @@ extension SmartRules.Tree {
     case .int(let limit) where Self.limits.contains(limit): self.limit = limit
     default: return nil
     }
+    // A refresh interval another client chose would be lost by a save here.
+    switch object["refreshDelay"] {
+    case nil, .null: break
+    case .string(SmartRules.randomRefresh) where order == .random: break
+    default: return nil
+    }
   }
 
   fileprivate var encoded: JSONValue {

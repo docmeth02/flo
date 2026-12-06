@@ -48,6 +48,8 @@ final class SmartRulesTests: XCTestCase {
       #"{"all": [{"before": {"lastplayed": "2026-01-01"}}]}"#,
       #"{"all": [{"is": {"artist": "A"}}], "sort": "bpm"}"#,
       #"{"all": [{"gt": {"rating": 5}}]}"#,
+      #"{"all": [{"is": {"artist": "A"}}], "sort": "random", "refreshDelay": "1h"}"#,
+      #"{"all": [{"is": {"artist": "A"}}], "sort": "title", "refreshDelay": "1d"}"#,
       #"{"all": [{"is": {"artist": "A"}}], "any": [{"is": {"artist": "B"}}]}"#,
       #"{"all": [{"all": [{"all": [{"all": [{"is": {"artist": "A"}}]}]}]}]}"#,
       #""not rules at all""#,
@@ -424,6 +426,16 @@ final class SmartRulesTests: XCTestCase {
     XCTAssertFalse(sync.isPending("p"))
   }
 
+  /// Remove Download while the server is asked: nothing is queued again.
+  func testAnUpdateWhoseDownloadWasRemovedDoesNothing() async {
+    download("a")
+    world.server["p"] = ["b"]
+    world.whileAsking = { self.world.downloads = [] }
+    let outcome = await makeSync().update(playlist)
+    XCTAssertEqual(outcome, .superseded)
+    XCTAssertTrue(world.queued.isEmpty)
+  }
+
   func testCancelEndsTheUpdate() async {
     download("a")
     world.server["p"] = ["b"]
@@ -555,6 +567,21 @@ final class SmartRulesTests: XCTestCase {
     await settle()
     XCTAssertTrue(world.queued.isEmpty)
     world.lists = .success([playlist])
+    sync.checkIfDue()
+    await until { !world.queued.isEmpty }
+    XCTAssertEqual(world.queued, [["b"]])
+  }
+
+  /// A playlist whose songs could not be asked for leaves the run due.
+  func testTheDailyRunComesBackAfterAFailedPlaylist() async {
+    world.lists = .success([playlist])
+    download("a")
+    let sync = makeSync()
+    sync.enrol("p")
+
+    sync.checkIfDue()
+    await settle()
+    world.server["p"] = ["b"]
     sync.checkIfDue()
     await until { !world.queued.isEmpty }
     XCTAssertEqual(world.queued, [["b"]])

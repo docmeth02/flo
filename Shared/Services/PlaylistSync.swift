@@ -168,10 +168,12 @@ import Foundation
       return .unavailable
     }
     let generation = bump(id)
+    let hadDownload = environment.hasDownload(id)
     let listed = await Result { try await self.environment.songs(id) }
-    guard environment.account() == account, generations[id] == generation else {
-      return .superseded
-    }
+    // A logout, a newer update, or its download removed meanwhile.
+    guard environment.account() == account, generations[id] == generation,
+      environment.hasDownload(id) == hadDownload
+    else { return .superseded }
     guard case .success(let songs) = listed else { return .unavailable }
     guard !songs.isEmpty else { return .empty }
 
@@ -265,22 +267,30 @@ import Foundation
   /// Starts the daily run when it is due: the setting on, the app in front,
   /// the server reachable and the last run a day ago.
   func checkIfDue() {
-    guard !isChecking, environment.isEnabled(), environment.isInFront(),
-      environment.canReachServer(), loadState(), let account = environment.account(),
-      let known = state.accounts[account], !known.enrolled.isEmpty,
-      environment.now().timeIntervalSince(known.checkedAt ?? .distantPast) >= Self.checkInterval
-    else { return }
+    guard !isChecking, dueAccount != nil else { return }
     isChecking = true
     Task {
       try? await Task.sleep(for: environment.settleDelay)
-      await check(account)
+      // Whoever is signed in now, and only if it still holds.
+      if let account = dueAccount { await check(account) }
       isChecking = false
     }
   }
 
+  /// The account whose daily run is due now.
+  private var dueAccount: String? {
+    guard environment.isEnabled(), environment.isInFront(), environment.canReachServer(),
+      loadState(), let account = environment.account(),
+      let known = state.accounts[account], !known.enrolled.isEmpty,
+      environment.now().timeIntervalSince(known.checkedAt ?? .distantPast) >= Self.checkInterval
+    else { return nil }
+    return account
+  }
+
   /// Updates every enrolled playlist that is still downloaded and still a
   /// smart playlist on the server, one after another. A playlist the server
-  /// no longer lists keeps its download as it is.
+  /// no longer lists keeps its download as it is. The day starts over only
+  /// when the server answered for all of them.
   func check(_ account: String) async {
     guard let playlists = try? await environment.playlists(), environment.account() == account
     else { return }
@@ -288,8 +298,9 @@ import Foundation
       guard let playlist = playlists.first(where: { $0.id == id }), playlist.isSmart,
         environment.hasDownload(id)
       else { continue }
-      await update(playlist)
-      guard environment.account() == account else { return }
+      let outcome = await update(playlist)
+      guard environment.account() == account, outcome != .unavailable, outcome != .notSaved
+      else { return }
     }
     state.accounts[account]?.checkedAt = environment.now()
     save()

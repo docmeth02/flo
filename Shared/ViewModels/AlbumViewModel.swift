@@ -273,6 +273,8 @@ class AlbumViewModel: ObservableObject {
     playlistRevision += 1
     playlists.removeAll { $0.id == playlist.id }
     PinStore.shared.remove(playlist.id, .playlist)
+    // An update still asking the server must not queue its songs again.
+    PlaylistSync.shared.stop(playlist.id)
     if DownloadStore.hasRecord(collectionId: playlist.id) {
       removeDownload(id: playlist.id) { [weak self] in self?.fetchDownloadedAlbums() }
     }
@@ -294,6 +296,7 @@ class AlbumViewModel: ObservableObject {
       playlists.append(changed)
     }
     if evaluates { _ = try? await LibraryAPI.getSongsByPlaylist(id: changed.id) }
+    guard LibraryCacheManager.shared.generation == account else { throw CancellationError() }
     await refresh(.playlists)
     return playlists.first { $0.id == changed.id } ?? changed
   }
