@@ -7,7 +7,7 @@ import Combine
 import SwiftUI
 
 /// What one window shows over its tabs: Now Playing, Settings as a sheet,
-/// the toast and the first-run tour. The player is the app's, so the actions
+/// the smart playlist editor, the toast and the first-run tour. The player is the app's, so the actions
 /// that start something play on it and present the result here only.
 @MainActor
 final class SceneModel: ObservableObject {
@@ -17,6 +17,12 @@ final class SceneModel: ObservableObject {
   @Published var showsQueue = false
   /// Settings as a sheet, in a regular width window.
   @Published var isSettingsPresented = false
+  /// The smart playlist editor's sheet and what it opens with.
+  @Published var editing: PlaylistEditing?
+  /// The playlist whose new name is asked for.
+  @Published var renaming: Playlist?
+  /// The playlist whose deletion waits to be confirmed.
+  @Published var deleting: Playlist?
   @Published private(set) var toast: Toast?
   /// The first-run tour's step on screen; nil while no tour runs. The tabs
   /// take the tour to each step's screen.
@@ -29,6 +35,20 @@ final class SceneModel: ObservableObject {
 
   enum Request {
     case search, settings
+  }
+
+  enum PlaylistEditing: Identifiable {
+    /// A new smart playlist, starting with a rule when given.
+    case new(SmartRules.Rule?)
+    /// The rules of a playlist the editor can read.
+    case rules(Playlist)
+
+    var id: String {
+      switch self {
+      case .new: "new"
+      case .rules(let playlist): playlist.id
+      }
+    }
   }
 
   struct Toast: Identifiable, Equatable {
@@ -63,10 +83,13 @@ final class SceneModel: ObservableObject {
     dismissToast()
   }
 
-  /// Closes Now Playing and the Settings sheet.
+  /// Closes Now Playing, the Settings sheet and what a playlist asked.
   func closePresentations() {
     isNowPlayingPresented = false
     isSettingsPresented = false
+    editing = nil
+    renaming = nil
+    deleting = nil
   }
 
   /// Shows `text` at the bottom for a few seconds, with Undo when given.
@@ -89,6 +112,8 @@ final class SceneModel: ObservableObject {
   /// Opens Now Playing on the player, or with `queue` on Up Next, in place
   /// of Settings.
   func showNowPlaying(queue: Bool = false) {
+    // An editor with a draft is left only through its Cancel or Save.
+    guard editing == nil else { return }
     isSettingsPresented = false
     showsQueue = queue
     isNowPlayingPresented = true
@@ -160,6 +185,65 @@ final class SceneModel: ObservableObject {
   /// Downloads a playlist with its mosaic cover.
   func download(_ playlist: Playlist) {
     Task { announce(await CollectionDownload.start(playlist)) }
+  }
+
+  // MARK: - Playlists
+
+  // Each needs the server: a change is sent at once and never kept for later.
+
+  /// Opens the editor on a new smart playlist, in place of Now Playing and
+  /// Settings.
+  func newSmartPlaylist(startingWith rule: SmartRules.Rule? = nil) {
+    present(.new(rule))
+  }
+
+  /// Only rules the editor can read: it never writes over others.
+  func editRules(of playlist: Playlist) {
+    guard playlist.hasEditableRules else { return }
+    present(.rules(playlist))
+  }
+
+  private func present(_ editing: PlaylistEditing) {
+    guard ConnectivityMonitor.shared.canReachServer else { return show(.notAvailableOffline) }
+    closePresentations()
+    self.editing = editing
+  }
+
+  /// False, with the reason shown, when the server did not take the name.
+  @discardableResult
+  func rename(_ playlist: Playlist, to name: String) async -> Bool {
+    await changed("Could not rename the playlist") {
+      try await self.app.albums.rename(playlist, to: name)
+    }
+  }
+
+  /// Deletes the playlist on the server, and its download here with it.
+  @discardableResult
+  func delete(_ playlist: Playlist) async -> Bool {
+    await changed("Could not delete the playlist") { try await self.app.albums.delete(playlist) }
+  }
+
+  private func changed(_ failure: String, _ change: () async throws -> Void) async -> Bool {
+    do {
+      try await change()
+      return true
+    } catch {
+      show(ConnectivityMonitor.shared.canReachServer ? failure : .notAvailableOffline)
+      return false
+    }
+  }
+
+  /// Brings a smart playlist's download to the songs the server lists now.
+  func update(_ playlist: Playlist) {
+    Task {
+      if let message = await PlaylistSync.shared.update(playlist).message { show(message) }
+    }
+  }
+
+  /// Stops a playlist's download and its update.
+  func cancelDownload(of playlist: Playlist) {
+    PlaylistSync.shared.stop(playlist.id)
+    DownloadSession.shared.cancel(collectionId: playlist.id)
   }
 
   private func announce(_ outcome: CollectionDownload.Outcome) {

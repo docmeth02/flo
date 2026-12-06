@@ -10,48 +10,70 @@ struct PlaylistView: View {
 
   @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var albumViewModel: AlbumViewModel
+  @EnvironmentObject private var downloads: DownloadSession
+  @ObservedObject private var sync = PlaylistSync.shared
   @Environment(\.palette) private var palette
   @Environment(\.contentWidth) private var width
+  @Environment(\.dismiss) private var dismiss
 
   @StateObject private var loader = CollectionSongs()
+  /// The media ids of its songs on the device; nil while it has no
+  /// download here.
+  @State private var stored: Set<String>?
+
+  /// As the server lists it now, so a rename or a rules edit shows here.
+  private var current: Playlist {
+    albumViewModel.playlists.first { $0.id == playlist.id } ?? playlist
+  }
 
   /// The playlist with the songs shown, for downloading and the menu.
   private var loaded: Playlist {
-    var loaded = playlist
+    var loaded = current
     loaded.songs = loader.songs
     return loaded
   }
 
   private var isWide: Bool { PageLayout.isWide(width) }
 
+  /// The server's list of playlists, loaded this session, no longer has it.
+  private var isGone: Bool {
+    albumViewModel.state(.playlists).loadedAt != nil
+      && !albumViewModel.playlists.contains { $0.id == playlist.id }
+  }
+
   var body: some View {
+    let current = current
     Group {
       if isWide {
         HeaderColumns {
           VStack(alignment: .leading, spacing: 0) {
             HeaderCover(
-              cover: CoverArt(albumId: playlist.id, artId: playlist.artId, radius: 14),
-              title: playlist.name)
+              cover: CoverArt(albumId: current.id, artId: current.artId, radius: 14),
+              title: current.name)
             meta.padding(.top, 6)
+            details(current, top: 10)
             actions.padding(.top, 18)
+            updateBanner.padding(.top, 18)
           }
         } songs: {
-          songs
+          songs(current)
         }
       } else {
         ScrollView {
           VStack(spacing: 18) {
-            CoverArt(albumId: playlist.id, artId: playlist.artId, radius: 24)
+            CoverArt(albumId: current.id, artId: current.artId, radius: 24)
               .frame(width: 216, height: 216)
               .shadow(color: .black.opacity(0.35), radius: 20, y: 18)
             VStack(spacing: 4) {
-              Text(playlist.name)
+              Text(current.name)
                 .font(.heroTitle)
                 .multilineTextAlignment(.center)
               meta
+              details(current, top: 6)
             }
             actions
-            songs
+            updateBanner
+            songs(current)
           }
           .pageMargins()
           .padding(.bottom, 24)
@@ -70,33 +92,225 @@ struct PlaylistView: View {
         .accessibilityLabel("More")
       }
     }
-    .task(id: loader.reloads) { await loader.load { albumViewModel.loadSongs(of: playlist) } }
+    .task(id: loader.reloads) {
+      await loader.load { albumViewModel.loadSongs(of: current) }
+      #if DEBUG
+        Self.runDebugAction(scene: scene, playlist: loaded)
+      #endif
+    }
+    // What the server builds it from changed. Its date says nothing: the
+    // server stamps a smart playlist each time it builds it.
+    .onChange(of: current.rules) { loader.reload() }
+    .onChange(of: current.isSmart ? "" : current.updatedAt) { loader.reload() }
+    .onAppear { refreshDownload() }
+    .onChange(of: isGone) { leaveIfGone() }
+    .onReceive(downloads.downloadFinished) { id in
+      guard id == playlist.id else { return }
+      refreshDownload()
+      // Once, when its last song is here: the list then shows the files.
+      if downloads.status(collectionId: id) == .idle { loader.reload() }
+    }
+    .onReceive(downloads.songsRemoved) { id in
+      guard id == playlist.id else { return }
+      refreshDownload()
+      loader.reload()
+    }
+    .onReceive(downloads.downloadsRemoved) { refreshDownload() }
   }
 
+  /// "Smart · 25 songs · 1 h 38 min" for a smart playlist.
   private var meta: some View {
-    Text(playlist.meta(loaded: loader.songs))
+    PlaylistLine(text: current.meta(loaded: loader.songs), isSmart: current.isSmart)
       .font(.rowSubtitle)
       .foregroundStyle(palette.secondary)
       .lineLimit(1)
+  }
+
+  /// A smart playlist's rules, and why they cannot be edited here; a note
+  /// for a download whose playlist the server no longer has. Nothing, and no
+  /// room taken, for any other playlist.
+  @ViewBuilder private func details(_ current: Playlist, top: CGFloat) -> some View {
+    let isKeptDownload = isGone && stored != nil
+    if current.isSmart || isKeptDownload {
+      let alignment: TextAlignment = isWide ? .leading : .center
+      VStack(alignment: isWide ? .leading : .center, spacing: 6) {
+        if let rules = current.rules {
+          SmartRulesText(playlist: current, rules: rules).multilineTextAlignment(alignment)
+        }
+        if isKeptDownload {
+          Text("No longer on your server. This download stays until you remove it.")
+            .multilineTextAlignment(alignment)
+        }
+      }
+      .font(.meta)
+      .foregroundStyle(palette.secondary)
+      .padding(.top, top)
+    }
   }
 
   private var actions: some View {
     CollectionActions(playlist: loaded, reload: loader.reload)
   }
 
-  @ViewBuilder private var songs: some View {
+  // MARK: - Update
+
+  /// "3 new · 2 no longer match" with Update, or "Updating" while the songs
+  /// of an update arrive.
+  @ViewBuilder private var updateBanner: some View {
+    let notice = sync.notice(
+      for: playlist.id, isSmart: current.isSmart, listed: loader.isListed ? loader.songs : nil,
+      here: download ?? [], status: downloads.status(collectionId: playlist.id))
+    if let notice {
+      HStack(spacing: 12) {
+        switch notice {
+        case .updating:
+          Text("Updating")
+          Spacer(minLength: 0)
+          ProgressView()
+        case .differs(let drift):
+          // On one line, else a line each in a narrow column.
+          ViewThatFits(in: .horizontal) {
+            Text(drift.text).fixedSize()
+            VStack(alignment: .leading, spacing: 2) {
+              ForEach(drift.text.components(separatedBy: " · "), id: \.self) { Text($0) }
+            }
+          }
+          Spacer(minLength: 0)
+          Button {
+            scene.update(current)
+          } label: {
+            Text("Update").padding(.horizontal, 16)
+          }
+          .buttonStyle(FillButtonStyle(height: 34))
+          .fixedSize()
+        }
+      }
+      .font(.rowSubtitle.weight(.medium))
+      .foregroundStyle(palette.text)
+      .frame(minHeight: 34)
+      .card(horizontal: 14, vertical: 12)
+    }
+  }
+
+  // MARK: - Songs
+
+  @ViewBuilder private func songs(_ current: Playlist) -> some View {
     if !loader.songs.isEmpty {
+      // Songs an update would bring, while a download holds the others.
+      let download = current.isSmart ? download : nil
       TrackList {
         // A playlist can hold a song twice.
         ForEach(Array(loader.songs.enumerated()), id: \.offset) { index, song in
           PlaylistTrackRow(
-            song: song, menu: .song(song, context: playlist.name, isFromPlaylist: true)
+            song: song, menu: .song(song, context: current.name, isFromPlaylist: true),
+            isNew: download.map { !$0.contains(song.mediaFileId) } ?? false
           ) {
             scene.play(Album(from: loaded), startingAt: index)
           }
         }
       }
+    } else if current.isSmart, loader.isListed {
+      VStack(spacing: 0) {
+        StateView(kind: .empty("No songs match these rules"), systemImage: Glyph.smartPlaylist)
+        if current.hasEditableRules {
+          EditRulesButton(playlist: current)
+        }
+      }
     }
+  }
+
+  // MARK: - Download
+
+  /// Its download as the screen compares it with the list.
+  private var download: Set<String>? {
+    #if DEBUG
+      if let debug = Self.debugDownload(of: loader.songs) { return debug }
+    #endif
+    return stored
+  }
+
+  private func refreshDownload() {
+    let id = playlist.id
+    stored =
+      DownloadStore.hasRecord(collectionId: id)
+      ? DownloadStore.downloadedMediaFileIds(collectionId: id) : nil
+    leaveIfGone()
+  }
+
+  /// A playlist deleted on the server leaves its screen, unless its download
+  /// stays here.
+  private func leaveIfGone() {
+    if isGone, stored == nil { dismiss() }
+  }
+}
+
+/// A smart playlist's rules in a line or a few, ending in Edit rules where
+/// they can be changed here, else the reason they cannot.
+private struct SmartRulesText: View {
+  let playlist: Playlist
+  let rules: SmartRules
+
+  @EnvironmentObject private var scene: SceneModel
+  @EnvironmentObject private var albumViewModel: AlbumViewModel
+  @ObservedObject private var connectivity = ConnectivityMonitor.shared
+  @Environment(\.palette) private var palette
+
+  /// Opens the editor from the link in the text.
+  private static let editURL = URL(string: "ownwave-edit-rules:")!
+
+  var body: some View {
+    if let note {
+      Text(note)
+    } else {
+      Text(text)
+        .environment(
+          \.openURL,
+          OpenURLAction { url in
+            guard url == Self.editURL else { return .systemAction }
+            scene.editRules(of: playlist)
+            return .handled
+          })
+    }
+  }
+
+  /// Why rules the editor could change are not changed here; nothing for
+  /// someone else's playlist.
+  private var note: String? {
+    guard !playlist.hasEditableRules else { return nil }
+    if playlist.isImported { return "Imported from a file on your server." }
+    if playlist.isOwned, rules.tree == nil {
+      return "Made in another app. Its rules cannot be changed here."
+    }
+    return nil
+  }
+
+  private var text: AttributedString {
+    var text = AttributedString(
+      rules.summary { id in albumViewModel.playlists.first { $0.id == id }?.name })
+    guard playlist.hasEditableRules else { return text }
+    var edit = AttributedString("Edit rules")
+    // Offline it stays in the text, without the link.
+    if connectivity.canReachServer {
+      edit.link = Self.editURL
+      edit.foregroundColor = palette.accent
+    }
+    text += AttributedString(" · ") + edit
+    return text
+  }
+}
+
+/// Edit Rules under a smart playlist that no song matches; offline it waits.
+private struct EditRulesButton: View {
+  let playlist: Playlist
+
+  @EnvironmentObject private var scene: SceneModel
+  @ObservedObject private var connectivity = ConnectivityMonitor.shared
+
+  var body: some View {
+    Button("Edit Rules") { scene.editRules(of: playlist) }
+      .buttonStyle(PlatterButtonStyle(height: 44))
+      .frame(maxWidth: 200)
+      .disabled(!connectivity.canReachServer)
   }
 }
 
@@ -105,6 +319,8 @@ struct PlaylistView: View {
 private struct PlaylistTrackRow: View {
   let song: Song
   let menu: MenuTarget
+  /// A song of a smart playlist that its download does not hold yet.
+  var isNew = false
   let play: () -> Void
 
   @EnvironmentObject private var player: PlayerViewModel
@@ -131,6 +347,9 @@ private struct PlaylistTrackRow: View {
           .lineLimit(1)
       }
       Spacer(minLength: 0)
+      if isNew {
+        Text("New").capsLabel().foregroundStyle(palette.accent)
+      }
       Text(song.duration.minuteSecond)
         .font(.meta.monospacedDigit())
         .foregroundStyle(palette.secondary)

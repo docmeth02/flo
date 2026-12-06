@@ -1,0 +1,436 @@
+//
+//  PlaylistSync.swift
+//  Ownwave
+//
+
+import Combine
+import Foundation
+
+/// Brings the download of a smart playlist in step with the songs the server
+/// now lists for it: on its Update, and once a day by itself while
+/// `UserDefaultsManager.syncSmartPlaylists` is on.
+///
+/// Nothing is removed before its replacement is here. An update keeps the
+/// server's list as the playlist's target, queues the songs missing from the
+/// device, and only when every song of the target has its file in the
+/// playlist's own folder are the other songs removed. A song that fails for
+/// good therefore leaves the download as it was. A list that could not be
+/// asked for, or came back empty, changes nothing.
+@MainActor final class PlaylistSync: ObservableObject {
+  static let shared = PlaylistSync(
+    store: JSONFile(
+      fileURL: URL.applicationSupportDirectory.appendingPathComponent("playlist-sync.json"),
+      label: "playlist sync", empty: State(),
+      // Read on a background launch that hands over finished downloads.
+      options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]),
+    environment: .live)
+
+  /// What is kept on disk, per account: downloads are shared by the accounts
+  /// of a device, and one account's list must not prune what another put
+  /// there.
+  struct State: Codable, Equatable {
+    struct Account: Codable, Equatable {
+      /// The smart playlists this account downloaded or updated: the only
+      /// ones the daily run touches.
+      var enrolled: Set<String> = []
+      /// When the daily run last had the server's answer for every playlist.
+      var checkedAt: Date?
+      /// The media ids, in the server's order, each update works towards,
+      /// by playlist id.
+      var targets: [String: [String]] = [:]
+    }
+
+    var accounts: [String: Account] = [:]
+  }
+
+  /// What the sync asks of the rest of the engine, so tests can stand in.
+  struct Environment {
+    var account: () -> String?
+    var canReachServer: () -> Bool
+    var isEnabled: () -> Bool
+    var isInFront: () -> Bool
+    var playlists: () async throws -> [Playlist]
+    var songs: (_ playlistId: String) async throws -> [Song]
+    var hasDownload: (_ playlistId: String) -> Bool
+    /// Whether songs of the playlist are still on their way: queued,
+    /// downloading or waiting for a retry, not failed for good.
+    var isArriving: (_ playlistId: String) -> Bool
+    /// Media ids of the playlist's songs whose files are on the device.
+    var stored: (_ playlistId: String) -> Set<String>
+    /// Queues the songs missing here and drops the jobs of all others.
+    var queue: (_ playlist: Playlist, _ songs: [Song]) -> Void
+    /// Removes the playlist's songs outside `keeping` and orders the rest.
+    var remove: (_ playlistId: String, _ keeping: Set<String>, _ order: [String]) throws -> Void
+    /// The media id of the song playing, whose file stays for now.
+    var playing: () -> String?
+    var now: () -> Date
+    /// How long the daily run waits, so the plays, likes and ratings still
+    /// to be sent reach the server before it builds its lists.
+    var settleDelay: Duration
+  }
+
+  enum Outcome: Equatable {
+    /// Songs are on their way; the rest follows when they are here.
+    case started
+    /// Songs that left the playlist were removed; none was missing.
+    case updated
+    case upToDate
+    /// The server could not be asked.
+    case unavailable
+    /// No song matches now: the download is kept as it is.
+    case empty
+    /// The target could not be kept on disk, so nothing was started.
+    case notSaved
+    /// Nothing to do: no downloaded smart playlist, or a logout, a removal
+    /// or a newer update meanwhile.
+    case superseded
+
+    /// What its screen tells the user, nil for nothing.
+    var message: String? {
+      switch self {
+      case .started: "Updating the download"
+      case .updated: "Download updated"
+      case .upToDate: "Already up to date"
+      case .unavailable: .notAvailableOffline
+      case .empty: "No songs match now"
+      case .notSaved: "Could not start the update"
+      case .superseded: nil
+      }
+    }
+  }
+
+  /// What a downloaded smart playlist's screen says about its download.
+  enum Notice: Equatable {
+    /// The songs of an update are arriving.
+    case updating
+    /// It differs from the songs that match now: its Update is offered.
+    case differs(Drift)
+  }
+
+  /// How a download differs from the server's list.
+  struct Drift: Equatable {
+    /// Songs the list has that the download lacks.
+    let new: Int
+    /// Songs the download has that left the list.
+    let gone: Int
+
+    var isEmpty: Bool { new == 0 && gone == 0 }
+
+    /// "3 new · 2 no longer match", without a side that is zero.
+    var text: String {
+      [
+        new > 0 ? "\(new) new" : nil,
+        gone > 0 ? "\(gone) no longer \(gone == 1 ? "matches" : "match")" : nil,
+      ].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// `server` are the list's media ids, `here` the download's; a song the
+    /// list holds twice counts once.
+    init(server: [String], here: Set<String>) {
+      let listed = Set(server)
+      new = listed.subtracting(here).count
+      gone = here.subtracting(listed).count
+    }
+  }
+
+  static let checkInterval: TimeInterval = 24 * 60 * 60
+
+  /// The playlists of the account signed in whose update is still arriving.
+  @Published private(set) var pending: Set<String> = []
+
+  private let store: JSONFile<State>
+  private let environment: Environment
+  private var state = State()
+  /// False while the file is there but cannot be read (a launch before the
+  /// device was first unlocked): nothing is started or removed then.
+  private var stateKnown = false
+  /// Bumped per playlist by every update and by what ends one, so an answer
+  /// that comes late does nothing.
+  private var generations: [String: Int] = [:]
+  /// A daily run is waiting or under way.
+  private(set) var isChecking = false
+  private var observers: Set<AnyCancellable> = []
+
+  init(store: JSONFile<State>, environment: Environment) {
+    self.store = store
+    self.environment = environment
+    loadState()
+  }
+
+  /// Follows the downloads, the app's activations and the account. Called
+  /// once at launch.
+  func start() {
+    let center = NotificationCenter.default
+    let session = DownloadSession.shared
+    session.downloadFinished.sink { [weak self] id in self?.settle(id) }.store(in: &observers)
+    // A song that failed for good ends its update without a finished download.
+    session.$jobs.map { jobs in Set(jobs.filter { !$0.failed }.map(\.collectionId)) }
+      .removeDuplicates().receive(on: DispatchQueue.main)
+      .sink { [weak self] _ in self?.settleAll() }.store(in: &observers)
+    // A download removed, or all of them: its update and enrolment go too.
+    session.downloadsRemoved.sink { [weak self] in self?.forgetRemoved() }.store(in: &observers)
+    for name: Notification.Name in [AppPlatform.didBecomeActive, .networkBecameOnline, .didLogin] {
+      center.publisher(for: name).receive(on: DispatchQueue.main)
+        .sink { [weak self] _ in
+          self?.settleAll()
+          self?.checkIfDue()
+        }.store(in: &observers)
+    }
+    // The logout cancelled every download, so no target can still arrive.
+    center.publisher(for: .didLogout).receive(on: DispatchQueue.main)
+      .sink { [weak self] _ in self?.dropTargets() }.store(in: &observers)
+    settleAll()
+    #if DEBUG
+      runDebugActions()
+    #endif
+  }
+
+  // MARK: - Update
+
+  /// Marks a smart playlist this account downloads as one the daily run
+  /// follows.
+  func enrol(_ playlistId: String) {
+    guard loadState(), let account = environment.account() else { return }
+    guard state.accounts[account, default: .init()].enrolled.insert(playlistId).inserted else {
+      return
+    }
+    save()
+  }
+
+  /// Asks the server for the playlist's songs and starts bringing its
+  /// download to them. Only a smart playlist's download is ever changed: an
+  /// ordinary playlist keeps the songs that left it.
+  @discardableResult
+  func update(_ playlist: Playlist) async -> Outcome {
+    let id = playlist.id
+    guard playlist.isSmart, environment.hasDownload(id) else { return .superseded }
+    guard loadState(), let account = environment.account(), environment.canReachServer() else {
+      return .unavailable
+    }
+    let generation = bump(id)
+    let listed = await Result { try await self.environment.songs(id) }
+    // A logout, a newer update, or its download removed meanwhile.
+    guard environment.account() == account, generations[id] == generation,
+      environment.hasDownload(id)
+    else { return .superseded }
+    guard case .success(let songs) = listed else { return .unavailable }
+    guard !songs.isEmpty else {
+      // An earlier update's target must not remove songs after this answer.
+      drop(id, of: account)
+      return .empty
+    }
+
+    var seen = Set<String>()
+    let target = songs.map(\.mediaFileId).filter { seen.insert($0).inserted }
+    state.accounts[account, default: .init()].targets[id] = target
+    state.accounts[account, default: .init()].enrolled.insert(id)
+    // Not kept, the target could not survive a relaunch, and the songs
+    // queued for it would arrive with nothing to remove the others.
+    guard save() else {
+      state.accounts[account]?.targets[id] = nil
+      publishPending()
+      return .notSaved
+    }
+    publishPending()
+
+    let before = environment.stored(id)
+    let drift = Drift(server: target, here: before)
+    RequestLog.shared.note(
+      "playlist sync: \(playlist.name) new=\(drift.new) gone=\(drift.gone)")
+    environment.queue(playlist, songs)
+    settle(id)
+    if isPending(id) { return .started }
+    return drift.isEmpty ? .upToDate : .updated
+  }
+
+  /// Ends the playlist's update and stops following it, as its Cancel and
+  /// the removal of its download do. Its songs on the device stay.
+  func stop(_ playlistId: String) {
+    bump(playlistId)
+    guard loadState() else { return }
+    var changed = false
+    for account in state.accounts.keys {
+      if state.accounts[account]?.targets.removeValue(forKey: playlistId) != nil { changed = true }
+      if state.accounts[account]?.enrolled.remove(playlistId) != nil { changed = true }
+    }
+    if changed { save() }
+    publishPending()
+  }
+
+  func isPending(_ playlistId: String) -> Bool { pending.contains(playlistId) }
+
+  /// What the playlist's screen says of its download: `listed` are the songs
+  /// the server gave it (nil while it has not), `here` the media ids of its
+  /// download. Nothing for an ordinary playlist, without a download, during
+  /// a first download, and for a list without songs, which an update would
+  /// leave alone. A song that failed for good ends the wait, so the Update
+  /// asks again.
+  func notice(
+    for playlistId: String, isSmart: Bool, listed: [Song]?, here: Set<String>,
+    status: DownloadSession.Status
+  ) -> Notice? {
+    guard isSmart, !here.isEmpty else { return nil }
+    if isPending(playlistId), status != .failed { return .updating }
+    guard status == .idle || status == .failed, let listed, !listed.isEmpty else { return nil }
+    let drift = Drift(server: listed.map(\.mediaFileId), here: here)
+    return drift.isEmpty ? nil : .differs(drift)
+  }
+
+  // MARK: - Settling
+
+  /// Removes the songs that left the playlist once every song of its target
+  /// is on the device. Run whenever that may have become true.
+  func settle(_ id: String) {
+    guard loadState(), let account = environment.account(),
+      let target = state.accounts[account]?.targets[id]
+    else { return }
+    var keeping = Set(target)
+    guard keeping.isSubset(of: environment.stored(id)) else {
+      // Nothing more is coming: the update ends with the download as it is.
+      if !environment.isArriving(id) { drop(id, of: account) }
+      return
+    }
+    // Its file plays on; the next update takes it.
+    if let playing = environment.playing() { keeping.insert(playing) }
+    do {
+      try environment.remove(id, keeping, target)
+    } catch {
+      // The target stays and the removal is tried again at the next settle.
+      return RequestLog.shared.note("playlist sync: songs not removed: \(error)")
+    }
+    drop(id, of: account)
+  }
+
+  private func drop(_ id: String, of account: String) {
+    guard state.accounts[account]?.targets.removeValue(forKey: id) != nil else { return }
+    save()
+    publishPending()
+  }
+
+  func settleAll() {
+    guard loadState(), let account = environment.account() else { return }
+    for id in state.accounts[account]?.targets.keys.sorted() ?? [] { settle(id) }
+    publishPending()
+  }
+
+  private func forgetRemoved() {
+    guard loadState() else { return }
+    let ids = state.accounts.values.reduce(into: Set<String>()) {
+      $0.formUnion($1.enrolled)
+      $0.formUnion($1.targets.keys)
+    }
+    for id in ids where !environment.hasDownload(id) { stop(id) }
+  }
+
+  private func dropTargets() {
+    for id in generations.keys { bump(id) }
+    guard loadState() else { return }
+    for account in state.accounts.keys { state.accounts[account]?.targets = [:] }
+    save()
+    publishPending()
+  }
+
+  // MARK: - The daily run
+
+  /// Starts the daily run when it is due: the setting on, the app in front,
+  /// the server reachable and the last run a day ago.
+  func checkIfDue() {
+    guard !isChecking, dueAccount != nil else { return }
+    isChecking = true
+    Task {
+      try? await Task.sleep(for: environment.settleDelay)
+      // Whoever is signed in now, and only if it still holds.
+      if let account = dueAccount { await check(account) }
+      isChecking = false
+    }
+  }
+
+  /// The account whose daily run is due now.
+  private var dueAccount: String? {
+    guard environment.isEnabled(), environment.isInFront(), environment.canReachServer(),
+      loadState(), let account = environment.account(),
+      let known = state.accounts[account], !known.enrolled.isEmpty,
+      environment.now().timeIntervalSince(known.checkedAt ?? .distantPast) >= Self.checkInterval
+    else { return nil }
+    return account
+  }
+
+  /// Updates every enrolled playlist that is still downloaded and still a
+  /// smart playlist on the server, one after another. A playlist the server
+  /// no longer lists keeps its download as it is. The day starts over only
+  /// when the server answered for all of them; until then each activation
+  /// tries again, so one playlist that cannot be read holds no other back.
+  func check(_ account: String) async {
+    guard let playlists = try? await environment.playlists(), environment.account() == account
+    else { return }
+    var answered = true
+    for id in state.accounts[account]?.enrolled.sorted() ?? [] {
+      guard let playlist = playlists.first(where: { $0.id == id }), playlist.isSmart,
+        environment.hasDownload(id)
+      else { continue }
+      let outcome = await update(playlist)
+      guard environment.account() == account else { return }
+      if outcome == .unavailable || outcome == .notSaved { answered = false }
+    }
+    guard answered else { return }
+    state.accounts[account]?.checkedAt = environment.now()
+    save()
+  }
+
+  // MARK: - State
+
+  @discardableResult private func bump(_ id: String) -> Int {
+    generations[id, default: 0] += 1
+    return generations[id, default: 0]
+  }
+
+  @discardableResult private func loadState() -> Bool {
+    if stateKnown { return true }
+    guard let stored = try? store.read() else { return false }
+    state = stored
+    stateKnown = true
+    publishPending()
+    return true
+  }
+
+  @discardableResult private func save() -> Bool {
+    store.save(state)
+  }
+
+  private func publishPending() {
+    let ids = environment.account().flatMap { state.accounts[$0]?.targets.keys }.map(Set.init) ?? []
+    if ids != pending { pending = ids }
+  }
+}
+
+extension PlaylistSync.Environment {
+  @MainActor static let live = Self(
+    account: { AuthService.shared.accountKey },
+    canReachServer: { ConnectivityMonitor.shared.canReachServer },
+    isEnabled: { UserDefaultsManager.syncSmartPlaylists },
+    isInFront: { !AppPlatform.isInBackground },
+    playlists: { try await LibraryAPI.getPlaylists() },
+    songs: { try await LibraryAPI.getSongsByPlaylist(id: $0) },
+    hasDownload: { DownloadStore.hasRecord(collectionId: $0) },
+    isArriving: { DownloadSession.shared.isDownloading(collectionId: $0) },
+    stored: { DownloadStore.storedMediaFileIds(collectionId: $0) },
+    queue: { playlist, songs in
+      // A row without its file would count as here and never download.
+      DownloadStore.dropRowsWithoutFiles(collectionId: playlist.id)
+      let wanted = Set(songs.map(\.mediaFileId))
+      DownloadSession.shared.cancel(collectionId: playlist.id, keeping: wanted)
+      // Nothing missing: no record, cover or job needs writing again.
+      guard !wanted.isSubset(of: DownloadStore.downloadedMediaFileIds(collectionId: playlist.id))
+      else { return }
+      var listed = playlist
+      listed.songs = songs
+      DownloadSession.shared.enqueue(listed, complete: true)
+    },
+    remove: { id, keeping, order in
+      try DownloadStore.removeSongs(collectionId: id, keeping: keeping)
+      DownloadStore.setPlaylistPositions(playlistId: id, order: order)
+    },
+    playing: { NowPlayingTarget.current.flatMap { $0.isLiveRadio ? nil : $0.playbackID } },
+    now: Date.init,
+    settleDelay: .seconds(5))
+}

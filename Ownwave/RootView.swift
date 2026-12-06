@@ -190,10 +190,16 @@ struct AppTabs: View {
       }
       TabSection("Playlists") {
         ForEach(playlists) { playlist in
-          Tab(playlist.name, systemImage: Glyph.playlist, value: TabID.playlist(playlist.id)) {
+          Tab(
+            playlist.name, systemImage: playlist.isSmart ? Glyph.smartPlaylist : Glyph.playlist,
+            value: TabID.playlist(playlist.id)
+          ) {
             stack(.playlist(playlist.id)) { PlaylistView(playlist: playlist) }
           }
         }
+      }
+      .sectionActions {
+        Button("New Smart Playlist", systemImage: "plus") { scene.newSmartPlaylist() }
       }
       .tabPlacement(.sidebarOnly)
       .hidden(!isRegular)
@@ -210,6 +216,8 @@ struct AppTabs: View {
       NowPlayingView()
     }
     .sheet(isPresented: $scene.isSettingsPresented) { settingsSheet }
+    .sheet(item: $scene.editing) { editorSheet($0) }
+    .playlistPrompts()
     // Outside the cover, so Now Playing's menu gets it too.
     .environment(\.openRoute, EnvironmentAction(push))
     .onOpenURL(perform: open)
@@ -219,6 +227,8 @@ struct AppTabs: View {
     .onReceive(scene.requests) { request in
       switch request {
       case .search:
+        // As Settings: an open editor keeps its draft.
+        guard scene.editing == nil else { return }
         scene.closePresentations()
         show(.search)
       case .settings: openSettings()
@@ -266,15 +276,16 @@ struct AppTabs: View {
   /// Settings as a sheet in a regular width window, else pushed. Decided as
   /// it opens: an open Settings stays as it is when the window changes.
   func openSettings() {
+    // An editor with a draft is left only through its Cancel or Save.
+    guard scene.editing == nil else { return }
+    // One presentation at a time: the sheet cannot open over the cover, and
+    // pushed Settings would sit under it.
+    scene.closePresentations()
     if isRegular {
-      // One presentation at a time: the sheet cannot open over the cover.
-      scene.isNowPlayingPresented = false
       scene.isSettingsPresented = true
-    } else {
-      // Also from under Now Playing, and once: Settings may already be on
-      // the stack, with Server over it.
-      scene.isNowPlayingPresented = false
-      if paths[shown]?.contains(.settings) != true { push(.settings) }
+    } else if paths[shown]?.contains(.settings) != true {
+      // Once: Settings may already be on the stack, with Server over it.
+      push(.settings)
     }
   }
 
@@ -292,6 +303,25 @@ struct AppTabs: View {
     }
     .measuresContentWidth()
     .presentationSizing(.form)
+  }
+
+  /// The smart playlist editor in a sheet of its own size, like Settings'.
+  @ViewBuilder private func editorSheet(_ editing: SceneModel.PlaylistEditing) -> some View {
+    if let draft = SmartPlaylistEditor.Draft(editing) {
+      SmartPlaylistEditor(draft, editing: editing, opened: openPlaylist)
+        .measuresContentWidth()
+        .presentationSizing(.form)
+    }
+  }
+
+  /// A playlist just created: its tab in the sidebar once the list has it,
+  /// else pushed onto the tab in front.
+  private func openPlaylist(_ playlist: Playlist) {
+    if isRegular, playlists.contains(where: { $0.id == playlist.id }) {
+      show(.playlist(playlist.id))
+    } else {
+      push(.playlist(playlist))
+    }
   }
 
   /// Keeps the place when the window crosses between the sidebar and the
@@ -343,7 +373,7 @@ struct AppTabs: View {
   /// The widgets' links: `ownwave://nowplaying`, `ownwave://album/<id>`, and
   /// `ownwave://`, which only brings the app forward.
   private func open(_ url: URL) {
-    guard url.scheme == "ownwave" else { return }
+    guard url.scheme == "ownwave", scene.editing == nil else { return }
     switch url.host() {
     case "nowplaying":
       if app.player.nowPlaying != nil { scene.showNowPlaying() }

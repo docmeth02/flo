@@ -57,6 +57,16 @@ struct ArtistView: View {
       }
     }
     .navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      ToolbarItem(placement: .primaryAction) {
+        Menu {
+          ItemMenuItems(target: .artist(listed))
+        } label: {
+          Image(systemName: "ellipsis")
+        }
+        .accessibilityLabel("More")
+      }
+    }
     .onAppear { albumViewModel.fetchAlbumsByArtist(id: artist.id) }
     .task(id: artist.id) { await loadTopSongs() }
     .coverShades($shades, albumId: albums.first?.id ?? "")

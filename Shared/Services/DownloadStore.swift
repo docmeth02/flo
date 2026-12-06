@@ -31,9 +31,7 @@ enum DownloadStore {
     guard
       let localPath = CoreDataManager.shared.getRecordByKey(
         entity: SongEntity.self, key: \SongEntity.mediaFileId, value: id
-      ).compactMap(\.fileURL).first(where: {
-        !$0.isEmpty && LocalFileManager.shared.fileExists(fileName: $0)
-      })
+      ).first(where: hasFile)?.fileURL
     else { return nil }
 
     return LocalFileManager.shared.fileURL(for: localPath)
@@ -83,29 +81,6 @@ enum DownloadStore {
       entity: SongEntity.self, key: \SongEntity.albumId, value: id, limit: 1)
 
     return songs.first?.id?.hasPrefix(playlistSongPrefix) ?? false
-  }
-
-  static func updatePlaylistPositions(playlistId: String, songs: [Song]) {
-    let existing = CoreDataManager.shared.getRecordByKey(
-      entity: SongEntity.self, key: \SongEntity.albumId, value: playlistId)
-
-    guard !existing.isEmpty else { return }
-
-    var changed = false
-
-    for (index, song) in songs.enumerated() where song.id.hasPrefix(playlistSongPrefix) {
-      guard let entity = existing.first(where: { $0.id == song.id }) else { continue }
-
-      let position = Int32(index)
-      if entity.position != position {
-        entity.position = position
-        changed = true
-      }
-    }
-
-    if changed {
-      CoreDataManager.shared.saveRecord()
-    }
   }
 
   /// The album's downloaded cover, if one is on disk.
@@ -216,6 +191,89 @@ enum DownloadStore {
       CoreDataManager.shared.getRecordByKey(
         entity: SongEntity.self, key: \SongEntity.albumId, value: collectionId
       ).compactMap(\.mediaFileId))
+  }
+
+  /// Media ids of the collection's songs whose files are on disk: what a
+  /// removal of its other songs may count on.
+  static func storedMediaFileIds(collectionId: String) -> Set<String> {
+    Set(
+      CoreDataManager.shared.getRecordByKey(
+        entity: SongEntity.self, key: \SongEntity.albumId, value: collectionId
+      ).filter { hasFile($0) }.compactMap(\.mediaFileId))
+  }
+
+  private static func hasFile(_ song: SongEntity) -> Bool {
+    guard let path = song.fileURL, !path.isEmpty else { return false }
+    return LocalFileManager.shared.fileExists(fileName: path)
+  }
+
+  /// Drops the collection's rows whose file is gone, so those songs are
+  /// downloaded again instead of counted as here.
+  static func dropRowsWithoutFiles(collectionId: String) {
+    let rows = CoreDataManager.shared.getRecordByKey(
+      entity: SongEntity.self, key: \SongEntity.albumId, value: collectionId
+    ).filter { !hasFile($0) }
+    guard !rows.isEmpty else { return }
+    rows.forEach(CoreDataManager.shared.viewContext.delete)
+    CoreDataManager.shared.saveRecord()
+  }
+
+  enum RemovalError: Error { case notSaved }
+
+  /// Removes a downloaded playlist's songs other than `keeping` (media ids):
+  /// their rows, then their files and the covers no row or collection uses
+  /// any more. The playlist's record, folder and own cover stay. Throws
+  /// while the rows could not be removed, with nothing changed; a file left
+  /// behind only takes space until the download is removed.
+  static func removeSongs(collectionId: String, keeping: Set<String>) throws {
+    let removed = CoreDataManager.shared.getRecordByKey(
+      entity: SongEntity.self, key: \SongEntity.albumId, value: collectionId
+    ).filter { !keeping.contains($0.mediaFileId ?? "") }
+    guard !removed.isEmpty else { return }
+    let files = removed.compactMap(\.fileURL).filter { !$0.isEmpty }
+    let albums = Set(removed.compactMap(\.songAlbumId)).filter { !$0.isEmpty }
+
+    removed.forEach(CoreDataManager.shared.viewContext.delete)
+    guard CoreDataManager.shared.saveRecord() else { throw RemovalError.notSaved }
+
+    for path in files + unusedCovers(among: albums) {
+      let url = LocalFileManager.shared.fileURL(for: path)
+      guard FileManager.default.fileExists(atPath: url.path) else { continue }
+      do {
+        try FileManager.default.removeItem(at: url)
+      } catch {
+        RequestLog.shared.note("download file not removed: \(error.localizedDescription)")
+      }
+    }
+    DownloadSession.shared.songsRemoved.send(collectionId)
+    DownloadSession.shared.downloadsRemoved.send()
+  }
+
+  /// The cover paths of `albums` that no downloaded song's album and no
+  /// downloaded collection stands for.
+  private static func unusedCovers(among albums: Set<String>) -> [String] {
+    let songs = CoreDataManager.shared.getRecordsByEntity(entity: SongEntity.self)
+    let records = CoreDataManager.shared.getRecordsByEntity(entity: PlaylistEntity.self)
+    let inUse = Set(songs.compactMap(\.songAlbumId)).union(records.compactMap(\.id))
+    return albums.subtracting(inUse).map { coverPath(id: $0) }
+  }
+
+  /// Puts a downloaded playlist's songs in `order` (media ids), a song the
+  /// order names twice at its first place and one it does not name after
+  /// them.
+  static func setPlaylistPositions(playlistId: String, order: [String]) {
+    let place = Dictionary(order.enumerated().map { ($1, $0) }) { first, _ in first }
+    let rows = CoreDataManager.shared.getRecordByKey(
+      entity: SongEntity.self, key: \SongEntity.albumId, value: playlistId)
+    var changed = false
+    for row in rows {
+      let position = Int32(place[row.mediaFileId ?? ""] ?? order.count)
+      if row.position != position {
+        row.position = position
+        changed = true
+      }
+    }
+    if changed { CoreDataManager.shared.saveRecord() }
   }
 
   /// The number of downloaded songs per collection id (album or playlist),

@@ -74,8 +74,8 @@ struct LibraryRow: View {
 
   var body: some View {
     CoverRow(
-      tile: CoverTile(target), title: target.title, subtitle: subtitle, titleLineLimit: 2,
-      tileSize: WatchLayout.smallThumbnail
+      tile: CoverTile(target), title: target.title, subtitle: target.rowSubtitle,
+      mark: target.rowMark, titleLineLimit: 2, tileSize: WatchLayout.smallThumbnail
     ) {
       if isPinned {
         PinGlyph()
@@ -85,13 +85,36 @@ struct LibraryRow: View {
     }
     .holdable(onTap: open, onHold: { menu = target })
   }
+}
 
-  private var subtitle: String {
-    switch target {
-    case .playlist(let playlist): songsAndLength(playlist.songCount, seconds: playlist.duration)
-    default: target.subtitle
-    }
+extension MenuTarget {
+  /// The line under the item's name in a library row: a playlist's counts.
+  var rowSubtitle: String {
+    if case .playlist(let playlist) = self { playlist.rowLine } else { subtitle }
   }
+
+  /// The glyph before `rowSubtitle`: a smart playlist's mark.
+  var rowMark: String? {
+    if case .playlist(let playlist) = self { playlist.rowMark } else { nil }
+  }
+}
+
+extension Playlist {
+  /// "3 songs · 16 min" for a playlist's row; a smart one's reads "25 songs"
+  /// after its mark, which stands for "Smart": the row has no room for both
+  /// and the length.
+  var rowLine: String {
+    isSmart ? Self.smartLine(songs: songCount) : songsAndLength(songCount, seconds: duration)
+  }
+
+  /// "25 songs" for the line after a smart playlist's mark, or "Smart
+  /// playlist" while the count is unknown.
+  static func smartLine(songs: Int) -> String {
+    songs > 0 ? counted(songs, "song") : "Smart playlist"
+  }
+
+  /// The glyph before `rowLine`: a smart playlist's mark.
+  var rowMark: String? { isSmart ? Glyph.smartPlaylist : nil }
 }
 
 /// The trailing mark of a pinned row.

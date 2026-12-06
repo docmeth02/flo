@@ -144,6 +144,7 @@ import WatchConnectivity
       showMixReasons: UserDefaultsManager.showMixReasons,
       handoff: true,
       syncQueue: UserDefaultsManager.syncQueue,
+      syncSmartPlaylists: UserDefaultsManager.syncSmartPlaylists,
       sending: Self.songs(of: sends))
     do {
       try session.updateApplicationContext(Link.encode(phone))

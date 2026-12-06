@@ -123,6 +123,8 @@ struct WatchHomeView: View {
         radios.fetchAllRadios()
       }
     }
+    // A playlist renamed, given other rules or counted again while Home shows.
+    .onChange(of: albumViewModel.playlists) { _, loaded in playlists = loaded }
     .toolbar {
       ToolbarItem(placement: .topBarLeading) {
         Wordmark()
@@ -131,7 +133,7 @@ struct WatchHomeView: View {
     .toast($toast)
     #if DEBUG
       .task { await runDebugFetchAlbums() }
-      .modifier(DebugHomeScroll())
+      .modifier(DebugScroll(variable: "FLO_DEBUG_HOME_SCROLL", anchor: Anchor.init(rawValue:)))
     #endif
   }
 
@@ -240,8 +242,8 @@ struct WatchHomeView: View {
   /// menu.
   private func pinRow(_ target: MenuTarget) -> some View {
     CoverRow(
-      tile: CoverTile(target), title: target.title, subtitle: target.subtitle,
-      tileSize: WatchLayout.smallThumbnail
+      tile: CoverTile(target), title: target.title, subtitle: target.rowSubtitle,
+      mark: target.rowMark, tileSize: WatchLayout.smallThumbnail
     )
     .holdable(
       onTap: {
