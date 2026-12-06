@@ -30,7 +30,7 @@ struct WatchPlaylistDetailView: View {
       collectionId: playlist.id,
       artId: current.artId,
       title: current.name,
-      meta: current.meta(loaded: loader.songs),
+      meta: current.meta(loaded: loader.songs, isListed: loader.isListed),
       songs: loader.songs,
       trackNumber: { index, _ in index + 1 },
       playable: { Album(from: loadedPlaylist) },
@@ -38,25 +38,33 @@ struct WatchPlaylistDetailView: View {
       onRemove: {
         albumViewModel.removeDownload(id: playlist.id, removed: loader.reload)
       },
-      smart: current.isSmart
-        ? CollectionDetailView.Smart(isListed: loader.isListed, update: update) : nil
+      playlist: CollectionDetailView.PlaylistParts(
+        isSmart: current.isSmart, isListed: loader.isListed, update: update)
     )
     .task(id: loader.reloads) { await loader.load { albumViewModel.loadSongs(of: current) } }
     // Songs that left it were removed from its download.
     .onReceive(DownloadSession.shared.songsRemoved) { id in
       if id == playlist.id { loader.reload() }
     }
-    // Saved again elsewhere: the songs that match may differ. A smart
-    // playlist's date says nothing, the server stamps it at each build.
-    .onChange(of: current.rules) { loader.reload() }
-    .onChange(of: current.isSmart ? "" : current.updatedAt) { loader.reload() }
+    // Changed elsewhere while the watch was away: only while this screen is
+    // open, and each at most once per freshness interval.
+    .onReceive(NotificationCenter.default.publisher(for: AppPlatform.didBecomeActive)) { _ in
+      guard ConnectivityMonitor.shared.canReachServer else { return }
+      albumViewModel.fetch(.playlists)
+      loader.refreshIfStale()
+    }
+    // Saved again elsewhere: its songs may differ. A smart playlist's date
+    // says nothing, the server stamps it at each build.
+    .onChange(of: current.rules) { loader.refresh() }
+    .onChange(of: current.isSmart ? "" : current.updatedAt) { loader.refresh() }
   }
 
-  /// Brings the download to the songs that match now and says how it went.
+  /// Brings the download to the songs the playlist has now and says how it
+  /// went.
   private func update() async -> String? {
     let outcome = await PlaylistSync.shared.update(current)
     // The list shown is older than the one the update was given.
-    if outcome == .upToDate { loader.reload() }
+    if outcome == .upToDate { loader.refresh() }
     return outcome.message
   }
 }
