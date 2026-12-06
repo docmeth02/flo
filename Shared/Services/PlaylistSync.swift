@@ -142,6 +142,9 @@ import Foundation
     center.publisher(for: .didLogout).receive(on: DispatchQueue.main)
       .sink { [weak self] _ in self?.dropTargets() }.store(in: &observers)
     settleAll()
+    #if DEBUG
+      runDebugActions()
+    #endif
   }
 
   // MARK: - Update
@@ -186,10 +189,13 @@ import Foundation
     publishPending()
 
     let before = environment.stored(id)
+    let drift = Drift(server: target, here: before)
+    RequestLog.shared.note(
+      "playlist sync: \(playlist.name) new=\(drift.new) gone=\(drift.gone)")
     environment.queue(playlist, songs)
     settle(id)
     if isPending(id) { return .started }
-    return Drift(server: target, here: before).isEmpty ? .upToDate : .updated
+    return drift.isEmpty ? .upToDate : .updated
   }
 
   /// Ends the playlist's update and stops following it, as its Cancel and
@@ -275,7 +281,7 @@ import Foundation
   /// Updates every enrolled playlist that is still downloaded and still a
   /// smart playlist on the server, one after another. A playlist the server
   /// no longer lists keeps its download as it is.
-  private func check(_ account: String) async {
+  func check(_ account: String) async {
     guard let playlists = try? await environment.playlists(), environment.account() == account
     else { return }
     for id in state.accounts[account]?.enrolled.sorted() ?? [] {
