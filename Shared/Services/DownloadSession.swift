@@ -74,6 +74,9 @@ final class DownloadSession: NSObject, ObservableObject {
   /// Sent when downloaded collections were deleted, which changes what the
   /// device holds as much as a finished song does.
   let downloadsRemoved = PassthroughSubject<Void, Never>()
+  /// Sent with a playlist's id when songs that left it were removed from its
+  /// download, which stays (`PlaylistSync`).
+  let songsRemoved = PassthroughSubject<String, Never>()
 
   private lazy var session = URLSession.background(
     identifier: "\(Bundle.main.bundleIdentifier ?? "flo").downloads", delegate: self)
@@ -277,6 +280,21 @@ final class DownloadSession: NSObject, ObservableObject {
     }
     jobs.removeAll { $0.collectionId == collectionId }
     batches[collectionId] = nil
+    store.save(jobs)
+  }
+
+  /// Drops the collection's jobs for songs other than `keeping` (media ids):
+  /// a song that left a smart playlist must not arrive after all.
+  func cancel(collectionId: String, keeping: Set<String>) {
+    let ids = jobs.filter { $0.collectionId == collectionId && !keeping.contains($0.mediaFileId) }
+      .map(\.id)
+    guard !ids.isEmpty else { return }
+    for id in ids {
+      tasks.removeValue(forKey: id)?.cancel()
+      retries.removeValue(forKey: id)?.cancel()
+    }
+    jobs.removeAll { ids.contains($0.id) }
+    batches[collectionId]?.subtract(ids)
     store.save(jobs)
   }
 

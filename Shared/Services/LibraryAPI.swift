@@ -104,10 +104,43 @@ enum LibraryAPI {
       API.NDEndpoint.getPlaylists, ["_start": 0, "_end": 0, "_order": "ASC", "_sort": "name"])
   }
 
+  /// A playlist's songs in its order. Reading them is what makes the server
+  /// build a smart playlist from its rules again.
   static func getSongsByPlaylist(id: String) async throws -> [Song] {
     try await ndList(
       "\(API.NDEndpoint.getPlaylists)/\(id)/tracks",
       ["playlist_id": id, "_start": 0, "_end": 0, "_order": "ASC", "_sort": "id"])
+  }
+
+  /// Creates a smart playlist, private to its owner; the server's id of it.
+  static func createPlaylist(name: String, rules: SmartRules) async throws -> String {
+    struct Created: Decodable { let id: String }
+    let data = try await APIManager.shared.ndWrite(
+      .post, endpoint: API.NDEndpoint.getPlaylists,
+      body: .object(["name": .string(name), "public": .bool(false), "rules": rules.raw]))
+    return try JSONDecoder().decode(Created.self, from: data).id
+  }
+
+  /// Changes a playlist's name and, when given, its rules, which replace the
+  /// stored ones whole. What is not sent stays as it is.
+  static func updatePlaylist(id: String, name: String, rules: SmartRules? = nil) async throws {
+    var body: [String: JSONValue] = ["name": .string(name)]
+    if let rules { body["rules"] = rules.raw }
+    try await APIManager.shared.ndWrite(
+      .put, endpoint: "\(API.NDEndpoint.getPlaylists)/\(id)", body: .object(body))
+  }
+
+  static func deletePlaylist(id: String) async throws {
+    try await APIManager.shared.ndWrite(
+      .delete, endpoint: "\(API.NDEndpoint.getPlaylists)/\(id)")
+  }
+
+  /// The genre names of the library, by name.
+  static func getGenres() async throws -> [String] {
+    struct Genre: Decodable { let name: String }
+    let genres: [Genre] = try await ndList(
+      API.NDEndpoint.getGenres, ["_start": 0, "_end": 0, "_order": "ASC", "_sort": "name"])
+    return genres.map(\.name)
   }
 
   /// A whole list from Navidrome's own API.

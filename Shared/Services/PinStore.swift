@@ -66,6 +66,11 @@ final class PinStore: ObservableObject {
     defaults.set(ids.sorted(), forKey: key)
   }
 
+  /// Unpins what no longer exists.
+  func remove(_ id: String, _ kind: Kind) {
+    if isPinned(id, kind) { toggle(id, kind) }
+  }
+
   private func key(_ kind: Kind) -> String? {
     account().map { "pins.\(kind.rawValue).\($0)" }
   }

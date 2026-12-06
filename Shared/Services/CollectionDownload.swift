@@ -38,11 +38,16 @@ enum CollectionDownload {
   @MainActor static func start(
     _ playlist: Playlist, underway: (String) -> Bool = { _ in false }
   ) async -> Outcome {
-    await start(Album(from: playlist), underway: underway) { album, complete in
+    let outcome = await start(Album(from: playlist), underway: underway) { album, complete in
       var playlist = playlist
       playlist.songs = album.songs
       DownloadSession.shared.enqueue(playlist, complete: complete)
     }
+    // A smart playlist downloaded here is one the daily sync follows.
+    if playlist.isSmart, outcome == .ready || outcome == .downloaded {
+      PlaylistSync.shared.enrol(playlist.id)
+    }
+    return outcome
   }
 
   /// The collections whose songs are being asked.

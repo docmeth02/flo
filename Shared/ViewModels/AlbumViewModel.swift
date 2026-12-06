@@ -40,6 +40,9 @@ class AlbumViewModel: ObservableObject {
   private typealias ListRequest<T> = @MainActor () async throws -> [T]
 
   @Published private(set) var listStates: [Library: ListState] = [:]
+  /// Counts the playlist changes made here: a list the server was asked for
+  /// before one must not put the old playlists back.
+  private var playlistRevision = 0
 
   init() {
     NotificationCenter.default.addObserver(forName: .didLogout, object: nil, queue: nil) {
@@ -169,6 +172,7 @@ class AlbumViewModel: ObservableObject {
       }
     }
     let cacheGeneration = LibraryCacheManager.shared.generation
+    let playlistRevision = playlistRevision
     // A new attempt takes the list out of its error state.
     listStates[library] = ListState(isLoading: true)
     return Task { @MainActor in
@@ -176,6 +180,9 @@ class AlbumViewModel: ObservableObject {
       // Logout clears the cache and bumps its generation; an answer for the
       // previous account must not refill the lists either.
       guard LibraryCacheManager.shared.generation == cacheGeneration else { return }
+      // Asked before a playlist was changed here: the request that change
+      // started brings the list.
+      guard library != .playlists || self.playlistRevision == playlistRevision else { return }
       switch result {
       case .success(let items):
         debugLog("\(library.rawValue) loaded: \(items.count)")
@@ -221,6 +228,70 @@ class AlbumViewModel: ObservableObject {
       StarStore.shared.adoptServerList(items.map(star), since: since)
       return items
     }
+  }
+
+  // MARK: - Playlist changes
+
+  /// Creates a smart playlist and returns it as the server lists it, or as
+  /// it was sent when the list could not be read again.
+  @MainActor func createPlaylist(name: String, rules: SmartRules) async throws -> Playlist {
+    let account = LibraryCacheManager.shared.generation
+    let id = try await LibraryAPI.createPlaylist(name: name, rules: rules)
+    var created = Playlist(id: id, name: name)
+    created.rules = rules
+    created.ownerId = AuthService.shared.signedInUserId ?? ""
+    return try await listed(created, account: account)
+  }
+
+  /// Saves a smart playlist's name and rules.
+  @MainActor func save(_ playlist: Playlist, name: String, rules: SmartRules) async throws
+    -> Playlist
+  {
+    let account = LibraryCacheManager.shared.generation
+    try await LibraryAPI.updatePlaylist(id: playlist.id, name: name, rules: rules)
+    var saved = playlist.renamed(name)
+    saved.rules = rules
+    return try await listed(saved, account: account)
+  }
+
+  @MainActor func rename(_ playlist: Playlist, to name: String) async throws {
+    let account = LibraryCacheManager.shared.generation
+    try await LibraryAPI.updatePlaylist(id: playlist.id, name: name)
+    _ = try await listed(playlist.renamed(name), account: account, evaluates: false)
+  }
+
+  /// Deletes the playlist on the server, and with it its pin and its
+  /// download on this device.
+  @MainActor func delete(_ playlist: Playlist) async throws {
+    let account = LibraryCacheManager.shared.generation
+    try await LibraryAPI.deletePlaylist(id: playlist.id)
+    guard LibraryCacheManager.shared.generation == account else { throw CancellationError() }
+    playlistRevision += 1
+    playlists.removeAll { $0.id == playlist.id }
+    PinStore.shared.remove(playlist.id, .playlist)
+    if DownloadStore.hasRecord(collectionId: playlist.id) {
+      removeDownload(id: playlist.id) { [weak self] in self?.fetchDownloadedAlbums() }
+    }
+    await refresh(.playlists)
+  }
+
+  /// Shows `changed` in the list at once, then reads the list again. A smart
+  /// playlist's songs are read first: that is what makes the server build
+  /// it, and its count and length in the list are from then. The change
+  /// stands when the list cannot be read: it was saved.
+  @MainActor private func listed(
+    _ changed: Playlist, account: Int, evaluates: Bool = true
+  ) async throws -> Playlist {
+    guard LibraryCacheManager.shared.generation == account else { throw CancellationError() }
+    playlistRevision += 1
+    if let index = playlists.firstIndex(where: { $0.id == changed.id }) {
+      playlists[index] = changed
+    } else {
+      playlists.append(changed)
+    }
+    if evaluates { _ = try? await LibraryAPI.getSongsByPlaylist(id: changed.id) }
+    await refresh(.playlists)
+    return playlists.first { $0.id == changed.id } ?? changed
   }
 
   // MARK: - Fetch methods

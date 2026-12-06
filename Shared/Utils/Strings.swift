@@ -53,6 +53,13 @@ extension Playlist {
     return songsAndLength(songCount, seconds: duration)
   }
 
+  /// The row's line where no glyph marks a smart playlist: the car's lists
+  /// and the watch's.
+  var markedSummary: String {
+    guard isSmart else { return summary }
+    return songCount > 0 ? "Smart · " + summary : "Smart playlist"
+  }
+
   /// "Playlist · 3 songs · 16 min" for its screen, from the server's counts
   /// until `songs` are loaded.
   func meta(loaded songs: [Song]) -> String {

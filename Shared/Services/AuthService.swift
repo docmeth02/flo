@@ -87,9 +87,11 @@ class AuthService {
   /// out. Built from the stored login, never from a token, so it survives
   /// token renewals.
   var accountKey: String? {
-    Self.accountKey(
-      serverURL: UserDefaultsManager.serverBaseURL, userId: credentialsLock.withLock { userId })
+    Self.accountKey(serverURL: UserDefaultsManager.serverBaseURL, userId: signedInUserId)
   }
+
+  /// The server's id of the user signed in, as playlists name their owner.
+  var signedInUserId: String? { credentialsLock.withLock { userId } }
 
   /// "host[:port]/path|userId", the server part lowercased and without a
   /// trailing slash; nil without a user or a host.

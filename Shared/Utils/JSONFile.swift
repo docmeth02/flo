@@ -42,13 +42,18 @@ struct JSONFile<Value: Codable> {
     }
   }
 
-  func save(_ value: Value) {
+  /// Writes the value; false, with a note, when it could not, for an owner
+  /// that must not go on as if it were kept.
+  @discardableResult
+  func save(_ value: Value) -> Bool {
     do {
       try FileManager.default.createDirectory(
         at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
       try JSONEncoder().encode(value).write(to: fileURL, options: options)
+      return true
     } catch {
       RequestLog.shared.note("\(label) not saved: \(error)")
+      return false
     }
   }
 }

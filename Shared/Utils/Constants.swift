@@ -13,6 +13,7 @@ enum API {
     static let getAlbum = "/api/album"
     static let getArtists = "/api/artist"
     static let getPlaylists = "/api/playlist"
+    static let getGenres = "/api/genre"
     static let getSong = "/api/song"
     static let getScrobbles = "/api/scrobble"
   }
@@ -71,6 +72,7 @@ enum UserDefaultsKeys {
   static let mixVariety = "mixVariety"
   // The server's play queue is saved and offered (PlayQueueSync).
   static let syncQueue = "syncQueue"
+  static let syncSmartPlaylists = "syncSmartPlaylists"
   // Per account, the last saved queue the user took over or turned down, by
   // its `changed` stamp.
   static let handledQueueChanges = "handledQueueChanges"

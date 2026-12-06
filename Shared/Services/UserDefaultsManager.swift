@@ -186,6 +186,14 @@ enum UserDefaultsManager {
     set { UserDefaults.standard.set(newValue, forKey: UserDefaultsKeys.syncQueue) }
   }
 
+  /// Whether downloaded smart playlists follow their rules by themselves
+  /// (`PlaylistSync`). Off by default: a download then stays as it is until
+  /// its Update.
+  static var syncSmartPlaylists: Bool {
+    get { UserDefaults.standard.bool(forKey: UserDefaultsKeys.syncSmartPlaylists) }
+    set { UserDefaults.standard.set(newValue, forKey: UserDefaultsKeys.syncSmartPlaylists) }
+  }
+
   /// The `changed` stamp of the saved queue each account last took over or
   /// turned down; that queue is not offered again.
   static var handledQueueChanges: [String: String] {

@@ -24,6 +24,8 @@ import WatchKit
   @Published private(set) var canHandOff = false
   /// "Sync queue" follows the iPhone's: sharing is on and the phone says.
   @Published private(set) var syncQueueFollowsPhone = false
+  /// "Sync Smart Playlists" follows the iPhone's, as `syncQueueFollowsPhone`.
+  @Published private(set) var syncSmartPlaylistsFollowsPhone = false
   /// Play on iPhone.
   let handoff = HandoffSender(to: .iPhone)
   /// Takes handoffs from the phone; set by WatchContentView, which owns the
@@ -149,6 +151,7 @@ import WatchKit
     UserDefaultsManager.settingsFollowPhone = false
     canHandOff = false
     syncQueueFollowsPhone = false
+    syncSmartPlaylistsFollowsPhone = false
     forgetSends()
   }
 
@@ -183,9 +186,14 @@ import WatchKit
       if let syncQueue = phone.syncQueue {
         PlayQueueSync.shared.isEnabled = syncQueue
       }
+      if let sync = phone.syncSmartPlaylists, sync != UserDefaultsManager.syncSmartPlaylists {
+        UserDefaultsManager.syncSmartPlaylists = sync
+        PlaylistSync.shared.checkIfDue()
+      }
     }
     UserDefaultsManager.settingsFollowPhone = phone.share
     syncQueueFollowsPhone = phone.share && phone.syncQueue != nil
+    syncSmartPlaylistsFollowsPhone = phone.share && phone.syncSmartPlaylists != nil
     canHandOff = phone.handoff == true
     sending = phone.sending
     recountIncoming()

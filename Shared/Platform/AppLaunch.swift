@@ -38,6 +38,8 @@ enum AppLaunch {
     _ = RecommendationLog.shared
     // A relaunch for finished downloads delivers them to this session.
     _ = DownloadSession.shared
+    // Finishes the smart playlist updates a relaunch interrupted.
+    PlaylistSync.shared.start()
 
     #if DEBUG
       SmartPlaybackService.shared.runDebugLaunchActions()
