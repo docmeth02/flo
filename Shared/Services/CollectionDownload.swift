@@ -44,8 +44,10 @@ enum CollectionDownload {
       switch await PlaylistSync.shared.update(playlist) {
       case .started: return .ready
       case .updated, .upToDate, .empty: return .downloaded
-      case .unavailable, .notSaved: return .unavailable
       case .superseded: return .underway
+      // Without the server's list nothing is removed, and the songs that
+      // failed here are started again below.
+      case .unavailable, .notSaved: break
       }
     }
     let outcome = await start(Album(from: playlist), underway: underway) { album, complete in

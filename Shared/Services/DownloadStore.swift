@@ -284,17 +284,23 @@ enum DownloadStore {
     return albums.subtracting(inUse).map { coverPath(id: $0) }
   }
 
-  /// Puts a downloaded playlist's songs in `order` (media ids): a song the
-  /// order does not name goes after them, and an order that names a song
-  /// twice is kept whole for `getPlaylistSongs`.
+  /// Puts a downloaded playlist's songs in `order` (media ids): the songs
+  /// the order does not name go after them as they were ordered, and an
+  /// order that names a song twice is kept whole for `getPlaylistSongs`. Nothing is kept for a
+  /// playlist that is not downloaded.
   static func setPlaylistPositions(playlistId: String, order: [String]) {
+    guard hasRecord(collectionId: playlistId) else { return }
     setRepeats(Set(order).count < order.count ? order : nil, of: playlistId)
     let place = Dictionary(order.enumerated().map { ($1, $0) }) { first, _ in first }
     let rows = CoreDataManager.shared.getRecordByKey(
-      entity: SongEntity.self, key: \SongEntity.albumId, value: playlistId)
+      entity: SongEntity.self, key: \SongEntity.albumId, value: playlistId,
+      sortDescriptors: [NSSortDescriptor(key: "position", ascending: true)])
+    // The songs the order does not name follow in the order they had.
+    var next = order.count
     var changed = false
     for row in rows {
-      let position = Int32(place[row.mediaFileId ?? ""] ?? order.count)
+      let position = Int32(place[row.mediaFileId ?? ""] ?? next)
+      if place[row.mediaFileId ?? ""] == nil { next += 1 }
       if row.position != position {
         row.position = position
         changed = true

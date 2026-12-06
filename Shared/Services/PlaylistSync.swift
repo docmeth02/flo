@@ -440,11 +440,9 @@ extension PlaylistSync.Environment {
     remove: { id, keeping, order in
       // Nothing of it is wanted: the download goes whole, record and cover.
       guard !keeping.isEmpty else {
-        return DownloadStore.removeDownloadedCollection(id: id) { result in
-          if case .failure(let error) = result {
-            RequestLog.shared.note("playlist sync: download not removed: \(error)")
-          }
-        }
+        var removal: Result<Void, Error> = .success(())
+        DownloadStore.removeDownloadedCollection(id: id) { removal = $0 }
+        return try removal.get()
       }
       if try DownloadStore.removeSongs(collectionId: id, keeping: keeping) {
         // Its mosaic is of the albums it holds now.

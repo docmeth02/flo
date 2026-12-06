@@ -78,7 +78,9 @@ class AlbumViewModel: ObservableObject {
   /// server's list with them in disc and track order. A downloaded playlist
   /// shown as an album loads as a playlist.
   @MainActor func loadSongs(of album: Album) -> AsyncStream<[Song]> {
-    if album.isPlaylist { return loadPlaylistSongs(id: album.id) }
+    // Shown as an album it has no Update to offer: its download stays in
+    // view when the server lists nothing for it.
+    if album.isPlaylist { return loadPlaylistSongs(id: album.id, keepsDownload: true) }
     let id = album.id
     return Self.downloadedThenServer(DownloadStore.getSongsByAlbumId(albumId: id)) { local in
       Self.mergeAlbumSongs(local: local, remote: try await LibraryAPI.getSongFromAlbum(id: id))
@@ -93,9 +95,12 @@ class AlbumViewModel: ObservableObject {
     loadPlaylistSongs(id: playlist.id, isSmart: playlist.isSmart)
   }
 
-  private func loadPlaylistSongs(id: String, isSmart: Bool = false) -> AsyncStream<[Song]> {
+  private func loadPlaylistSongs(
+    id: String, isSmart: Bool = false, keepsDownload: Bool = false
+  ) -> AsyncStream<[Song]> {
     Self.downloadedThenServer(DownloadStore.getPlaylistSongs(playlistId: id)) { local in
       let remote = try await LibraryAPI.getSongsByPlaylist(id: id)
+      if keepsDownload, remote.isEmpty { return local }
       // A playlist of picked songs plays offline in the order it has now. A
       // smart one may be a day's random pick and keeps its update's order.
       if !isSmart {
@@ -276,8 +281,17 @@ class AlbumViewModel: ObservableObject {
   @MainActor func createPlaylist(name: String, songs: [Song]) async throws -> Playlist {
     try await write { account in
       let id = try await LibraryAPI.createPlaylist(name: name, songIds: songs.map(\.playbackID))
-      return try await self.listed(Self.ownPlaylist(id: id, name: name), account: account)
+      var created = Self.ownPlaylist(id: id, name: name)
+      created.songCount = songs.count
+      return try await self.listed(created, account: account)
     }
+  }
+
+  /// How many songs the playlist has as far as this device knows: the
+  /// list's count, which every write here keeps up also when the list could
+  /// not be read again.
+  @MainActor private func knownCount(of playlist: Playlist) -> Int {
+    max(playlists.first { $0.id == playlist.id }?.songCount ?? 0, playlist.songCount)
   }
 
   private static func ownPlaylist(id: String, name: String) -> Playlist {
@@ -305,13 +319,13 @@ class AlbumViewModel: ObservableObject {
     -> Playlist
   {
     try await write { account in
-      let count = self.playlists.first { $0.id == playlist.id }?.songCount ?? playlist.songCount
       try await LibraryAPI.changePlaylist(
         id: playlist.id, name: name,
-        replacing: songs == nil ? 0 : count + Self.replaceMargin,
+        replacing: songs == nil ? 0 : self.knownCount(of: playlist) + Self.replaceMargin,
         adding: songs?.map(\.playbackID) ?? [])
       var saved = playlist
       saved.name = name
+      if let songs { saved.songCount = songs.count }
       return try await self.listed(saved, account: account, songsChanged: songs != nil)
     }
   }
@@ -320,7 +334,9 @@ class AlbumViewModel: ObservableObject {
   @MainActor func add(_ songs: [Song], to playlist: Playlist) async throws {
     try await write { account in
       try await LibraryAPI.changePlaylist(id: playlist.id, adding: songs.map(\.playbackID))
-      _ = try await self.listed(playlist, account: account, songsChanged: true)
+      var added = playlist
+      added.songCount = self.knownCount(of: playlist) + songs.count
+      _ = try await self.listed(added, account: account, songsChanged: true)
     }
   }
 
@@ -352,10 +368,10 @@ class AlbumViewModel: ObservableObject {
   }
 
   /// Shows `changed` in the list at once, then reads the list again, and
-  /// lets its download on this device follow. `evaluates` reads a smart
-  /// playlist's songs first: that is what makes the server build it, and its
-  /// count and length in the list are from then. The change stands when the
-  /// list cannot be read: it was saved.
+  /// lets its download on this device follow before the next write starts.
+  /// `evaluates` reads a smart playlist's songs first: that is what makes
+  /// the server build it, and its count and length in the list are from
+  /// then. The change stands when the list cannot be read: it was saved.
   @MainActor private func listed(
     _ changed: Playlist, account: Int, evaluates: Bool = false, songsChanged: Bool = false
   ) async throws -> Playlist {
@@ -369,21 +385,30 @@ class AlbumViewModel: ObservableObject {
     if evaluates { _ = try? await LibraryAPI.getSongsByPlaylist(id: changed.id) }
     guard LibraryCacheManager.shared.generation == account else { throw CancellationError() }
     await refresh(.playlists)
+    // Its screen reloads on a new date; the list not read again has none.
+    if songsChanged, let index = playlists.firstIndex(where: { $0.id == changed.id }),
+      playlists[index].updatedAt == changed.updatedAt
+    {
+      playlists[index].updatedAt = Date().ISO8601Format()
+    }
     let current = playlists.first { $0.id == changed.id } ?? changed
-    followDownload(of: current, songsChanged: songsChanged)
+    // A logout meanwhile: the download is not the next account's to change.
+    guard LibraryCacheManager.shared.generation == account else { return current }
+    await followDownload(of: current, songsChanged: songsChanged)
     return current
   }
 
   /// What a change made here means for the playlist's download on this
   /// device: its name at once, and for changed songs an update, which
-  /// changing them here asked for. The mosaic of its albums is fetched
-  /// again.
-  @MainActor private func followDownload(of playlist: Playlist, songsChanged: Bool) {
+  /// changing them here asked for. The update has read the server's list
+  /// when this returns, so a later write's cannot be overtaken by it. The
+  /// mosaic of its albums is fetched again.
+  @MainActor private func followDownload(of playlist: Playlist, songsChanged: Bool) async {
     if songsChanged { CoverArtCacheManager.shared.forget(albumId: playlist.id) }
     guard DownloadStore.hasRecord(collectionId: playlist.id) else { return }
     DownloadStore.saveAlbum(Album(from: playlist))
     fetchDownloadedAlbums()
-    if songsChanged { Task { await PlaylistSync.shared.update(playlist) } }
+    if songsChanged { await PlaylistSync.shared.update(playlist) }
   }
 
   // MARK: - Fetch methods

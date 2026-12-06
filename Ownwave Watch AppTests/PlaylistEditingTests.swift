@@ -106,4 +106,29 @@ final class PlaylistEditingTests: XCTestCase {
     XCTAssertEqual(loader.songs, second)
     watching.cancel()
   }
+
+  /// A load a newer one took over from shows nothing more and leaves the
+  /// newer one's state alone.
+  @MainActor func testALoadTakenOverChangesNothing() async {
+    let loader = CollectionSongs()
+    var older: AsyncStream<[Song]>.Continuation!
+    let slow = AsyncStream<[Song]> { older = $0 }
+    let first = Task { await loader.load { slow } }
+    await Task.yield()
+
+    loader.refresh()
+    let newer = [Song.fixture("new")]
+    await loader.load {
+      AsyncStream {
+        $0.yield([])
+        $0.yield(newer)
+        $0.finish()
+      }
+    }
+    older.yield([Song.fixture("old")])
+    older.finish()
+    await first.value
+    XCTAssertEqual(loader.songs, newer)
+    XCTAssertTrue(loader.isListed)
+  }
 }
