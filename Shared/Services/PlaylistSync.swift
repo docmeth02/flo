@@ -234,6 +234,8 @@ import Foundation
     }
 
     let target = songs.map(\.mediaFileId)
+    // A new target is no longer the one that only waited for playback.
+    heldByPlayback.remove(id)
     state.accounts[account, default: .init()].targets[id] = target
     state.accounts[account, default: .init()].enrolled.insert(id)
     // Not kept, the target could not survive a relaunch, and the songs

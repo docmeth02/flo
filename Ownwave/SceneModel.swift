@@ -318,7 +318,8 @@ final class SceneModel: ObservableObject {
       } else {
         show("Downloading \(TranscodingSettings.phrase(bitRate))")
       }
-    case .unavailable: show(CollectionDownload.unavailableMessage)
+    case .unavailable: show(.notAvailableOffline)
+    case .noSongs: show(CollectionDownload.noSongsMessage)
     case .downloaded: show("Already on this \(AppPlatform.deviceName)")
     case .accountChanged, .underway: break
     }

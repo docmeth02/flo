@@ -235,7 +235,8 @@ struct PlaylistPicker: View {
       } catch {
         busyRow = nil
         isWriting = false
-        guard !Task.isCancelled else { return }
+        // Cancelled, or its sheet closed meanwhile: nothing to say.
+        guard !Task.isCancelled, !(error is CancellationError) else { return }
         if let empty = error as? Album.NoTracks {
           scene.show(empty.localizedDescription)
         } else {

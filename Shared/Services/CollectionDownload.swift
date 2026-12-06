@@ -12,8 +12,10 @@ enum CollectionDownload {
   enum Outcome {
     /// Handed to the download session.
     case ready
-    /// No songs: the server is away and none are known, or it has none.
+    /// No songs: the server is away and none are known.
     case unavailable
+    /// The server lists it without songs, and none are here.
+    case noSongs
     /// Every song is on the device already.
     case downloaded
     /// A logout or another login meanwhile: the songs are the previous
@@ -24,11 +26,8 @@ enum CollectionDownload {
     case underway
   }
 
-  /// What `.unavailable` tells the user: the server cannot be reached, or
-  /// it answered and there is nothing to download.
-  @MainActor static var unavailableMessage: String {
-    ConnectivityMonitor.shared.canReachServer ? "No songs to download" : .notAvailableOffline
-  }
+  /// What `.noSongs` tells the user on either device.
+  static let noSongsMessage = "No songs to download"
 
   /// Downloads the album; `underway` tells, once its songs are known,
   /// whether it is on its way already.
@@ -95,7 +94,7 @@ enum CollectionDownload {
         enqueue(album, false)
         return .ready
       }
-    case .accountChanged, .underway: break
+    case .accountChanged, .underway, .noSongs: break
     }
     return outcome
   }
@@ -108,13 +107,17 @@ enum CollectionDownload {
   ) async -> (outcome: Outcome, album: Album, complete: Bool) {
     let account = AuthService.shared.accountKey
     var album = album
-    let listed = await serverSongs(of: album)
+    let answer = await serverSongs(of: album)
+    // An empty answer keeps what is known: the album may be gone there.
+    let listed = answer.flatMap { $0.isEmpty ? nil : $0 }
     album.songs = listed ?? album.songs
     let complete = listed != nil
     guard AuthService.shared.accountKey == account else {
       return (.accountChanged, album, complete)
     }
-    guard !album.songs.isEmpty else { return (.unavailable, album, complete) }
+    guard !album.songs.isEmpty else {
+      return (answer == nil ? .unavailable : .noSongs, album, complete)
+    }
     let here = DownloadStore.downloadedMediaFileIds(collectionId: album.id)
     guard album.songs.contains(where: { !here.contains($0.playbackID) }) else {
       return (.downloaded, album, complete)
@@ -127,16 +130,15 @@ enum CollectionDownload {
   /// asks for the playlist's. Without the server, the songs known. Also what
   /// a send to the watch takes.
   static func songs(of album: Album) async -> [Song] {
-    await serverSongs(of: album) ?? album.songs
+    let answer = await serverSongs(of: album)
+    return answer.flatMap { $0.isEmpty ? nil : $0 } ?? album.songs
   }
 
-  /// The server's list of the album's songs; nil without the server, when
-  /// the request failed and for an empty answer (the album gone from the
-  /// server), which keeps what is known.
+  /// The server's list of the album's songs; nil without the server and
+  /// when the request failed.
   private static func serverSongs(of album: Album) async -> [Song]? {
     guard ConnectivityMonitor.shared.canReachServer else { return nil }
     let request = album.isPlaylist ? LibraryAPI.getSongsByPlaylist : LibraryAPI.getSongFromAlbum
-    guard let songs = try? await request(album.id), !songs.isEmpty else { return nil }
-    return songs
+    return try? await request(album.id)
   }
 }
