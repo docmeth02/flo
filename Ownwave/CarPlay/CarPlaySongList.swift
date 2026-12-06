@@ -183,7 +183,9 @@ import Combine
       }
       guard let self, !Task.isCancelled else { return }
       template.showsSpinnerWhileEmpty = false
-      if !refreshing, !ConnectivityMonitor.shared.canReachServer {
+      // Nothing to show and no server to ask, also after a refresh that cut
+      // the first load short.
+      if rows.isEmpty, !ConnectivityMonitor.shared.canReachServer {
         template.emptyViewTitleVariants = [.notAvailableOffline]
       }
     }
