@@ -184,7 +184,8 @@ class PlayerViewModel: ObservableObject {
   // Listening time, not position: a seek back must not block the next resume.
   var resumedAtListened: Double?
   // The song whose stream was asked for a second time after failing before it
-  // got going; unlike reloadedFailedTrackId it survives the new item playing,
+  // got going, or that streams because its cached copy could not be read;
+  // unlike reloadedFailedTrackId it survives the new item playing,
   // so a stream that keeps dying right after its start is not reloaded
   // forever.
   var restartedTrackId: String?

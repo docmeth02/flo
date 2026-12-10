@@ -481,11 +481,17 @@ extension PlayerViewModel {
     // it ended, or the user skipped it and it stays silent.
     guard !isAutoContinuing || item !== continuationAfter else { return }
     // Only a cached file that cannot be read goes; a silent one may just
-    // wait for the output.
+    // wait for the output. The song then streams, once, while it can;
+    // offline it is skipped.
     if item.status == .failed, !currentSourceIsRemote,
-      let file = (item.asset as? AVURLAsset)?.url
+      let file = (item.asset as? AVURLAsset)?.url,
+      StreamCacheManager.shared.evict(fileURL: file), isPlaying, isCurrentTrack(trackId),
+      restartedTrackId != trackId, ConnectivityMonitor.shared.canReachServer,
+      TranscodingSettings.streamingBitRate != nil
     {
-      StreamCacheManager.shared.evict(fileURL: file)
+      restartedTrackId = trackId
+      loadItem(at: resumePosition)
+      return
     }
     // Only the current queue entry's remote song is waited for, reloaded or
     // resumed; anything else that fails is skipped.
