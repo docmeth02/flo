@@ -16,11 +16,6 @@ struct WatchDownloadsView: View {
   @State private var storage = StorageUsage()
   @State private var storageChanges = 0
 
-  /// Ids of rows screenshots scroll to (FLO_DEBUG_DOWNLOADS_SCROLL).
-  enum Anchor: String {
-    case albums
-  }
-
   var body: some View {
     Group {
       if albumViewModel.downloadedAlbums.isEmpty && cachedSongs.isEmpty {
@@ -34,9 +29,7 @@ struct WatchDownloadsView: View {
     }
     .brandNavigationTitle("Downloads")
     #if DEBUG
-      .modifier(
-        DebugScroll(
-          variable: "FLO_DEBUG_DOWNLOADS_SCROLL", position: .top, anchor: Anchor.init(rawValue:)))
+      .modifier(DebugScroll(variable: "FLO_DEBUG_DOWNLOADS_SCROLL", position: .top))
     #endif
     .measuresStorage($storage, trigger: storageChanges)
     .onAppear {
@@ -99,7 +92,8 @@ struct WatchDownloadsView: View {
             .joinedRow(RowPosition(index: index, count: albums.count))
           }
         } header: {
-          SectionHeader("Albums").id(Anchor.albums)
+          // Downloaded playlists are listed here too.
+          SectionHeader("Albums").debugAnchor("albums")
         }
       }
     }

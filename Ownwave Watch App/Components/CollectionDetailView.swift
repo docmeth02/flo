@@ -32,11 +32,6 @@ struct CollectionDetailView: View {
   private static let coverRadius: CGFloat = 12
   private static let buttonHeight: CGFloat = 40
 
-  /// Ids of rows screenshots scroll to (FLO_DEBUG_DETAIL_SCROLL).
-  enum Anchor: String {
-    case actions
-  }
-
   let collectionId: String
   /// A cover of its own, such as a playlist's mosaic; the album's when nil.
   var artId: String?
@@ -162,7 +157,7 @@ struct CollectionDetailView: View {
         // Nothing to play until the songs are here.
         .opacity(songs.isEmpty ? 0.6 : 1)
         .disabled(songs.isEmpty)
-        .id(Anchor.actions)
+        .debugAnchor("actions")
 
         if let playlist, case .differs(let drift) = notice {
           updateRow(drift, of: playlist)
@@ -197,9 +192,7 @@ struct CollectionDetailView: View {
     }
     .background { backdrop }
     #if DEBUG
-      .modifier(
-        DebugScroll(
-          variable: "FLO_DEBUG_DETAIL_SCROLL", position: .top, anchor: Anchor.init(rawValue:)))
+      .modifier(DebugScroll(variable: "FLO_DEBUG_DETAIL_SCROLL", position: .top))
     #endif
     .navigationDestination(item: $openedAlbum) { WatchAlbumDetailView(album: $0) }
     .navigationDestination(item: $openedArtist) { WatchArtistDetailView(artist: $0) }
