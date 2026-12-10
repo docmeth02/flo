@@ -189,6 +189,34 @@ private struct Card: ViewModifier {
   }
 }
 
+/// That nothing is saved while Core Data runs in memory, on Home and in
+/// Settings' storage card: the warning's glyph and a faint wash of it,
+/// with the text in the text color so it reads in both schemes.
+struct StorageWarning: View {
+  @Environment(\.palette) private var palette
+
+  static var isShown: Bool {
+    #if DEBUG
+      if debugShows { return true }
+    #endif
+    return CoreDataManager.shared.isUsingVolatileStore
+  }
+
+  var body: some View {
+    Label {
+      Text(String.storageUnavailable).foregroundStyle(palette.text)
+    } icon: {
+      Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.warning)
+    }
+    .font(.rowSubtitle)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.horizontal, 14)
+    .padding(.vertical, 12)
+    .background(
+      Color.warning.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+  }
+}
+
 /// The song's progress as a thin bar in `tint`. It observes the clock
 /// itself, so the screen around it does not redraw every second.
 struct ProgressLine: View {

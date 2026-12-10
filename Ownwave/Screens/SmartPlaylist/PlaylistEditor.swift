@@ -16,6 +16,8 @@ struct PlaylistEditor: View {
     let song: Song
   }
 
+  /// What this editor pushes inside its sheet; the smart one's is
+  /// `EditorRoute`.
   enum Route: Hashable {
     case addSongs
   }

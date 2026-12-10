@@ -133,7 +133,8 @@ struct TileShelf<Tiles: View>: View {
 }
 
 /// Play and Shuffle for a list of songs, on its heading's row: Home's Liked,
-/// the Library's liked Songs and Taste's boosted ones.
+/// the Library's liked Songs and Taste's boosted ones. Offline they queue
+/// only the songs on this device, which play without the server.
 struct SongsButtons: View {
   let collection: SongCollection
 
@@ -142,19 +143,28 @@ struct SongsButtons: View {
 
   var body: some View {
     Button {
-      scene.play(collection)
+      start { scene.play($0) }
     } label: {
       Image(systemName: "play.fill")
     }
     .buttonStyle(CircleButtonStyle(size: 32, foreground: palette.accent))
     .accessibilityLabel("Play \(collection.name)")
     Button {
-      scene.shuffle(collection)
+      start { scene.shuffle($0) }
     } label: {
       Image(systemName: "shuffle")
     }
     .buttonStyle(CircleButtonStyle(size: 32, foreground: palette.accent))
     .accessibilityLabel("Shuffle \(collection.name)")
+  }
+
+  /// Hands `begin` the songs that play now, read at the tap, or says there
+  /// are none.
+  private func start(_ begin: (SongCollection) -> Void) {
+    var playable = collection
+    playable.songs = DownloadStore.playableNow(collection.songs)
+    guard !playable.songs.isEmpty else { return scene.show(.notAvailableOffline) }
+    begin(playable)
   }
 }
 

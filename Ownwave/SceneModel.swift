@@ -283,27 +283,23 @@ final class SceneModel: ObservableObject {
     self.editing = editing
   }
 
-  /// False, with the reason shown, when the server did not take the name.
-  @discardableResult
-  func rename(_ playlist: Playlist, to name: String) async -> Bool {
+  /// Shows the reason when the server did not take the name.
+  func rename(_ playlist: Playlist, to name: String) async {
     await changed("Could not rename the playlist") {
       try await self.app.albums.rename(playlist, to: name)
     }
   }
 
   /// Deletes the playlist on the server, and its download here with it.
-  @discardableResult
-  func delete(_ playlist: Playlist) async -> Bool {
+  func delete(_ playlist: Playlist) async {
     await changed("Could not delete the playlist") { try await self.app.albums.delete(playlist) }
   }
 
-  private func changed(_ failure: String, _ change: () async throws -> Void) async -> Bool {
+  private func changed(_ failure: String, _ change: () async throws -> Void) async {
     do {
       try await change()
-      return true
     } catch {
       show(ConnectivityMonitor.shared.canReachServer ? failure : .notAvailableOffline)
-      return false
     }
   }
 

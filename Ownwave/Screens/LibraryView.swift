@@ -89,8 +89,9 @@ struct LibraryView: View {
     .refreshable { await refresh() }
     .task(id: chip) { load() }
     // An album being downloaded shows up with its first song, in Downloads
-    // and as a mark in the grid.
-    .onReceive(downloadSession.downloadFinished) { id in
+    // and as a mark in the grid; a playlist's count follows its update.
+    // The view model reads the list again on removals itself.
+    .onReceive(downloadSession.downloadFinished.merge(with: downloadSession.songsRemoved)) { id in
       guard chip == .downloads || chip == .albums || chip == .liked else { return }
       if !albumViewModel.downloadedAlbums.contains(where: { $0.id == id }) {
         albumViewModel.fetchDownloadedAlbums()
@@ -294,8 +295,11 @@ struct LibraryView: View {
       )
       .pagePlaceholder()
     } else {
+      let playlistCount = albums.filter(\.isPlaylist).count
       ListHeader(
-        count: "\(counted(albums.count, "album")) · \(downloadsBytes.fileSize)")
+        count: ([(albums.count - playlistCount, "album"), (playlistCount, "playlist")]
+          .filter { $0.0 > 0 }.map { counted($0.0, $0.1) } + [downloadsBytes.fileSize])
+          .joined(separator: " · "))
       let cachedRows = cachedSongs.isEmpty ? 0 : 1
       LazyPlatter(count: cachedRows + albums.count) {
         if !cachedSongs.isEmpty {
@@ -401,7 +405,7 @@ struct LibraryView: View {
 }
 
 /// A downloaded album: its songs when done, the progress while
-/// it downloads, and a failure a tap retries.
+/// it downloads, and a failure a tap retries or removes.
 private struct DownloadRow: View {
   let album: Album
   /// The playlist a downloaded playlist is, when the playlists list knows
@@ -410,6 +414,7 @@ private struct DownloadRow: View {
   let songCount: Int
 
   @EnvironmentObject private var scene: SceneModel
+  @EnvironmentObject private var albumViewModel: AlbumViewModel
   @EnvironmentObject private var downloads: DownloadSession
   @Environment(\.palette) private var palette
 
@@ -418,10 +423,16 @@ private struct DownloadRow: View {
 
   var body: some View {
     Group {
-      // A failed download retries in place, a known playlist as a playlist.
+      // A failed download retries in place, a known playlist as a playlist,
+      // or goes, as from its screen.
       if failed {
-        Button {
-          if let playlist { scene.download(playlist) } else { scene.download(album) }
+        Menu {
+          Button("Retry Download", systemImage: "arrow.clockwise") {
+            if let playlist { scene.download(playlist) } else { scene.download(album) }
+          }
+          Button("Remove Download", systemImage: "trash", role: .destructive) {
+            albumViewModel.removeDownload(id: album.id)
+          }
         } label: {
           row
         }
@@ -444,7 +455,7 @@ private struct DownloadRow: View {
         Group {
           switch status {
           case .failed:
-            Text("Failed · tap to retry").foregroundStyle(Color.destructive)
+            Text("Failed · tap to retry or remove").foregroundStyle(Color.destructive)
           case .downloading(let percent):
             Text("Downloading · \(percent)%")
           case .idle:
@@ -487,7 +498,8 @@ private struct CachedSongsView: View {
 
   var body: some View {
     ScrollView {
-      Platter {
+      // The cache can hold hundreds of songs: rows are made as they show.
+      LazyPlatter(count: songs.count) {
         ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
           let menu = MenuTarget.song(
             song, context: SongCollection.Name.cached, isFromPlaylist: false)
@@ -496,6 +508,7 @@ private struct CachedSongsView: View {
           } trailing: {
             ItemMenuButton(target: menu)
           }
+          .platterRow(index)
         }
       }
       .pageMargins()

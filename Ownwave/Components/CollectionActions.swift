@@ -14,6 +14,8 @@ struct CollectionActions: View {
   /// As the player and the download record take it.
   private let collection: Album
   private let tint: Color?
+  /// The songs arriving are a playlist update's, not a first download's.
+  private let isUpdating: Bool
   /// Loads the screen again after its download was removed.
   private let reload: () -> Void
 
@@ -37,26 +39,32 @@ struct CollectionActions: View {
     target = .album(album)
     collection = album
     self.tint = tint
+    isUpdating = false
     self.reload = reload
   }
 
-  init(playlist: Playlist, reload: @escaping () -> Void) {
+  init(playlist: Playlist, isUpdating: Bool, reload: @escaping () -> Void) {
     target = .playlist(playlist)
     collection = Album(from: playlist)
     tint = nil
+    self.isUpdating = isUpdating
     self.reload = reload
   }
 
   var body: some View {
     VStack(spacing: 18) {
       HStack(spacing: 10) {
+        // Nothing to play until the screen has songs.
+        let hasSongs = !collection.songs.isEmpty
         Button {
           scene.play(collection)
         } label: {
           Label("Play", systemImage: "play.fill")
         }
         .buttonStyle(FillButtonStyle(tint: tint, height: size))
-        shuffleButton
+        .disabled(!hasSongs)
+        // Dimmed as Play's style dims itself.
+        shuffleButton.disabled(!hasSongs).opacity(hasSongs ? 1 : 0.45)
         if !isWide {
           downloadButton.buttonStyle(CircleButtonStyle(size: size, foreground: downloadColor))
         }
@@ -117,12 +125,14 @@ struct CollectionActions: View {
 
   private enum DownloadState: Equatable {
     case none
+    /// Some of its songs are on the device, not all.
+    case partial
     case downloading(percent: Int)
     case failed, done
   }
 
   /// As the watch's download control: an interrupted album download leaves
-  /// some songs behind and offers the rest.
+  /// some songs behind, offers the rest and can be removed.
   private var downloadState: DownloadState {
     switch downloads.status(collectionId: collection.id) {
     case .downloading(let percent): return .downloading(percent: percent)
@@ -135,7 +145,7 @@ struct CollectionActions: View {
     // Unknown until the songs are loaded.
     guard !collection.songs.isEmpty else { return .none }
     let missing = collection.songs.contains { !downloadedIds.contains($0.playbackID) }
-    return missing ? .none : .done
+    return !missing ? .done : downloadedIds.isEmpty ? .none : .partial
   }
 
   /// The download control without its look, which the row and the
@@ -145,9 +155,22 @@ struct CollectionActions: View {
     case .none:
       Button(action: download) { Image(systemName: "arrow.down.circle") }
         .accessibilityLabel("Download")
+    case .partial:
+      Menu {
+        Button("Download", systemImage: "arrow.down.circle", action: download)
+        removeButton
+      } label: {
+        Image(systemName: "arrow.down.circle")
+      }
+      .accessibilityLabel("Partly downloaded")
     case .failed:
-      Button(action: download) { Image(systemName: "exclamationmark.circle") }
-        .accessibilityLabel("Retry Download")
+      Menu {
+        Button("Retry Download", systemImage: "arrow.clockwise", action: download)
+        removeButton
+      } label: {
+        Image(systemName: "exclamationmark.circle")
+      }
+      .accessibilityLabel("Download failed")
     case .downloading(let percent):
       Menu {
         Button("Cancel Download", systemImage: "xmark", role: .destructive) {
@@ -161,13 +184,10 @@ struct CollectionActions: View {
       } label: {
         DownloadRing(percent: percent)
       }
-      .accessibilityLabel("Downloading, \(percent) percent")
+      .accessibilityLabel("\(isUpdating ? "Updating" : "Downloading"), \(percent) percent")
     case .done:
       Menu {
-        Button("Remove Download", systemImage: "trash", role: .destructive) {
-          albumViewModel.removeDownload(id: collection.id, removed: reload)
-          refreshDownloadState()
-        }
+        removeButton
       } label: {
         Image(systemName: "checkmark.circle.fill")
       }
@@ -175,9 +195,16 @@ struct CollectionActions: View {
     }
   }
 
+  private var removeButton: some View {
+    Button("Remove Download", systemImage: "trash", role: .destructive) {
+      albumViewModel.removeDownload(id: collection.id, removed: reload)
+      refreshDownloadState()
+    }
+  }
+
   private var downloadColor: Color {
     switch downloadState {
-    case .none, .downloading: palette.accent
+    case .none, .partial, .downloading: palette.accent
     case .failed: .destructive
     case .done: .downloaded
     }
@@ -186,11 +213,13 @@ struct CollectionActions: View {
   @ViewBuilder private var downloadNote: some View {
     switch downloadState {
     case .downloading(let percent):
-      note("Downloading", detail: "\(percent)%", color: palette.accent, progress: Double(percent))
+      note(
+        isUpdating ? "Updating" : "Downloading", detail: "\(percent)%", color: palette.accent,
+        progress: Double(percent))
     case .failed:
       note(
         "Download failed", detail: "Tap download to retry", color: .destructive, progress: 100)
-    case .none, .done:
+    case .none, .partial, .done:
       EmptyView()
     }
   }

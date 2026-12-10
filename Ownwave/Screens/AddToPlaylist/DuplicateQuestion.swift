@@ -18,13 +18,14 @@ struct DuplicateQuestion {
   let choices: [Choice]
 
   /// Nil when the playlist holds none of `songs`: songs that only repeat
-  /// among themselves, as a queue's can, go in as they are. `name` is the
-  /// playlist's; a draft may have none yet.
+  /// among themselves, as a queue's can, go in as they are, and so do they
+  /// among the new ones offered here. `name` is the playlist's; a draft may
+  /// have none yet.
   init?(adding songs: [Song], to held: [Song], named name: String? = nil) {
     let heldIds = Set(held.map(\.playbackID))
-    let present = songs.filter { heldIds.contains($0.playbackID) }.count
+    let new = songs.filter { !heldIds.contains($0.playbackID) }
+    let present = songs.count - new.count
     guard present > 0 else { return nil }
-    let new = Playlist.newSongs(in: songs, notIn: held)
     title = name.map { "Already in “\($0)”" } ?? "Already in this playlist"
     if songs.count == 1, let song = songs.first {
       message = "“\(song.title)” is already in this playlist."
