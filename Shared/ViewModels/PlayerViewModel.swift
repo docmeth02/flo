@@ -391,6 +391,8 @@ class PlayerViewModel: ObservableObject {
     }
   }
 
+  /// Takes the stored rows `item` as the whole new queue and plays the one at
+  /// `idx`; `appendToQueue` is the one that adds.
   func addToQueue(idx: Int, item: [QueueEntity]) {
     replaceQueue(item, at: idx)
     setNowPlaying()
