@@ -17,7 +17,9 @@ import Foundation
 /// good therefore leaves the download as it was. A list that could not be
 /// asked for changes nothing, and neither does one that came back empty,
 /// unless it is a playlist of picked songs whose update the user asked for:
-/// then they took its songs out.
+/// then they took its songs out. The daily run also leaves a download alone
+/// when the list lost much of it, which the playlist's screen then offers
+/// as its Update.
 @MainActor final class PlaylistSync: ObservableObject {
   static let shared = PlaylistSync(
     store: JSONFile(
@@ -37,6 +39,8 @@ import Foundation
       var enrolled: Set<String> = []
       /// When the daily run last had the server's answer for every playlist.
       var checkedAt: Date?
+      /// When the daily run last started, whether or not it got that answer.
+      var triedAt: Date?
       /// The media ids, in the server's order and as often as it lists
       /// them, each update works towards, by playlist id.
       var targets: [String: [String]] = [:]
@@ -80,7 +84,8 @@ import Foundation
     case upToDate
     /// The server could not be asked.
     case unavailable
-    /// No song matches now: the download is kept as it is.
+    /// No song matches now, or the daily run's list lost much of the
+    /// download: the download is kept as it is.
     case empty
     /// The target could not be kept on disk, so nothing was started.
     case notSaved
@@ -143,6 +148,21 @@ import Foundation
   }
 
   static let checkInterval: TimeInterval = 24 * 60 * 60
+  /// How long a daily run that did not get every answer waits to try again.
+  static let retryInterval: TimeInterval = 60 * 60
+  /// The share of a download's songs the daily run's list must still hold to
+  /// be taken: a server that lost sight of some of its files lists fewer.
+  static let dailyListShare = 0.75
+
+  /// What started an update, which decides the lists it takes.
+  enum Trigger {
+    /// The playlist's Update, or a change to its songs made on this device.
+    case update
+    /// A Download or Try again of a playlist with songs here.
+    case download
+    /// The daily run.
+    case daily
+  }
 
   /// The playlists of the account signed in whose update is still arriving.
   @Published private(set) var pending: Set<String> = []
@@ -210,12 +230,9 @@ import Foundation
   }
 
   /// Asks the server for the playlist's songs and starts bringing its
-  /// download to them. `asked` is false for the daily run, which never
-  /// takes a list without songs for the playlist: rules that match nothing
-  /// for a while, or a server that lost sight of its files, would otherwise
-  /// empty a download nobody meant to empty.
+  /// download to them, as `takes` allows for the `trigger`.
   @discardableResult
-  func update(_ playlist: Playlist, asked: Bool = true) async -> Outcome {
+  func update(_ playlist: Playlist, by trigger: Trigger = .update) async -> Outcome {
     let id = playlist.id
     guard environment.hasDownload(id) else { return .superseded }
     guard loadState(), let account = environment.account(), environment.canReachServer() else {
@@ -228,7 +245,7 @@ import Foundation
       environment.hasDownload(id)
     else { return .superseded }
     guard case .success(let songs) = listed else { return .unavailable }
-    guard !songs.isEmpty || (asked && !playlist.isSmart) else {
+    guard takes(songs, for: playlist, by: trigger) else {
       // An earlier update's target must not remove songs after this answer.
       drop(id, of: account)
       return .empty
@@ -260,6 +277,24 @@ import Foundation
     settle(id)
     if isPending(id) { return .started }
     return drift.isEmpty ? .upToDate : .updated
+  }
+
+  /// Whether an update takes the server's `songs` for the playlist. A list
+  /// without songs empties only a playlist of picked songs whose Update the
+  /// user asked for: rules that match nothing for a while, or a server that
+  /// lost sight of its files, would otherwise empty a download nobody meant
+  /// to empty. For the same reason the daily run leaves a list alone that
+  /// holds much fewer songs than the download; one of as many other songs,
+  /// as a day's random pick, it takes.
+  private func takes(_ songs: [Song], for playlist: Playlist, by trigger: Trigger) -> Bool {
+    switch trigger {
+    case .update: return !songs.isEmpty || !playlist.isSmart
+    case .download: return !songs.isEmpty
+    case .daily:
+      let listed = Set(songs.map(\.mediaFileId)).count
+      let here = environment.stored(playlist.id).count
+      return listed > 0 && Double(listed) >= Double(here) * Self.dailyListShare
+    }
   }
 
   /// Ends the playlist's update and stops following it, as its Cancel and
@@ -376,7 +411,8 @@ import Foundation
   // MARK: - The daily run
 
   /// Starts the daily run when it is due: the setting on, the app in front,
-  /// the server reachable and the last run a day ago.
+  /// the server reachable, the last complete run a day ago and the last
+  /// attempt an hour ago.
   func checkIfDue() {
     guard !isChecking, dueAccount != nil else { return }
     isChecking = true
@@ -393,7 +429,8 @@ import Foundation
     guard environment.isEnabled(), environment.isInFront(), environment.canReachServer(),
       loadState(), let account = environment.account(),
       let known = state.accounts[account], !known.enrolled.isEmpty,
-      environment.now().timeIntervalSince(known.checkedAt ?? .distantPast) >= Self.checkInterval
+      environment.now().timeIntervalSince(known.checkedAt ?? .distantPast) >= Self.checkInterval,
+      environment.now().timeIntervalSince(known.triedAt ?? .distantPast) >= Self.retryInterval
     else { return nil }
     return account
   }
@@ -401,16 +438,19 @@ import Foundation
   /// Updates every enrolled playlist that is still downloaded and still on
   /// the server, one after another. A playlist the server no longer lists
   /// keeps its download as it is. The day starts over only
-  /// when the server answered for all of them; until then each activation
-  /// tries again, so one playlist that cannot be read holds no other back.
+  /// when the server answered for all of them; until then the run is tried
+  /// again an hour later, so one playlist that cannot be read holds no other
+  /// back and does not ask the server at every activation.
   func check(_ account: String) async {
+    state.accounts[account]?.triedAt = environment.now()
+    save()
     guard let playlists = try? await environment.playlists(), environment.account() == account
     else { return }
     var answered = true
     for id in state.accounts[account]?.enrolled.sorted() ?? [] {
       guard let playlist = playlists.first(where: { $0.id == id }), environment.hasDownload(id)
       else { continue }
-      let outcome = await update(playlist, asked: false)
+      let outcome = await update(playlist, by: .daily)
       guard environment.account() == account else { return }
       if outcome == .unavailable || outcome == .notSaved { answered = false }
     }
