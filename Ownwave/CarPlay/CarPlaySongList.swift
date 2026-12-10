@@ -202,10 +202,7 @@ import Combine
       // and nothing to say of it: there was no server to ask, also after a
       // refresh that cut the first load short, or the songs could not be had.
       if rows.isEmpty, lists < 2 || empty == nil {
-        template.emptyViewTitleVariants = [
-          ConnectivityMonitor.shared.canReachServer
-            ? "Could not load the songs" : .notAvailableOffline
-        ]
+        template.emptyViewTitleVariants = [CollectionSongs.unavailableText]
       }
     }
     loading = AnyCancellable(task.cancel)
