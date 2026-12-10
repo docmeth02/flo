@@ -178,11 +178,7 @@ struct CollectionDetailView: View {
             downloads.cancel(collectionId: collectionId)
             if playlist != nil { PlaylistSync.shared.stop(collectionId) }
           },
-          onRemove: {
-            onRemove()
-            downloaded = false
-            downloadedIds = []
-          })
+          onRemove: onRemove)
 
         if isLoading {
           StateView(kind: .loading).padding(.top, 4)
@@ -215,7 +211,9 @@ struct CollectionDetailView: View {
     .onReceive(downloads.downloadFinished.merge(with: downloads.songsRemoved)) { id in
       if id == collectionId { refreshDownloadState() }
     }
-    // An emptied playlist's update takes its whole download.
+    // Sent only when a removal went through: Remove Download, or an emptied
+    // playlist's update taking its whole download. One that failed kept the
+    // records, and with them the state shown.
     .onReceive(downloads.downloadsRemoved) { refreshDownloadState() }
   }
 
