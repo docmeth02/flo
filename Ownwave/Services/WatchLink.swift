@@ -48,6 +48,8 @@ import WatchConnectivity
   private lazy var session = WCSession.default
   private let receiver = Receiver()
   private var signInDeadline: Task<Void, Never>?
+  /// Transfers `cancel(_:)` ended whose finish has not come yet.
+  private var cancelledTransfers: [WCSessionFileTransfer] = []
 
   /// A watch that fails to sign in after the wrist went down cannot say so.
   private static let signInTimeout: Duration = .seconds(60)
@@ -269,9 +271,16 @@ import WatchConnectivity
     WatchSend.shared.cancel(collectionId)
     for transfer in session.outstandingFileTransfers
     where Self.info(of: transfer)?.collectionId == collectionId {
-      transfer.cancel()
+      cancel(transfer)
     }
     sends.removeAll { $0.id == collectionId }
+  }
+
+  /// A transfer this app ends; its finish, which may come after the album
+  /// was sent again, is no failure of that send.
+  private func cancel(_ transfer: WCSessionFileTransfer) {
+    cancelledTransfers.append(transfer)
+    transfer.cancel()
   }
 
   private static func songs(of sends: [Send]) -> [String: Int] {
@@ -289,7 +298,7 @@ import WatchConnectivity
 
   private func cancelSends() {
     WatchSend.shared.cancelAll()
-    session.outstandingFileTransfers.forEach { $0.cancel() }
+    session.outstandingFileTransfers.forEach(cancel)
     sends = []
   }
 
@@ -353,6 +362,12 @@ import WatchConnectivity
   }
 
   fileprivate func transferFinished(_ transfer: WCSessionFileTransfer, error: Error?) {
+    // Its outbox copy went with the send it belonged to; the file there now
+    // may be a new send's.
+    if let index = cancelledTransfers.firstIndex(where: { $0 === transfer }) {
+      cancelledTransfers.remove(at: index)
+      return
+    }
     let info = Self.info(of: transfer)
     WatchSend.shared.delivered(transfer.file.fileURL)
     // A cover is a nicety; the songs decide.
