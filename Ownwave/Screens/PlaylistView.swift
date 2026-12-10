@@ -247,7 +247,7 @@ struct PlaylistView: View {
     } else if loader.isLoading {
       StateView(kind: .loading)
     } else if loader.isUnavailable {
-      StateView(kind: .empty(.notAvailableOffline), systemImage: glyph(current))
+      StateView(kind: .empty(CollectionSongs.unavailableText), systemImage: glyph(current))
     }
   }
 

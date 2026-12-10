@@ -154,7 +154,7 @@ struct AlbumView: View {
     } else if loader.isLoading {
       StateView(kind: .loading)
     } else if loader.isUnavailable {
-      StateView(kind: .empty(.notAvailableOffline), systemImage: Glyph.album)
+      StateView(kind: .empty(CollectionSongs.unavailableText), systemImage: Glyph.album)
     }
   }
 }

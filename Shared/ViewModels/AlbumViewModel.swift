@@ -124,19 +124,19 @@ class AlbumViewModel: ObservableObject {
   /// `local`, then what `merge` makes of it with the server's answer. The
   /// request runs to its end when the screen leaves, so a playlist's
   /// download positions are still written. Without the server the
-  /// downloaded songs stay; with none of those and the server known to be
-  /// away, nothing is asked, since the request would only time out.
+  /// downloaded songs stay; with none of those and the server last known to
+  /// be away, it is probed first and asked only if it answers, since the
+  /// request would otherwise wait out its timeout.
   private static func downloadedThenServer(
     _ local: [Song], merge: @escaping @MainActor ([Song]) async throws -> [Song]
   ) -> AsyncStream<[Song]> {
     AsyncStream { continuation in
       continuation.yield(local)
       Task { @MainActor in
-        guard !local.isEmpty || ConnectivityMonitor.shared.canReachServer else {
-          // The next look at the screen asks again if the server is back.
-          ConnectivityMonitor.shared.probeIfIdle()
-          return continuation.finish()
-        }
+        let monitor = ConnectivityMonitor.shared
+        var canAsk = !local.isEmpty || monitor.canReachServer
+        if !canAsk { canAsk = await monitor.canStream(maxAge: 0) }
+        guard canAsk else { return continuation.finish() }
         do {
           continuation.yield(try await merge(local))
         } catch {

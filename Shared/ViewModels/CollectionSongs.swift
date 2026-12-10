@@ -21,6 +21,11 @@ final class CollectionSongs: ObservableObject {
   /// The last load ended with no songs and no list from the server: the
   /// collection is not on the device and could not be asked for.
   @Published private(set) var isUnavailable = false
+  /// What a screen says while `isUnavailable`: the server is away, or it
+  /// was asked and gave no usable answer.
+  static var unavailableText: String {
+    ConnectivityMonitor.shared.canReachServer ? .songsNotLoaded : .notAvailableOffline
+  }
   /// Bumped by `reload()`, so the screen's task runs again.
   @Published private(set) var reloads = 0
   private var isLoaded = false
@@ -51,7 +56,9 @@ final class CollectionSongs: ObservableObject {
       if refreshes, lists == 1 { continue }
       self.songs = songs
       isListed = lists > 1
-      if !songs.isEmpty { isLoading = false }
+      // Nothing on the device, as after a removed download: the server's
+      // list is still on its way.
+      isLoading = songs.isEmpty && lists == 1
     }
     guard load == loads else { return }
     // Cancelled, as by the push of a screen or a reload, it leaves both to

@@ -110,7 +110,7 @@ struct CollectionDetailView: View {
   /// own text when the server lists it empty, "Not available offline" when
   /// none are on the watch and the server could not be asked.
   private var emptyText: String? {
-    if isUnavailable { return .notAvailableOffline }
+    if isUnavailable { return CollectionSongs.unavailableText }
     if let playlist, playlist.isListed, songs.isEmpty { return playlist.emptyText }
     return nil
   }

@@ -166,6 +166,33 @@ final class PlaylistEditingTests: XCTestCase {
     XCTAssertFalse(loader.isUnavailable)
   }
 
+  /// After a removed download the device has no songs left: the screen
+  /// reads as loading until the server's list is here.
+  @MainActor func testARemovedDownloadLoadsUntilTheServerAnswers() async {
+    let loader = CollectionSongs()
+    await loader.load {
+      AsyncStream {
+        $0.yield([Song.fixture("a")])
+        $0.finish()
+      }
+    }
+    XCTAssertFalse(loader.isLoading)
+
+    loader.reload()
+    var server: AsyncStream<[Song]>.Continuation!
+    let lists = AsyncStream<[Song]> { server = $0 }
+    let loading = Task { await loader.load { lists } }
+    server.yield([])
+    for _ in 0..<10 { await Task.yield() }
+    XCTAssertTrue(loader.songs.isEmpty)
+    XCTAssertTrue(loader.isLoading)
+    server.yield([Song.fixture("a")])
+    server.finish()
+    await loading.value
+    XCTAssertFalse(loader.isLoading)
+    XCTAssertTrue(loader.isListed)
+  }
+
   /// A load cut short, by its screen leaving or the reload that follows it,
   /// says nothing about the songs and leaves loading to the next load.
   @MainActor func testACancelledLoadIsNotUnavailable() async {
