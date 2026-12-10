@@ -259,9 +259,12 @@ struct WatchNowPlayingView: View {
   }
 
   /// A quarter arc going round once a second while the song loads. The
-  /// timeline only runs while it is shown.
+  /// timeline only exists while it is drawn and only runs while the player
+  /// is the page in front of an active app: the pager keeps the page beside
+  /// Home and under the queue, and a wait for the server can take minutes.
   private var spinner: some View {
-    TimelineView(.animation) { context in
+    let paused = !(ownsCrown && isShown) || scenePhase != .active
+    return TimelineView(.animation(paused: paused)) { context in
       let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1)
       Circle()
         .trim(from: 0, to: 0.25)
