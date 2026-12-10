@@ -81,8 +81,9 @@ import Foundation
 
   /// Hands the outbox to the link once it can take it: each album's cover,
   /// then the songs that arrived. A song leaves the jobs only after its
-  /// transfer started, so a kill in between hands it over again rather than
-  /// never; what the system still transfers from before is not sent twice.
+  /// transfer started, so a kill in between, or a transfer that could not
+  /// start, hands it over again rather than never; what the system still
+  /// transfers from before is not sent twice.
   func handOver() {
     let link = WatchLink.shared
     guard link.canTransfer else { return }
@@ -102,14 +103,19 @@ import Foundation
       else { continue }
       transfer(cover, .cover, album: album, songCount: songCount, suffix: "png", kbps: 0)
     }
-    let handed = jobs.filter(\.downloaded)
-    for job in handed where !isOutgoing(.song, job.album.id, job.song) {
-      transfer(
-        job.file, .song, album: job.album, song: job.song, songCount: job.songCount,
-        suffix: job.suffix, kbps: job.kbps)
+    var handed: [Job] = []
+    for job in jobs where job.downloaded {
+      if isOutgoing(.song, job.album.id, job.song)
+        || transfer(
+          job.file, .song, album: job.album, song: job.song, songCount: job.songCount,
+          suffix: job.suffix, kbps: job.kbps)
+      {
+        handed.append(job)
+      }
     }
     if !handed.isEmpty {
-      jobs.removeAll(where: \.downloaded)
+      let ids = Set(handed.map(\.id))
+      jobs.removeAll { ids.contains($0.id) }
       save()
       // Counted once now: out of the jobs, on its way.
       for collectionId in Set(handed.map(\.album.id)) { link.updateProgress(collectionId) }
@@ -230,16 +236,18 @@ import Foundation
     jobs.first { $0.id == task.taskDescription }
   }
 
-  /// Hands a file to the link, labelled for this account.
+  /// Hands a file to the link, labelled for this account; false when it
+  /// could not: without the account's key (its login unreadable) or the link.
+  @discardableResult
   private func transfer(
     _ file: URL, _ kind: Link.FileInfo.Kind, album: Album, song: Song? = nil, songCount: Int,
     suffix: String, kbps: Int
-  ) {
-    guard let key = AuthService.shared.accountKey else { return }
+  ) -> Bool {
+    guard let key = AuthService.shared.accountKey else { return false }
     let info = Link.FileInfo(
       kind: kind, accountKey: key, collectionId: album.id, songCount: songCount, album: album,
       song: song, suffix: suffix, kbps: kbps)
-    WatchLink.shared.transfer(file, info)
+    return WatchLink.shared.transfer(file, info)
   }
 
   private func failSend(_ collectionId: String) {

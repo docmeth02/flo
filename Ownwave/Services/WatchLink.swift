@@ -225,12 +225,13 @@ import WatchConnectivity
   }
 
   /// Hands a song or cover in the outbox to the watch; `WatchSend` only
-  /// calls this while `canTransfer`.
-  func transfer(_ file: URL, _ info: Link.FileInfo) {
-    guard canTransfer else { return }
+  /// calls this while `canTransfer`. False when it was not handed over.
+  func transfer(_ file: URL, _ info: Link.FileInfo) -> Bool {
+    guard canTransfer else { return false }
     session.transferFile(file, metadata: Link.encode(info))
     RequestLog.shared.note(
       "watch link: transfer \(info.kind) \(info.song?.title ?? info.album.name)")
+    return true
   }
 
   /// Recomputes a send's progress: its songs count once downloaded and once
