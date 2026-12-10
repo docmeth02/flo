@@ -283,7 +283,7 @@ final class DownloadSession: NSObject, ObservableObject {
   }
 
   /// Drops the collection's jobs, but for the songs in `keeping` (media
-  /// ids); a file arriving for a dropped one is discarded. A smart playlist's
+  /// ids); a file arriving for a dropped one is discarded. A playlist's
   /// update keeps the songs it still lists, so one that left never arrives.
   func cancel(collectionId: String, keeping: Set<String> = []) {
     let ids = jobs.filter { $0.collectionId == collectionId && !keeping.contains($0.mediaFileId) }

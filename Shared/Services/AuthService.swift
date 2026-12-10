@@ -191,8 +191,8 @@ class AuthService {
 
     let renewed = UserAuth(
       id: stored.id, username: stored.username, name: stored.name, isAdmin: stored.isAdmin,
-      lastFMApiKey: stored.lastFMApiKey, subsonicSalt: stored.subsonicSalt,
-      subsonicToken: stored.subsonicToken, token: session.token)
+      subsonicSalt: stored.subsonicSalt, subsonicToken: stored.subsonicToken,
+      token: session.token)
     do {
       let jsonData = try JSONEncoder().encode(renewed)
       try KeychainManager.setAuthCreds(newValue: String(decoding: jsonData, as: UTF8.self))

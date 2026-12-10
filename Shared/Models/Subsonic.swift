@@ -181,8 +181,6 @@ struct TranscodeDecision: SubsonicResponseData {
 
   struct StreamInfo: Codable {
     let container: String?
-    let codec: String?
-    let audioBitrate: Int?
   }
 
   let canDirectPlay: Bool?

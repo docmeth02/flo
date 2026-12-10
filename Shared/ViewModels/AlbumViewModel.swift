@@ -109,7 +109,8 @@ class AlbumViewModel: ObservableObject {
       let remote = try await LibraryAPI.getSongsByPlaylist(id: id)
       // A playlist of picked songs plays offline in the order it has now. A
       // smart one may be a day's random pick and keeps its update's order,
-      // and a list without songs has no order to give a download.
+      // and a list without songs has no order to give a download. Shown as
+      // an album its kind is not known, and it takes the server's order.
       if !isSmart, !remote.isEmpty {
         DownloadStore.setPlaylistPositions(playlistId: id, order: remote.map(\.mediaFileId))
       }
@@ -261,16 +262,18 @@ class AlbumViewModel: ObservableObject {
 
   /// Runs `change` after the playlist write before it, so a Save never lands
   /// between another's request and its refresh. A logout while it waited
-  /// ends it: the playlist is the previous account's.
+  /// ends it: the playlist is the previous account's. `change` gets the
+  /// session it was asked in, the library cache's generation, which a logout
+  /// bumps.
   @MainActor private func write<Value: Sendable>(
-    _ change: @escaping @MainActor (_ account: Int) async throws -> Value
+    _ change: @escaping @MainActor (_ session: Int) async throws -> Value
   ) async throws -> Value {
     let previous = lastPlaylistWrite
-    let account = LibraryCacheManager.shared.generation
+    let session = LibraryCacheManager.shared.generation
     let task = Task { @MainActor in
       await previous?.value
-      guard LibraryCacheManager.shared.generation == account else { throw CancellationError() }
-      return try await change(account)
+      guard LibraryCacheManager.shared.generation == session else { throw CancellationError() }
+      return try await change(session)
     }
     lastPlaylistWrite = Task { _ = await task.result }
     return try await task.value
@@ -279,21 +282,21 @@ class AlbumViewModel: ObservableObject {
   /// Creates a smart playlist and returns it as the server lists it, or as
   /// it was sent when the list could not be read again.
   @MainActor func createPlaylist(name: String, rules: SmartRules) async throws -> Playlist {
-    try await write { account in
+    try await write { session in
       let id = try await LibraryAPI.createPlaylist(name: name, rules: rules)
       var created = Self.ownPlaylist(id: id, name: name)
       created.rules = rules
-      return try await self.listed(created, account: account, evaluates: true)
+      return try await self.listed(created, session: session, evaluates: true)
     }
   }
 
   /// Creates a playlist of `songs` in their order.
   @MainActor func createPlaylist(name: String, songs: [Song]) async throws -> Playlist {
-    try await write { account in
+    try await write { session in
       let id = try await LibraryAPI.createPlaylist(name: name, songIds: songs.map(\.playbackID))
       var created = Self.ownPlaylist(id: id, name: name)
       created.songCount = songs.count
-      return try await self.listed(created, account: account)
+      return try await self.listed(created, session: session)
     }
   }
 
@@ -320,7 +323,7 @@ class AlbumViewModel: ObservableObject {
   @MainActor func save(_ playlist: Playlist, name: String, rules: SmartRules) async throws
     -> Playlist
   {
-    try await write { account in
+    try await write { session in
       try await LibraryAPI.updatePlaylist(id: playlist.id, name: name, rules: rules)
       var saved = self.current(playlist)
       // Rules sent again unchanged, for a new name, pick no other songs.
@@ -328,7 +331,7 @@ class AlbumViewModel: ObservableObject {
       saved.name = name
       saved.rules = rules
       return try await self.listed(
-        saved, account: account, evaluates: true, songsChanged: rulesChanged)
+        saved, session: session, evaluates: true, songsChanged: rulesChanged)
     }
   }
 
@@ -337,7 +340,7 @@ class AlbumViewModel: ObservableObject {
   @MainActor func save(_ playlist: Playlist, name: String, songs: [Song]?) async throws
     -> Playlist
   {
-    try await write { account in
+    try await write { session in
       try await LibraryAPI.changePlaylist(
         id: playlist.id, name: name,
         replacing: songs.map { max(self.knownCount(of: playlist), $0.count) + Self.replaceMargin }
@@ -346,42 +349,42 @@ class AlbumViewModel: ObservableObject {
       var saved = self.current(playlist)
       saved.name = name
       if let songs { saved.songCount = songs.count }
-      return try await self.listed(saved, account: account, songsChanged: songs != nil)
+      return try await self.listed(saved, session: session, songsChanged: songs != nil)
     }
   }
 
   /// Appends `songs` to a playlist of picked songs.
   @MainActor func add(_ songs: [Song], to playlist: Playlist) async throws {
-    try await write { account in
+    try await write { session in
       try await LibraryAPI.changePlaylist(id: playlist.id, adding: songs.map(\.playbackID))
       var added = self.current(playlist)
       added.songCount = self.knownCount(of: playlist) + songs.count
-      _ = try await self.listed(added, account: account, songsChanged: true)
+      _ = try await self.listed(added, session: session, songsChanged: true)
     }
   }
 
   @MainActor func rename(_ playlist: Playlist, to name: String) async throws {
-    try await write { account in
+    try await write { session in
       try await LibraryAPI.updatePlaylist(id: playlist.id, name: name)
       var renamed = self.current(playlist)
       renamed.name = name
-      _ = try await self.listed(renamed, account: account)
+      _ = try await self.listed(renamed, session: session)
     }
   }
 
   /// Deletes the playlist on the server, and with it its pin and its
   /// download on this device.
   @MainActor func delete(_ playlist: Playlist) async throws {
-    try await write { account in
+    try await write { session in
       try await LibraryAPI.deletePlaylist(id: playlist.id)
-      guard LibraryCacheManager.shared.generation == account else { throw CancellationError() }
+      guard LibraryCacheManager.shared.generation == session else { throw CancellationError() }
       self.playlistRevision += 1
       self.playlists.removeAll { $0.id == playlist.id }
       PinStore.shared.remove(playlist.id, .playlist)
       // An update still asking the server must not queue its songs again.
       PlaylistSync.shared.stop(playlist.id)
       if DownloadStore.hasRecord(collectionId: playlist.id) {
-        self.removeDownload(id: playlist.id) { self.fetchDownloadedAlbums() }
+        self.removeDownload(id: playlist.id)
       }
       await self.refresh(.playlists)
     }
@@ -393,9 +396,9 @@ class AlbumViewModel: ObservableObject {
   /// the server build it, and its count and length in the list are from
   /// then. The change stands when the list cannot be read: it was saved.
   @MainActor private func listed(
-    _ changed: Playlist, account: Int, evaluates: Bool = false, songsChanged: Bool = false
+    _ changed: Playlist, session: Int, evaluates: Bool = false, songsChanged: Bool = false
   ) async throws -> Playlist {
-    guard LibraryCacheManager.shared.generation == account else { throw CancellationError() }
+    guard LibraryCacheManager.shared.generation == session else { throw CancellationError() }
     playlistRevision += 1
     if let index = playlists.firstIndex(where: { $0.id == changed.id }) {
       playlists[index] = changed
@@ -403,7 +406,7 @@ class AlbumViewModel: ObservableObject {
       playlists.append(changed)
     }
     if evaluates { _ = try? await LibraryAPI.getSongsByPlaylist(id: changed.id) }
-    guard LibraryCacheManager.shared.generation == account else { throw CancellationError() }
+    guard LibraryCacheManager.shared.generation == session else { throw CancellationError() }
     await refresh(.playlists)
     // Its screen reloads on a new date; the list not read again has none.
     if songsChanged, let index = playlists.firstIndex(where: { $0.id == changed.id }),
@@ -413,7 +416,7 @@ class AlbumViewModel: ObservableObject {
     }
     let current = playlists.first { $0.id == changed.id } ?? changed
     // A logout meanwhile: the download is not the next account's to change.
-    guard LibraryCacheManager.shared.generation == account else { return current }
+    guard LibraryCacheManager.shared.generation == session else { return current }
     await followDownload(of: current, songsChanged: songsChanged)
     return current
   }

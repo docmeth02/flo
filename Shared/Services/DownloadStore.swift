@@ -83,8 +83,8 @@ enum DownloadStore {
 
   /// The order (media ids) of each downloaded playlist that holds a song
   /// more than once. A download has one row and one file per song, so the
-  /// rows alone cannot say where a song plays again. Settable for tests.
-  static var repeats = JSONFile<[String: [String]]>(
+  /// rows alone cannot say where a song plays again.
+  static let repeats = JSONFile<[String: [String]]>(
     fileURL: URL.applicationSupportDirectory.appendingPathComponent("playlist-repeats.json"),
     label: "playlist repeats", empty: [:])
 
