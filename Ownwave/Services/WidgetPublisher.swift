@@ -4,6 +4,7 @@
 //
 
 import Combine
+import ImageIO
 import UIKit
 import WidgetKit
 
@@ -145,15 +146,16 @@ import WidgetKit
     }
   }
 
+  /// No cover file, or one a failed or cut write left that cannot be read.
   private static func coverMissing(_ albumId: String) -> Bool {
     guard let url = WidgetSnapshot.coverURL(albumId: albumId) else { return false }
-    return !FileManager.default.fileExists(atPath: url.path)
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return true }
+    return CGImageSourceGetStatus(source) != .statusComplete
   }
 
   /// A small JPEG of the album's cover, fetched when the app has none yet.
   private static func writeCover(_ albumId: String) async {
-    guard let target = WidgetSnapshot.coverURL(albumId: albumId),
-      !FileManager.default.fileExists(atPath: target.path)
+    guard let target = WidgetSnapshot.coverURL(albumId: albumId), coverMissing(albumId)
     else { return }
     guard let source = await CoverTint.coverFile(albumId: albumId) else { return }
     let pixels = coverPixels
