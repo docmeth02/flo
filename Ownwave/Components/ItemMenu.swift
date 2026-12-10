@@ -11,6 +11,8 @@ struct ItemMenuItems: View {
   let target: MenuTarget
   /// Now Playing's song menu: Add Queue to Playlist beside Add to Playlist.
   var addsQueue = false
+  /// A playlist the server no longer has: nothing to download or change.
+  var isGone = false
 
   @EnvironmentObject private var app: AppModel
   @EnvironmentObject private var scene: SceneModel
@@ -63,7 +65,7 @@ struct ItemMenuItems: View {
           actions.ratingTitle(.avoid, on: target), actions.ratingSymbol(.avoid, on: target), .avoid)
       }
     }
-    if case .playlist(let playlist) = target {
+    if case .playlist(let playlist) = target, !isGone {
       Button("Download", systemImage: "arrow.down.circle") { scene.download(playlist) }
       if playlist.isOwned { playlistChanges(playlist) }
     }

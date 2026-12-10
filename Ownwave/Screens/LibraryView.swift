@@ -401,7 +401,7 @@ struct LibraryView: View {
 }
 
 /// A downloaded album: its songs when done, the progress while
-/// it downloads, and a failure a tap retries.
+/// it downloads, and a failure a tap retries or removes.
 private struct DownloadRow: View {
   let album: Album
   /// The playlist a downloaded playlist is, when the playlists list knows
@@ -410,6 +410,7 @@ private struct DownloadRow: View {
   let songCount: Int
 
   @EnvironmentObject private var scene: SceneModel
+  @EnvironmentObject private var albumViewModel: AlbumViewModel
   @EnvironmentObject private var downloads: DownloadSession
   @Environment(\.palette) private var palette
 
@@ -418,10 +419,16 @@ private struct DownloadRow: View {
 
   var body: some View {
     Group {
-      // A failed download retries in place, a known playlist as a playlist.
+      // A failed download retries in place, a known playlist as a playlist,
+      // or goes, as from its screen.
       if failed {
-        Button {
-          if let playlist { scene.download(playlist) } else { scene.download(album) }
+        Menu {
+          Button("Retry Download", systemImage: "arrow.clockwise") {
+            if let playlist { scene.download(playlist) } else { scene.download(album) }
+          }
+          Button("Remove Download", systemImage: "trash", role: .destructive) {
+            albumViewModel.removeDownload(id: album.id)
+          }
         } label: {
           row
         }
@@ -444,7 +451,7 @@ private struct DownloadRow: View {
         Group {
           switch status {
           case .failed:
-            Text("Failed · tap to retry").foregroundStyle(Color.destructive)
+            Text("Failed · tap to retry or remove").foregroundStyle(Color.destructive)
           case .downloading(let percent):
             Text("Downloading · \(percent)%")
           case .idle:
