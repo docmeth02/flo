@@ -207,30 +207,54 @@ struct ItemMenuItems: View {
 }
 
 /// The genres of the cached song library by song id, for a song whose row
-/// carries none (a download keeps no genre). Read when a menu first asks.
+/// carries none (a download keeps no genre). Read when a menu first asks,
+/// again when a menu asks after the library was synced, and dropped with
+/// the account.
 @MainActor private final class LibraryGenres: ObservableObject {
   static let shared = LibraryGenres()
 
   @Published private var genres: [String: String]?
+  /// When the library the genres were read from was synced.
+  private var syncedAt: Date?
   private var isLoading = false
+
+  private init() {
+    AppModel.onLogout { LibraryGenres.shared.forget() }
+  }
 
   /// Nil until the library was read, and for a song it does not know.
   func genre(of song: Song) -> String? {
-    if genres == nil { load() }
+    if genres == nil || Self.librarySyncedAt != syncedAt { load() }
     return genres?[song.playbackID]
+  }
+
+  /// The date of the song library's stamp, which each sync writes.
+  private static var librarySyncedAt: Date? {
+    LibraryCacheManager.shared.modificationDate(forKey: .songsStamp)
   }
 
   private func load() {
     guard !isLoading else { return }
     isLoading = true
+    let syncedAt = Self.librarySyncedAt
+    let generation = LibraryCacheManager.shared.generation
     Task {
       let index = await SmartPlaybackService.shared.libraryIndex(allowSync: false)
       let genres = index.songs.compactMapValues(\.genres.first)
+      isLoading = false
+      // Read before a logout: the previous account's songs.
+      guard LibraryCacheManager.shared.generation == generation else { return }
       // A library not synced yet is read again on the next ask, which a
       // published empty answer would start at once.
-      if !genres.isEmpty { self.genres = genres }
-      isLoading = false
+      guard !genres.isEmpty else { return }
+      self.genres = genres
+      self.syncedAt = syncedAt
     }
+  }
+
+  private func forget() {
+    genres = nil
+    syncedAt = nil
   }
 }
 
