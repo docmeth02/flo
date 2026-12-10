@@ -76,6 +76,17 @@ for path in "Ownwave.app/Ownwave" "OwnwaveWidgets.appex/OwnwaveWidgets" \
   # Through a file: grep -q ending a pipe early could fail the check open.
   strings "$binary" >"$work/strings.txt" || fail "cannot read $path"
   if grep -q FLO_DEBUG "$work/strings.txt"; then fail "$path contains FLO_DEBUG"; fi
+  # Swift builds a literal of up to 15 bytes inside the instructions, so a
+  # short hook name never shows above. Every hook reads the process
+  # environment, which the apps have no other use for, and that call leaves a
+  # reference to the selector "environment" whatever the name. (The selector
+  # strings alone are no proof: they also hold the names of stored
+  # properties, and PlaylistSync has one called environment.)
+  xcrun dyld_info -section __DATA __objc_selrefs "$binary" >"$work/selectors.txt" \
+    && grep -q '"' "$work/selectors.txt" || fail "cannot read the selectors of $path"
+  if grep -q '"environment"' "$work/selectors.txt"; then
+    fail "$path reads the process environment, as the FLO_DEBUG hooks do"
+  fi
 done
 
 if $dry_run; then
