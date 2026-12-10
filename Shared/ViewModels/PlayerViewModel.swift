@@ -825,10 +825,13 @@ class PlayerViewModel: ObservableObject {
 
     let target = progress * totalDuration
     self.progress = progress
-    // The song a Keep Playing build follows is silent or over, and the build
-    // replaces it: a seek only moves the position shown.
-    if playerItem != nil, isContinuingCurrentSong {
-      updateNowPlayingInfo(progress: progress, rate: player?.rate ?? 0)
+    // A song silent behind a Keep Playing build that still stands is
+    // replaced by it: a seek only moves the position shown. Paused since, or
+    // playing on, the song seeks as usual.
+    if playerItem != nil, isContinuingCurrentSong, player?.rate == 0,
+      playGeneration == continuationGeneration
+    {
+      updateNowPlayingInfo(progress: progress, rate: 0)
       return
     }
     // Play starts the song where the user put it.
