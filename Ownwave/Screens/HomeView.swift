@@ -73,6 +73,8 @@ struct HomeView: View {
     ) {
       albumViewModel.fetch(.starredSongs, maxAge: ListState.reloadAfter)
       guard let lists = await albumViewModel.loadHomeLists() else { return }
+      // A newer run took over while the lists were read; it may have newer ones.
+      guard !Task.isCancelled else { return }
       (albums, artists, playlists) = lists
       if isWide || !pins.pinned(.radio).isEmpty, ConnectivityMonitor.shared.canReachServer {
         radios.fetchAllRadios()
