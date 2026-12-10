@@ -86,7 +86,7 @@ import Foundation
   func enqueue(_ album: Album, songs: [Song], kbps: Int) {
     // Asked for while the stored jobs could not be read: the list is what
     // the file holds now, else starts over.
-    if !jobsKnown, !loadJobs() { jobsKnown = true }
+    if !readJobsIfUnknown() { jobsKnown = true }
     var bare = album
     bare.songs = []
     jobs += songs.map { Job(album: bare, song: $0, songCount: songs.count, kbps: kbps) }
@@ -196,20 +196,20 @@ import Foundation
   private func resume() {
     session.getAllTasks { running in
       Task { @MainActor in
-        let wasKnown = self.jobsKnown
-        guard wasKnown || self.loadJobs() else { return }
+        guard self.readJobsIfUnknown() else { return }
         self.adopt(running)
-        // Read only now: the sends in the file go on as after a launch.
-        if !wasKnown, WatchLink.shared.canTransfer { WatchLink.shared.resumeSends() }
       }
     }
   }
 
-  /// Reads the job file again; false while it still cannot be read.
-  private func loadJobs() -> Bool {
+  /// While the job file could not be read, reads it again; read now, the
+  /// sends in it go on as after a launch. False while it still cannot be.
+  private func readJobsIfUnknown() -> Bool {
+    guard !jobsKnown else { return true }
     guard let stored = try? Self.jobFile.read() else { return false }
     jobs = stored
     jobsKnown = true
+    if WatchLink.shared.canTransfer { WatchLink.shared.resumeSends() }
     return true
   }
 
@@ -324,7 +324,8 @@ import Foundation
 
   /// A downloaded song, kept aside by the delegate, goes into the outbox.
   private func finished(_ task: URLSessionTask, failure: DownloadFailure?, file: URL?) {
-    guard let job = job(of: task) else {
+    // The job file may read by now, as after the first unlock.
+    guard readJobsIfUnknown(), let job = job(of: task) else {
       if let file { try? FileManager.default.removeItem(at: file) }
       return
     }
