@@ -76,7 +76,7 @@ struct CollectionDetailView: View {
     songs.filter { !downloadedIds.contains($0.playbackID) }.count
   }
 
-  private var downloadState: DownloadControl.State {
+  private func downloadState(notice: PlaylistSync.Notice?) -> DownloadControl.State {
     let status = downloads.status(collectionId: collectionId)
     if case .downloading(let percent) = status {
       return notice == .updating ? .updating(percent: percent) : .downloading(percent: percent)
@@ -121,6 +121,7 @@ struct CollectionDetailView: View {
   }
 
   var body: some View {
+    let notice = notice
     ScrollView {
       VStack(spacing: 6) {
         VStack(spacing: 2) {
@@ -168,7 +169,7 @@ struct CollectionDetailView: View {
         }
 
         DownloadControl(
-          state: downloadState,
+          state: downloadState(notice: notice),
           onDownload: {
             Task {
               if let text = await onDownload() { toast = Toast.Message(text: text) }
@@ -238,22 +239,17 @@ struct CollectionDetailView: View {
   }
 
   private var tracks: some View {
-    // By position: a playlist can hold a song twice.
-    PlatterStack(songs, hairlineInset: TrackRowView.textInset) { index, song in
-      TrackRowView(
-        trackNumber: trackNumber(index, song),
-        title: song.title,
-        artist: song.artist == artist ? "" : song.artist,
-        isPlaying: playerViewModel.isCurrent(song),
-        tint: tint,
-        idleBackground: .clear,
-        onHold: {
-          menu = .song(song, context: title, isFromPlaylist: playable().isPlaylist)
-        }
-      ) {
+    TrackRows(
+      songs: songs, playingId: playerViewModel.nowPlayingId, artist: artist, tint: tint,
+      context: title, trackNumber: trackNumber,
+      onHold: { song, context in
+        menu = .song(song, context: context, isFromPlaylist: playable().isPlaylist)
+      },
+      play: { index in
         if playerViewModel.playItem(item: playable(), startingAt: index) { showPlayer() }
       }
-    }
+    )
+    .equatable()
   }
 
   private var backdrop: some View {
@@ -276,5 +272,45 @@ struct CollectionDetailView: View {
   private func refreshDownloadState() {
     downloaded = DownloadStore.checkIfAlbumDownloaded(albumID: collectionId)
     downloadedIds = DownloadStore.downloadedMediaFileIds(collectionId: collectionId)
+  }
+}
+
+/// The tracks on one platter, by position: a playlist can hold a song twice.
+/// Equal while what the rows show is unchanged, so a download's progress or
+/// a message from the iPhone leaves a long list alone.
+private struct TrackRows: View, Equatable {
+  let songs: [Song]
+  /// The id `PlayerViewModel.isCurrent` compares.
+  let playingId: String?
+  /// The tracks' artist line is left out where it repeats this one.
+  let artist: String
+  let tint: Color
+  /// The collection's title, which the song menu names.
+  let context: String
+  let trackNumber: (_ index: Int, _ song: Song) -> Int
+  let onHold: (_ song: Song, _ context: String) -> Void
+  let play: (_ index: Int) -> Void
+
+  // The closures are left out: the track numbers follow from the songs, and
+  // the actions read what they need when they run.
+  static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.songs == rhs.songs && lhs.playingId == rhs.playingId && lhs.artist == rhs.artist
+      && lhs.tint == rhs.tint && lhs.context == rhs.context
+  }
+
+  var body: some View {
+    PlatterStack(songs, hairlineInset: TrackRowView.textInset) { index, song in
+      TrackRowView(
+        trackNumber: trackNumber(index, song),
+        title: song.title,
+        artist: song.artist == artist ? "" : song.artist,
+        isPlaying: song.playbackID == playingId,
+        tint: tint,
+        idleBackground: .clear,
+        onHold: { onHold(song, context) }
+      ) {
+        play(index)
+      }
+    }
   }
 }
