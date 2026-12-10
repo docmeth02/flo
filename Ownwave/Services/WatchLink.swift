@@ -48,7 +48,7 @@ import WatchConnectivity
   private lazy var session = WCSession.default
   private let receiver = Receiver()
   private var signInDeadline: Task<Void, Never>?
-  /// Transfers `cancel(_:)` ended whose finish has not come yet.
+  /// Transfers `cancelTransfers` ended whose finish has not come yet.
   private var cancelledTransfers: [WCSessionFileTransfer] = []
 
   /// A watch that fails to sign in after the wrist went down cannot say so.
@@ -245,7 +245,7 @@ import WatchConnectivity
     else { return }
     let songs = sends[index].songs
     let downloading = WatchSend.shared.pending(collectionId)
-    let transferring = session.outstandingFileTransfers.filter { transfer in
+    let transferring = liveTransfers.filter { transfer in
       guard transfer !== finished, let info = Self.info(of: transfer) else { return false }
       return info.collectionId == collectionId && info.kind == .song
     }
@@ -269,27 +269,41 @@ import WatchConnectivity
   func stopSend(_ collectionId: String) {
     RequestLog.shared.note("watch link: send of \(collectionId) ended")
     WatchSend.shared.cancel(collectionId)
-    for transfer in session.outstandingFileTransfers
-    where Self.info(of: transfer)?.collectionId == collectionId {
-      cancel(transfer)
-    }
+    cancelTransfers { Self.info(of: $0)?.collectionId == collectionId }
     sends.removeAll { $0.id == collectionId }
   }
 
-  /// A transfer this app ends; its finish, which may come after the album
-  /// was sent again, is no failure of that send.
-  private func cancel(_ transfer: WCSessionFileTransfer) {
-    cancelledTransfers.append(transfer)
-    transfer.cancel()
+  /// Cancels the outstanding transfers `matching` and remembers them: their
+  /// finish, which may come after the album was sent again, is no failure of
+  /// that send. Cancelled ones the system no longer lists are forgotten here,
+  /// so the list stays as short as what is still outstanding.
+  private func cancelTransfers(matching: (WCSessionFileTransfer) -> Bool) {
+    let outstanding = session.outstandingFileTransfers
+    cancelledTransfers.removeAll { cancelled in !outstanding.contains { $0 === cancelled } }
+    for transfer in outstanding where matching(transfer) {
+      if !cancelledTransfers.contains(where: { $0 === transfer }) {
+        cancelledTransfers.append(transfer)
+      }
+      transfer.cancel()
+    }
+  }
+
+  /// What the system is still transferring, also from an earlier launch,
+  /// without the transfers this app cancelled, which may stay listed until
+  /// their finish comes.
+  private var liveTransfers: [WCSessionFileTransfer] {
+    session.outstandingFileTransfers.filter { transfer in
+      !cancelledTransfers.contains { $0 === transfer }
+    }
   }
 
   private static func songs(of sends: [Send]) -> [String: Int] {
     sends.reduce(into: [:]) { $0[$1.id] = $1.songs }
   }
 
-  /// What the system is still transferring, also from an earlier launch.
+  /// The files on their way: `liveTransfers`.
   var outgoing: [Link.FileInfo] {
-    session.outstandingFileTransfers.compactMap(Self.info)
+    liveTransfers.compactMap(Self.info)
   }
 
   private static func info(of transfer: WCSessionFileTransfer) -> Link.FileInfo? {
@@ -298,7 +312,7 @@ import WatchConnectivity
 
   private func cancelSends() {
     WatchSend.shared.cancelAll()
-    session.outstandingFileTransfers.forEach(cancel)
+    cancelTransfers { _ in true }
     sends = []
   }
 

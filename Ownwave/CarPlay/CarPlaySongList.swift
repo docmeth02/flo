@@ -134,12 +134,16 @@ import Combine
       item.handler = { [weak controller] _, completion in
         // Offline only the songs on the phone are queued, from this one on.
         let before = DownloadStore.playableNow(Array(collection.songs[..<index]))
+        let from = DownloadStore.playableNow(Array(collection.songs[index...]))
         var playable = collection
-        playable.songs = before + DownloadStore.playableNow(Array(collection.songs[index...]))
-        if let controller, controller.confirmSignedIn(),
-          controller.player.playItem(item: playable, startingAt: before.count)
-        {
-          controller.showNowPlaying()
+        playable.songs = before + from
+        if let controller, controller.confirmSignedIn() {
+          // A row not yet disabled as the connection went.
+          if from.first?.playbackID != song.playbackID {
+            controller.presentMessage(.notAvailableOffline)
+          } else if controller.player.playItem(item: playable, startingAt: before.count) {
+            controller.showNowPlaying()
+          }
         }
         completion()
       }
@@ -215,10 +219,12 @@ import Combine
     shuffle.handler = { [weak controller] _, completion in
       var playable = collection
       playable.songs = DownloadStore.playableNow(collection.songs)
-      if let controller, controller.confirmSignedIn(),
-        controller.player.shuffleItem(item: playable)
-      {
-        controller.showNowPlaying()
+      if let controller, controller.confirmSignedIn() {
+        if playable.songs.isEmpty {
+          controller.presentMessage(.notAvailableOffline)
+        } else if controller.player.shuffleItem(item: playable) {
+          controller.showNowPlaying()
+        }
       }
       completion()
     }
