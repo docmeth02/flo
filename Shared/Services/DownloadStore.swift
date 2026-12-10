@@ -390,12 +390,15 @@ enum DownloadStore {
       }
     }
 
-    // The songs before the record: rows left by a kill in between would
-    // count as here without a download to remove them with.
-    CoreDataManager.shared.deleteRecordByKey(
-      entity: SongEntity.self, key: \SongEntity.albumId, value: id)
-    CoreDataManager.shared.deleteRecordByKey(
-      entity: PlaylistEntity.self, key: \PlaylistEntity.id, value: id)
+    // Rows and record in one save, so neither is left without the other.
+    let context = CoreDataManager.shared.viewContext
+    songs.forEach(context.delete)
+    CoreDataManager.shared.getRecordByKey(
+      entity: PlaylistEntity.self, key: \PlaylistEntity.id, value: id
+    ).forEach(context.delete)
+    guard CoreDataManager.shared.saveRecord() else {
+      return completion(.failure(RemovalError.notSaved))
+    }
     setRepeats(nil, of: id)
     DownloadSession.shared.downloadsRemoved.send()
 
