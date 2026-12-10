@@ -107,4 +107,17 @@ final class DownloadSessionTests: XCTestCase {
     events.complete()
     XCTAssertEqual(completed, 2)
   }
+
+  /// A song is here only with its file, read per collection folder: a song
+  /// two collections hold is here through the one whose file exists.
+  func testOnlyFilesOnDiskCountAsHere() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let album = root.appendingPathComponent("Media/al")
+    try FileManager.default.createDirectory(at: album, withIntermediateDirectories: true)
+    try Data("x".utf8).write(to: album.appendingPathComponent("m1.mp3"))
+
+    let paths = ["Media/al/m1.mp3", "Media/al/m2.mp3", "Media/pl/m1.mp3", "Media/gone/m3.mp3"]
+    XCTAssertEqual(DownloadStore.existing(paths, in: root), ["Media/al/m1.mp3"])
+  }
 }

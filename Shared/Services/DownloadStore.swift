@@ -225,12 +225,32 @@ enum DownloadStore {
     Set(
       CoreDataManager.shared.getRecordByKey(
         entity: SongEntity.self, key: \SongEntity.albumId, value: collectionId
-      ).filter { hasFile($0) }.compactMap(\.mediaFileId))
+      ).withFiles().compactMap(\.mediaFileId))
   }
 
   private static func hasFile(_ song: SongEntity) -> Bool {
     guard let path = song.fileURL, !path.isEmpty else { return false }
     return LocalFileManager.shared.fileExists(fileName: path)
+  }
+
+  /// Which of `paths` (relative to `root`) have their file, with one listing
+  /// per folder rather than one look per file: a collection's songs share
+  /// its folder. A folder that cannot be listed holds none.
+  static func existing(
+    _ paths: [String], in root: URL = LocalFileManager.shared.documentsDirectory
+  ) -> Set<String> {
+    var listings: [String: Set<String>] = [:]
+    return Set(
+      paths.filter { path in
+        let folder = (path as NSString).deletingLastPathComponent
+        let names =
+          listings[folder]
+          ?? Set(
+            (try? FileManager.default.contentsOfDirectory(
+              atPath: root.appendingPathComponent(folder).path)) ?? [])
+        listings[folder] = names
+        return names.contains((path as NSString).lastPathComponent)
+      })
   }
 
   /// Drops the collection's rows whose file is gone, so those songs are
@@ -323,10 +343,12 @@ enum DownloadStore {
     return ids.mapValues(\.count)
   }
 
-  /// Media ids that play without the server: downloaded or stream cached.
+  /// Media ids that play without the server: downloaded with their file
+  /// here, or stream cached.
   static func localMediaFileIds() -> Set<String> {
     Set(
-      CoreDataManager.shared.getRecordsByEntity(entity: SongEntity.self).compactMap(\.mediaFileId)
+      CoreDataManager.shared.getRecordsByEntity(entity: SongEntity.self).withFiles()
+        .compactMap(\.mediaFileId)
     )
     .union(StreamCacheManager.shared.readyMediaFileIds())
   }
@@ -339,17 +361,12 @@ enum DownloadStore {
     return songs.filter { local.contains($0.playbackID) }
   }
 
+  /// Whether the collection has its record and a song with its file here.
   static func checkIfAlbumDownloaded(albumID: String) -> Bool {
-    let isPlaylistEntityExist = CoreDataManager.shared.getRecordByKey(
-      entity: PlaylistEntity.self, key: \PlaylistEntity.id, value: albumID, limit: 1)
-
-    if isPlaylistEntityExist.isEmpty {
-      return false
-    } else {
-      return CoreDataManager.shared.getRecordByKey(
-        entity: SongEntity.self, key: \SongEntity.albumId, value: albumID, limit: 1
-      ).first != nil
-    }
+    hasRecord(collectionId: albumID)
+      && !CoreDataManager.shared.getRecordByKey(
+        entity: SongEntity.self, key: \SongEntity.albumId, value: albumID
+      ).withFiles().isEmpty
   }
 
   /// Removes a downloaded album or playlist: every song file at its stored
@@ -420,5 +437,13 @@ enum DownloadStore {
         RequestLog.shared.note("downloads not removed: \(error.localizedDescription)")
       }
     }
+  }
+}
+
+extension [SongEntity] {
+  /// The download rows whose file is on disk: a song is here only with it.
+  func withFiles() -> [SongEntity] {
+    let present = DownloadStore.existing(compactMap(\.fileURL).filter { !$0.isEmpty })
+    return filter { $0.fileURL.map(present.contains) ?? false }
   }
 }
