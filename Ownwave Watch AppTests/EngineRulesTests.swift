@@ -185,4 +185,232 @@ final class EngineRulesTests: XCTestCase {
       bytes: 0, retries: 1)
     XCTAssertEqual(DiagnosticsReport.details(of: failed), "Server error · retry 1 · +1.0 s")
   }
+
+  // MARK: - History import
+
+  private let importNow = Date(timeIntervalSince1970: 1_790_000_000)
+
+  private var historyIndex: SmartPlaybackService.LibraryIndex {
+    let song = Song.fixture("s1")
+    return SmartPlaybackService.LibraryIndex(songs: [song.playbackID: .init(song)])
+  }
+
+  /// A store on a file of its own, removed when the test ends: the first
+  /// page of a generation batch-deletes, which a memory store cannot.
+  private func historyStore() throws -> NSPersistentContainer {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+    let container = NSPersistentContainer(name: "flo", managedObjectModel: CoreDataManager.model)
+    let description = NSPersistentStoreDescription(url: folder.appendingPathComponent("flo.sqlite"))
+    description.shouldAddStoreAsynchronously = false
+    container.persistentStoreDescriptions = [description]
+    var loadError: Error?
+    container.loadPersistentStores { _, error in loadError = error }
+    if let loadError { throw loadError }
+    return container
+  }
+
+  /// Runs `work` on a fresh background context, as the import does.
+  private func onStore<T>(
+    _ container: NSPersistentContainer, _ work: (NSManagedObjectContext) throws -> T
+  ) rethrows -> T {
+    let context = container.newBackgroundContext()
+    return try context.performAndWait { try work(context) }
+  }
+
+  /// Plays of `song` with these server ids, newest first, a minute apart.
+  private func plays(_ ids: ClosedRange<Int64>, song: String = "s1") -> [ScrobbleRow] {
+    ids.reversed().map {
+      ScrobbleRow(
+        id: $0, mediaFileId: song,
+        submissionTime: Int64(importNow.timeIntervalSince1970) - 86400 + $0 * 60)
+    }
+  }
+
+  private func progress(
+    _ container: NSPersistentContainer, reset: Bool = false
+  ) -> ListeningHistoryStore.Progress {
+    onStore(container) { ListeningHistoryStore.loadProgress(for: "k", reset: reset, in: $0) }
+  }
+
+  private func commit(
+    _ rows: [ScrobbleRow], start: Int = 0, done: Bool, newestSeen: Int64? = nil,
+    after progress: ListeningHistoryStore.Progress, now: Date? = nil,
+    in container: NSPersistentContainer
+  ) -> ListeningHistoryStore.PageResult? {
+    let index = historyIndex
+    return onStore(container) {
+      ListeningHistoryStore.commit(
+        rows, total: nil, start: start, done: done, newestSeen: newestSeen ?? rows.first?.id ?? 0,
+        key: "k", progress: progress, index: index, now: now ?? importNow, in: $0)
+    }
+  }
+
+  private func count(
+    _ entity: String, where predicate: NSPredicate? = nil, in container: NSPersistentContainer
+  ) throws -> Int {
+    let request = NSFetchRequest<NSFetchRequestResult>(entityName: entity)
+    request.predicate = predicate
+    return try onStore(container) { try $0.count(for: request) }
+  }
+
+  private func songAffinity(in container: NSPersistentContainer) -> (plays: Int64, last: Date?)? {
+    onStore(container) { context in
+      let request = NSFetchRequest<AffinityEntity>(entityName: "AffinityEntity")
+      request.predicate = NSPredicate(format: "kind == %d AND key == %@", 4, "s1")
+      return (try? context.fetch(request))?.first.map { ($0.plays, $0.lastPlayAt) }
+    }
+  }
+
+  /// Pages overlap when a bootstrap goes on: rows read twice fold once.
+  func testHistoryPageReadTwiceIsMirroredOnce() throws {
+    let store = try historyStore()
+    let first = try XCTUnwrap(
+      commit(plays(51...100), done: false, after: progress(store), in: store))
+    XCTAssertEqual(first.inserted, 50)
+    XCTAssertEqual(songAffinity(in: store)?.plays, 50)
+
+    let again = try XCTUnwrap(
+      commit(plays(41...100), start: 0, done: false, after: first.progress, in: store))
+    XCTAssertEqual(again.inserted, 10)
+    XCTAssertEqual(try count("PlayEntity", in: store), 60)
+    XCTAssertEqual(songAffinity(in: store)?.plays, 60)
+  }
+
+  /// A bootstrap goes on where it stopped and ends at the newest mirrored id.
+  func testHistoryBootstrapResumesAndEnds() throws {
+    let store = try historyStore()
+    let first = try XCTUnwrap(
+      commit(plays(51...100), done: false, after: progress(store), in: store))
+    XCTAssertFalse(first.progress.bootstrapComplete)
+    XCTAssertEqual(first.progress.bootstrapNextStart, 50)
+    XCTAssertEqual(progress(store).bootstrapNextStart, 50)
+
+    let last = try XCTUnwrap(
+      commit(plays(1...50), start: 50, done: true, after: first.progress, in: store))
+    XCTAssertTrue(last.progress.bootstrapComplete)
+    XCTAssertEqual(last.progress.bootstrapNextStart, 0)
+    XCTAssertEqual(last.progress.watermarkId, 100)
+    XCTAssertEqual(last.state.lastImportAt, importNow)
+  }
+
+  /// An incremental run moves the watermark only once it covered every new id.
+  func testHistoryWatermarkMovesOnlyWhenARunIsDone() throws {
+    let store = try historyStore()
+    let bootstrap = try XCTUnwrap(
+      commit(plays(1...10), done: true, after: progress(store), in: store))
+    XCTAssertEqual(bootstrap.progress.watermarkId, 10)
+
+    let later = importNow.addingTimeInterval(3600)
+    let partial = try XCTUnwrap(
+      commit(plays(21...30), done: false, after: bootstrap.progress, now: later, in: store))
+    XCTAssertEqual(partial.progress.watermarkId, 10)
+    XCTAssertEqual(partial.state.lastImportAt, importNow)
+
+    let done = try XCTUnwrap(
+      commit(
+        plays(11...20), start: 10, done: true, newestSeen: 30, after: partial.progress, now: later,
+        in: store))
+    XCTAssertEqual(done.progress.watermarkId, 30)
+    XCTAssertEqual(done.state.lastImportAt, later)
+  }
+
+  /// A rebuild or a logout starts another generation; a page of the old one
+  /// writes nothing.
+  func testHistoryPageOfAReplacedGenerationIsDropped() throws {
+    let store = try historyStore()
+    let started = progress(store)
+    let first = try XCTUnwrap(commit(plays(51...100), done: false, after: started, in: store))
+    let rebuilt = progress(store, reset: true)
+    XCTAssertNotEqual(rebuilt.generation, started.generation)
+
+    XCTAssertNil(commit(plays(1...50), start: 50, done: true, after: first.progress, in: store))
+    XCTAssertEqual(try count("PlayEntity", in: store), 50)
+  }
+
+  /// A play of a song the library lacks is mirrored but folds nothing; one
+  /// stamped in the future counts as played now.
+  func testHistoryUnknownSongsAndFuturePlays() throws {
+    let store = try historyStore()
+    let rows = [
+      ScrobbleRow(
+        id: 2, mediaFileId: "s1", submissionTime: Int64(importNow.timeIntervalSince1970) + 3600),
+      ScrobbleRow(id: 1, mediaFileId: "gone", submissionTime: 1_789_000_000),
+    ]
+    let result = try XCTUnwrap(commit(rows, done: true, after: progress(store), in: store))
+    XCTAssertEqual(result.inserted, 2)
+    XCTAssertEqual(result.matched, 1)
+    XCTAssertEqual(result.state.unmatchedCount, 1)
+    XCTAssertEqual(try count("PlayEntity", in: store), 2)
+    XCTAssertEqual(
+      try count("AffinityEntity", where: NSPredicate(format: "key == %@", "gone"), in: store), 0)
+    XCTAssertEqual(songAffinity(in: store)?.plays, 1)
+    XCTAssertEqual(songAffinity(in: store)?.last, importNow)
+  }
+
+  // MARK: - Journal
+
+  /// A journal of one account on a memory store of its own.
+  private func makeJournal() -> (journal: PlaybackJournal, store: CoreDataManager) {
+    let store = CoreDataManager()
+    store.persistentContainer = CoreDataManager.inMemoryContainer()
+    return (PlaybackJournal(store: store, accountKey: { "k" }), store)
+  }
+
+  private func queued(_ id: String, in store: CoreDataManager) -> QueueEntity {
+    let entity = NSEntityDescription.entity(forEntityName: "QueueEntity", in: store.viewContext)!
+    let row = QueueEntity(entity: entity, insertInto: nil)
+    row.id = id
+    row.albumId = "al-\(id)"
+    return row
+  }
+
+  /// A skip taken back still rests the song but weighs nothing, is listed
+  /// nowhere and never reads as a play; Undo brings it back as it was.
+  func testForgivenSkipOnlyRestsTheSong() async {
+    let (journal, store) = makeJournal()
+    journal.recordSkip(queued("s", in: store), origin: .smartShuffle, listenedSeconds: 2)
+
+    let forgiven = journal.forgetSkips(songId: "s")
+    XCTAssertEqual(forgiven.count, 1)
+    var snapshot = await journal.snapshot()
+    XCTAssertNotNil(snapshot.lastHeardAt["s"])
+    XCTAssertNil(snapshot.playedAt["s"])
+    XCTAssertNil(snapshot.skips["s"])
+    var skipped = await journal.recentSkips()
+    XCTAssertTrue(skipped.isEmpty)
+    XCTAssertTrue(journal.forgetSkips(songId: "s").isEmpty)
+
+    journal.restoreSkips(forgiven)
+    snapshot = await journal.snapshot()
+    XCTAssertEqual(snapshot.skips["s"]?.map(\.weight), [1.5])
+    XCTAssertNil(snapshot.playedAt["s"])
+    skipped = await journal.recentSkips()
+    XCTAssertEqual(skipped.map(\.songId), ["s"])
+  }
+
+  /// A heard or skipped song rests as long as the longest cooldown a mix
+  /// gives; Recently Played looks back 48 hours.
+  func testJournalWindows() async throws {
+    let (journal, store) = makeJournal()
+    for id in ["recent", "days", "old"] {
+      journal.recordHeard(queued(id, in: store), origin: .album, listenedSeconds: 200)
+    }
+    journal.recordSkip(queued("skipped", in: store), origin: .album, listenedSeconds: 2)
+    let now = Date()
+    let ages: [String: TimeInterval] = ["days": 5 * 86400, "skipped": 5 * 86400, "old": 8 * 86400]
+    for row in try store.viewContext.fetch(
+      NSFetchRequest<HistoryEntity>(entityName: "HistoryEntity"))
+    {
+      if let age = ages[row.songId ?? ""] { row.timestamp = now.addingTimeInterval(-age) }
+    }
+    XCTAssertTrue(store.saveRecord())
+
+    let snapshot = await journal.snapshot()
+    XCTAssertEqual(PlaybackJournal.heardWindow, 168 * 3600)
+    XCTAssertEqual(Set(snapshot.lastHeardAt.keys), ["recent", "days", "skipped"])
+    XCTAssertEqual(Set(snapshot.playedAt.keys), ["recent"])
+    XCTAssertEqual(Set(snapshot.skips.keys), ["skipped"])
+  }
 }
