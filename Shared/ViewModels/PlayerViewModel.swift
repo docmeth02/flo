@@ -1091,6 +1091,9 @@ class PlayerViewModel: ObservableObject {
   /// one again: an avoided song is never repeated.
   func nextSong(userInitiated: Bool = false, leaving: Bool = false) {
     guard !isLiveRadio else { return }
+    // While Keep Playing builds its continuation the song in the player is
+    // already left behind; another Next changes nothing and is no second skip.
+    if userInitiated, isAutoContinuing { return }
     if userInitiated {
       skippedSinceHandOff = true
       logSkipIfAbandoned()
@@ -1107,7 +1110,7 @@ class PlayerViewModel: ObservableObject {
       setNowPlaying()
     default:
       if isLast {
-        autoPlayOrStop()
+        autoPlayOrStop(silencing: userInitiated)
       } else {
         activeQueueIdx += 1
         setNowPlaying()

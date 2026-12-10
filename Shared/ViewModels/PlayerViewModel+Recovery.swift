@@ -477,6 +477,9 @@ extension PlayerViewModel {
     guard let item, item === playerItem else { return }
     // The load watchdog already counted this item and scheduled the skip.
     guard item !== countedFailedItem else { return }
+    // The song a Keep Playing continuation is built after is not recovered:
+    // it ended, or the user skipped it and it stays silent.
+    guard !isAutoContinuing || item !== continuationAfter else { return }
     // Only a cached file that cannot be read goes; a silent one may just
     // wait for the output.
     if item.status == .failed, !currentSourceIsRemote,
