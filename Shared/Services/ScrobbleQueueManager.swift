@@ -332,8 +332,8 @@ struct ScrobblePayload {
   }
 
   /// Asks the server's play log for the second of the listen and the ones
-  /// beside it. A connection error leaves the answer to a later flush; any
-  /// other failure is an answer that cannot be read.
+  /// beside it. A connection error or a cancel leaves the answer to a later
+  /// flush; any other failure is an answer that cannot be read.
   private func lookUp(_ songId: String, at time: Date) async -> LogAnswer {
     let second = Self.second(of: time)
     do {
@@ -341,7 +341,12 @@ struct ScrobblePayload {
       return Self.log(rows, holds: songId, at: time) ? .listed : .missing
     } catch {
       let cause = (error as? AFError)?.underlyingError ?? error
-      return ConnectivityMonitor.isConnectionError(cause) ? .unreachable : .unreadable(error)
+      // A logout cancels every request.
+      let cancelled =
+        (error as? AFError)?.isExplicitlyCancelledError == true
+        || (cause as? URLError)?.code == .cancelled
+      return ConnectivityMonitor.isConnectionError(cause) || cancelled
+        ? .unreachable : .unreadable(error)
     }
   }
 

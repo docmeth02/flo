@@ -416,6 +416,50 @@ final class ScrobbleOutboxTests: XCTestCase {
     XCTAssertEqual(outbox.retryDelay, delay * 2)
   }
 
+  /// A cancelled lookup, as a logout that keeps the pending work leaves it,
+  /// sends nothing and notes nothing; signed out, the next chance sends
+  /// nothing either.
+  func testACancelledLookupKeepsTheListen() async {
+    for cancel: Error in [
+      AFError.explicitlyCancelled, AFError.sessionTaskFailed(error: URLError(.cancelled)),
+    ] {
+      let song = "cancelled-\(sends.count)"
+      outbox.enqueue(payload(song))
+      await settle()
+      await answer(sends.count - 1, .failure(URLError(.timedOut)))
+      let tried = sends.count
+
+      lookupFailure = cancel
+      triggers.send()
+      await settle()
+      XCTAssertEqual(sends.count, tried)
+      XCTAssertTrue(storedRows.contains { $0.songId == song })
+      XCTAssertTrue(storedRows.allSatisfy(isMarked))
+      XCTAssertFalse(
+        RequestLog.shared.entries.contains {
+          $0.text.contains("scrobble \(song)") && $0.text.contains("sent again")
+        })
+
+      account = nil
+      let lookedUp = lookups.count
+      triggers.send()
+      await settle()
+      XCTAssertEqual(sends.count, tried)
+      XCTAssertEqual(lookups.count, lookedUp)
+
+      account = "server|a"
+      lookupFailure = nil
+      serverLog = storedRows.map {
+        ScrobbleRow(
+          id: 1, mediaFileId: $0.songId, submissionTime: Int64($0.listenTime!.timeIntervalSince1970)
+        )
+      }
+      triggers.send()
+      await settle()
+      XCTAssertTrue(storedRows.isEmpty)
+    }
+  }
+
   /// A log that answers unreadably does not hold the outbox: the listen goes
   /// out after all, and stays in doubt while its fate is unknown.
   func testAnUnreadableLogSendsTheListenAnyway() async {
