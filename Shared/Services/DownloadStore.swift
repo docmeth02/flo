@@ -332,11 +332,11 @@ enum DownloadStore {
   }
 
   /// The number of downloaded songs per collection id (album or playlist),
-  /// counted as `downloadedMediaFileIds` counts them, in one fetch. A
-  /// collection without songs is missing.
+  /// counted as `storedMediaFileIds` counts them, in one fetch and one
+  /// listing per collection folder. A collection without songs is missing.
   static func downloadedSongCounts() -> [String: Int] {
     var ids: [String: Set<String>] = [:]
-    for song in CoreDataManager.shared.getRecordsByEntity(entity: SongEntity.self) {
+    for song in CoreDataManager.shared.getRecordsByEntity(entity: SongEntity.self).withFiles() {
       guard let collection = song.albumId, let mediaFileId = song.mediaFileId else { continue }
       ids[collection, default: []].insert(mediaFileId)
     }
