@@ -47,6 +47,7 @@ struct HomeView: View {
       VStack(spacing: 26) {
         // The sidebar beside the page shows the wordmark and opens Settings.
         if barPlacement != .sidebar { header }
+        if StorageWarning.isShown { StorageWarning() }
         if isWide { cards } else { playCard }
         pinnedSection
         recentSection
