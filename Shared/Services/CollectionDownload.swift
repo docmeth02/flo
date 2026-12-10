@@ -34,7 +34,9 @@ enum CollectionDownload {
   @MainActor static func start(
     _ album: Album, underway: (String) -> Bool = { _ in false }
   ) async -> Outcome {
-    await start(album, underway: underway) {
+    let cover =
+      album.isPlaylist ? Playlist.mosaicId(for: album.id) : Album.coverArtId(for: album.id)
+    return await start(album, cover: cover, underway: underway) {
       DownloadSession.shared.enqueue($0, complete: $1)
     }
   }
@@ -63,7 +65,8 @@ enum CollectionDownload {
       case .unavailable, .notSaved: break
       }
     }
-    let outcome = await start(Album(from: playlist), underway: underway) { album, complete in
+    let outcome = await start(Album(from: playlist), cover: playlist.artId, underway: underway) {
+      album, complete in
       var playlist = playlist
       playlist.songs = album.songs
       DownloadSession.shared.enqueue(playlist, complete: complete)
@@ -79,13 +82,20 @@ enum CollectionDownload {
   @MainActor private static var preparing: Set<String> = []
 
   /// `enqueue` takes the album and whether its songs are the server's whole
-  /// list of it.
+  /// list of it; `cover` is the art id its enqueue fetches the cover with.
   @MainActor private static func start(
-    _ album: Album, underway: (String) -> Bool, enqueue: (Album, Bool) -> Void
+    _ album: Album, cover: String, underway: (String) -> Bool,
+    enqueue: (Album, Bool) -> Void
   ) async -> Outcome {
     guard preparing.insert(album.id).inserted else { return .underway }
     defer { preparing.remove(album.id) }
     let (outcome, prepared, complete) = await prepare(album)
+    // Every song is here but the record is missing (left by an older build,
+    // or a save that failed): Downloads and the sync know a collection by it.
+    if outcome == .downloaded, !DownloadStore.hasRecord(collectionId: album.id) {
+      DownloadStore.saveAlbum(prepared)
+      DownloadSession.downloadCover(artId: cover, as: album.id)
+    }
     switch outcome {
     case .ready:
       guard !underway(album.id) else { return .underway }
