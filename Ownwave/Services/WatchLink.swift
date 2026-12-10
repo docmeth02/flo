@@ -317,9 +317,13 @@ import WatchConnectivity
     // Empty after a switch to another watch, which must not inherit the old one's.
     watch = Link.decode(Link.WatchState.self, from: session.receivedApplicationContext)
     updateWatch()
+    resumeSends()
+  }
+
+  /// Sends of an earlier launch, or of a job file `WatchSend` could read only
+  /// later, go on: downloads here, transfers with the system.
+  func resumeSends() {
     WatchSend.shared.handOver()
-    // Sends of an earlier launch go on: downloads here, transfers with the
-    // system.
     let albums = WatchSend.shared.albums + outgoing.filter { $0.kind == .song }.map(\.album)
     for album in albums where !sends.contains(where: { $0.id == album.id }) {
       let songs =

@@ -42,11 +42,24 @@ import Foundation
   private lazy var session = URLSession.background(identifier: Self.identifier, delegate: self)
 
   private var jobs: [Job]
+  /// False while the job file is there but cannot be read (a launch before
+  /// the device was first unlocked, or a file of another format): the
+  /// session's tasks, the outbox and the file are then left alone and the
+  /// file is read again at each resume. A send asked for meanwhile starts
+  /// the list over.
+  private var jobsKnown: Bool
   private var tasks: [String: URLSessionTask] = [:]
   private let backgroundEvents = BackgroundEventCompletions()
 
   override private init() {
-    jobs = Self.jobFile.load()
+    var stored: [Job]?
+    do {
+      stored = try Self.jobFile.read()
+    } catch {
+      RequestLog.shared.note("\(Self.jobFile.label) unreadable, transfers left alone: \(error)")
+    }
+    jobs = stored ?? []
+    jobsKnown = stored != nil
     super.init()
     // Created at launch, so the events of a relaunch find their delegate.
     resume()
@@ -71,6 +84,9 @@ import Foundation
   }
 
   func enqueue(_ album: Album, songs: [Song], kbps: Int) {
+    // Asked for while the stored jobs could not be read: the list is what
+    // the file holds now, else starts over.
+    if !jobsKnown, !loadJobs() { jobsKnown = true }
     var bare = album
     bare.songs = []
     jobs += songs.map { Job(album: bare, song: $0, songCount: songs.count, kbps: kbps) }
@@ -137,6 +153,7 @@ import Foundation
   func cancelAll() {
     tasks = [:]
     jobs = []
+    jobsKnown = true
     save()
     try? FileManager.default.removeItem(at: Self.outbox)
     session.getAllTasks { $0.forEach { $0.cancel() } }
@@ -178,8 +195,22 @@ import Foundation
   /// only start while the app is in front.
   private func resume() {
     session.getAllTasks { running in
-      Task { @MainActor in self.adopt(running) }
+      Task { @MainActor in
+        let wasKnown = self.jobsKnown
+        guard wasKnown || self.loadJobs() else { return }
+        self.adopt(running)
+        // Read only now: the sends in the file go on as after a launch.
+        if !wasKnown, WatchLink.shared.canTransfer { WatchLink.shared.resumeSends() }
+      }
     }
+  }
+
+  /// Reads the job file again; false while it still cannot be read.
+  private func loadJobs() -> Bool {
+    guard let stored = try? Self.jobFile.read() else { return false }
+    jobs = stored
+    jobsKnown = true
+    return true
   }
 
   private func adopt(_ running: [URLSessionTask]) {
@@ -229,6 +260,9 @@ import Foundation
   }
 
   private func save() {
+    // A file that could not be read is kept until it can be, or a send
+    // starts the list over.
+    guard jobsKnown else { return }
     Self.jobFile.save(jobs)
   }
 
