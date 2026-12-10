@@ -348,4 +348,69 @@ final class EngineRulesTests: XCTestCase {
     XCTAssertEqual(songAffinity(in: store)?.plays, 1)
     XCTAssertEqual(songAffinity(in: store)?.last, importNow)
   }
+
+  // MARK: - Journal
+
+  /// A journal of one account on a memory store of its own.
+  private func makeJournal() -> (journal: PlaybackJournal, store: CoreDataManager) {
+    let store = CoreDataManager()
+    store.persistentContainer = CoreDataManager.inMemoryContainer()
+    return (PlaybackJournal(store: store, accountKey: { "k" }), store)
+  }
+
+  private func queued(_ id: String, in store: CoreDataManager) -> QueueEntity {
+    let entity = NSEntityDescription.entity(forEntityName: "QueueEntity", in: store.viewContext)!
+    let row = QueueEntity(entity: entity, insertInto: nil)
+    row.id = id
+    row.albumId = "al-\(id)"
+    return row
+  }
+
+  /// A skip taken back still rests the song but weighs nothing, is listed
+  /// nowhere and never reads as a play; Undo brings it back as it was.
+  func testForgivenSkipOnlyRestsTheSong() async {
+    let (journal, store) = makeJournal()
+    journal.recordSkip(queued("s", in: store), origin: .smartShuffle, listenedSeconds: 2)
+
+    let forgiven = journal.forgetSkips(songId: "s")
+    XCTAssertEqual(forgiven.count, 1)
+    var snapshot = await journal.snapshot()
+    XCTAssertNotNil(snapshot.lastHeardAt["s"])
+    XCTAssertNil(snapshot.playedAt["s"])
+    XCTAssertNil(snapshot.skips["s"])
+    var skipped = await journal.recentSkips()
+    XCTAssertTrue(skipped.isEmpty)
+    XCTAssertTrue(journal.forgetSkips(songId: "s").isEmpty)
+
+    journal.restoreSkips(forgiven)
+    snapshot = await journal.snapshot()
+    XCTAssertEqual(snapshot.skips["s"]?.map(\.weight), [1.5])
+    XCTAssertNil(snapshot.playedAt["s"])
+    skipped = await journal.recentSkips()
+    XCTAssertEqual(skipped.map(\.songId), ["s"])
+  }
+
+  /// A heard or skipped song rests as long as the longest cooldown a mix
+  /// gives; Recently Played looks back 48 hours.
+  func testJournalWindows() async throws {
+    let (journal, store) = makeJournal()
+    for id in ["recent", "days", "old"] {
+      journal.recordHeard(queued(id, in: store), origin: .album, listenedSeconds: 200)
+    }
+    journal.recordSkip(queued("skipped", in: store), origin: .album, listenedSeconds: 2)
+    let now = Date()
+    let ages: [String: TimeInterval] = ["days": 5 * 86400, "skipped": 5 * 86400, "old": 8 * 86400]
+    for row in try store.viewContext.fetch(
+      NSFetchRequest<HistoryEntity>(entityName: "HistoryEntity"))
+    {
+      if let age = ages[row.songId ?? ""] { row.timestamp = now.addingTimeInterval(-age) }
+    }
+    XCTAssertTrue(store.saveRecord())
+
+    let snapshot = await journal.snapshot()
+    XCTAssertEqual(PlaybackJournal.heardWindow, 168 * 3600)
+    XCTAssertEqual(Set(snapshot.lastHeardAt.keys), ["recent", "days", "skipped"])
+    XCTAssertEqual(Set(snapshot.playedAt.keys), ["recent"])
+    XCTAssertEqual(Set(snapshot.skips.keys), ["skipped"])
+  }
 }

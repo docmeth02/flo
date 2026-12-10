@@ -17,12 +17,13 @@ enum PlaybackOrigin: String {
 
 /// The journal's recent events of the logged-in account.
 struct JournalSnapshot: Sendable {
-  /// playbackID → latest heard or skip time, last 48 h.
+  /// playbackID → latest heard or skip time, as far back as the longest
+  /// rest a mix gives a song (`PlaybackJournal.heardWindow`).
   var lastHeardAt: [String: Date] = [:]
   /// playbackID → latest heard time without the skips, last 48 h: what was
   /// played, for Recently Played.
   var playedAt: [String: Date] = [:]
-  /// playbackID → skips in the last 14 d.
+  /// playbackID → skips in the last 14 d, without those taken back.
   var skips: [String: [SkipEvent]] = [:]
 
   struct SkipEvent: Sendable {
@@ -43,12 +44,30 @@ final class PlaybackJournal {
   static let earlySkipSeconds: Double = 10
 
   private static let retention: TimeInterval = 30 * 86400
-  private static let heardWindow: TimeInterval = 48 * 3600
+  /// A heard or skipped song rests in mixes as long as the longest cooldown
+  /// a mix variety gives it.
+  static let heardWindow: TimeInterval =
+    MixRanker.Variety.allCases.map { MixRanker.Config(variety: $0).cooldownHours }.max()! * 3600
+  private static let playedWindow: TimeInterval = 48 * 3600
   static let skipWindow: TimeInterval = 14 * 86400
+  /// The origin of a skip taken back: it still rests the song, but weighs
+  /// nothing and is listed nowhere.
+  private static let forgiven = "forgiven"
 
-  private init() {
-    NotificationCenter.default.addObserver(forName: .didLogout, object: nil, queue: nil) { _ in
-      PlaybackJournal.shared.forgetLoggedOutAccounts()
+  private let store: CoreDataManager
+  private let accountKey: () -> String?
+
+  /// The parameters are for tests; the app uses the shared store and
+  /// AuthService.
+  init(
+    store: CoreDataManager = .shared,
+    accountKey: @escaping () -> String? = { AuthService.shared.accountKey }
+  ) {
+    self.store = store
+    self.accountKey = accountKey
+    NotificationCenter.default.addObserver(forName: .didLogout, object: nil, queue: nil) {
+      [weak self] _ in
+      self?.forgetLoggedOutAccounts()
     }
   }
 
@@ -64,11 +83,11 @@ final class PlaybackJournal {
   }
 
   func snapshot() async -> JournalSnapshot {
-    guard let key = AuthService.shared.accountKey else { return JournalSnapshot() }
+    guard let key = accountKey() else { return JournalSnapshot() }
     let now = Date()
     let since = now.addingTimeInterval(-max(Self.heardWindow, Self.skipWindow))
 
-    return await CoreDataManager.shared.performBackground { context in
+    return await store.performBackground { context in
       var snapshot = JournalSnapshot()
       let request = NSFetchRequest<HistoryEntity>(entityName: "HistoryEntity")
       request.predicate = NSPredicate(
@@ -76,11 +95,14 @@ final class PlaybackJournal {
 
       for row in (try? context.fetch(request)) ?? [] {
         guard let id = row.songId, !id.isEmpty, let at = row.timestamp else { continue }
-        if now.timeIntervalSince(at) <= Self.heardWindow {
+        let age = now.timeIntervalSince(at)
+        if age <= Self.heardWindow {
           snapshot.lastHeardAt[id] = max(snapshot.lastHeardAt[id] ?? at, at)
-          if !row.skipped { snapshot.playedAt[id] = max(snapshot.playedAt[id] ?? at, at) }
         }
-        if row.skipped {
+        if !row.skipped, age <= Self.playedWindow {
+          snapshot.playedAt[id] = max(snapshot.playedAt[id] ?? at, at)
+        }
+        if row.skipped, row.origin != Self.forgiven {
           snapshot.skips[id, default: []].append(
             JournalSnapshot.SkipEvent(
               at: at, weight: Self.skipWeight(origin: row.origin, listened: row.listenedSeconds),
@@ -103,13 +125,15 @@ final class PlaybackJournal {
 
   /// The songs skipped in the skip window, latest skip first.
   func recentSkips() async -> [SkippedSong] {
-    guard let key = AuthService.shared.accountKey else { return [] }
+    guard let key = accountKey() else { return [] }
     let since = Date().addingTimeInterval(-Self.skipWindow)
 
-    return await CoreDataManager.shared.performBackground { context in
+    return await store.performBackground { context in
       let request = NSFetchRequest<HistoryEntity>(entityName: "HistoryEntity")
-      request.predicate = NSPredicate(
-        format: "accountKey == %@ AND skipped == YES AND timestamp >= %@", key, since as NSDate)
+      request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+        NSPredicate(format: "accountKey == %@ AND timestamp >= %@", key, since as NSDate),
+        Self.standingSkips,
+      ])
       request.sortDescriptors = [NSSortDescriptor(key: "timestamp", ascending: false)]
       var songs: [String: SkippedSong] = [:]
       var order: [String] = []
@@ -128,39 +152,49 @@ final class PlaybackJournal {
     }
   }
 
-  /// Takes back the song's skips: its rows count as heard, so the song keeps
-  /// its cooldown and loses its penalty. Returns the rows for `restoreSkips`,
-  /// none when the change could not be saved.
-  @MainActor func forgetSkips(songId: String) -> [NSManagedObjectID] {
-    guard let key = AuthService.shared.accountKey else { return [] }
+  /// A skip taken back, with the origin `restoreSkips` gives it again.
+  struct ForgivenSkip: Sendable {
+    let row: NSManagedObjectID
+    let origin: String?
+  }
+
+  /// Skip rows not taken back.
+  private static let standingSkips = NSPredicate(
+    format: "skipped == YES AND (origin == nil OR origin != %@)", forgiven)
+
+  /// Takes back the song's skips: they still rest the song, but lose their
+  /// penalty and leave the skip list; a skip was never a play, so Recently
+  /// Played still leaves them out. Returns them for `restoreSkips`, none when
+  /// the change could not be saved.
+  @MainActor func forgetSkips(songId: String) -> [ForgivenSkip] {
+    guard let key = accountKey() else { return [] }
     let request = NSFetchRequest<HistoryEntity>(entityName: "HistoryEntity")
-    request.predicate = NSPredicate(
-      format: "accountKey == %@ AND songId == %@ AND skipped == YES", key, songId)
-    let rows = (try? CoreDataManager.shared.viewContext.fetch(request)) ?? []
-    rows.forEach { $0.skipped = false }
-    guard CoreDataManager.shared.saveRecord() else { return [] }
-    return rows.map(\.objectID)
+    request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+      NSPredicate(format: "accountKey == %@ AND songId == %@", key, songId), Self.standingSkips,
+    ])
+    let rows = (try? store.viewContext.fetch(request)) ?? []
+    let skips = rows.map { ForgivenSkip(row: $0.objectID, origin: $0.origin) }
+    rows.forEach { $0.origin = Self.forgiven }
+    guard store.saveRecord() else { return [] }
+    return skips
   }
 
-  @MainActor func restoreSkips(_ rows: [NSManagedObjectID]) {
-    let context = CoreDataManager.shared.viewContext
-    for id in rows {
-      (try? context.existingObject(with: id) as? HistoryEntity)?.skipped = true
+  @MainActor func restoreSkips(_ skips: [ForgivenSkip]) {
+    let context = store.viewContext
+    for skip in skips {
+      (try? context.existingObject(with: skip.row) as? HistoryEntity)?.origin = skip.origin
     }
-    CoreDataManager.shared.saveRecord()
+    store.saveRecord()
   }
 
-  /// Drops rows older than 30 days, and rows of no account, which nothing
-  /// reads: those of builds before the journal.
+  /// Drops rows older than 30 days.
   func pruneOld() {
-    guard !CoreDataManager.shared.isUsingVolatileStore else { return }
+    guard !store.isUsingVolatileStore else { return }
     let cutoff = Date().addingTimeInterval(-Self.retention)
     Task {
-      let removed = await CoreDataManager.shared.performBackground { context in
+      let removed = await store.performBackground { context in
         context.batchDelete(
-          "HistoryEntity",
-          NSPredicate(
-            format: "timestamp == nil OR timestamp < %@ OR accountKey == nil", cutoff as NSDate))
+          "HistoryEntity", NSPredicate(format: "timestamp < %@", cutoff as NSDate))
       }
       debugLog("journal: pruned \(removed ?? 0) rows")
     }
@@ -171,9 +205,9 @@ final class PlaybackJournal {
   private func record(
     _ item: QueueEntity, origin: PlaybackOrigin, listenedSeconds: Double, skipped: Bool
   ) {
-    guard let key = AuthService.shared.accountKey, let id = item.id, !id.isEmpty else { return }
+    guard let key = accountKey(), let id = item.id, !id.isEmpty else { return }
 
-    let row = HistoryEntity(context: CoreDataManager.shared.viewContext)
+    let row = HistoryEntity(context: store.viewContext)
     row.accountKey = key
     row.songId = id
     row.trackName = item.songName
@@ -183,7 +217,7 @@ final class PlaybackJournal {
     row.listenedSeconds = listenedSeconds
     row.skipped = skipped
     row.timestamp = Date()
-    CoreDataManager.shared.saveRecord()
+    store.saveRecord()
 
     let early = listenedSeconds <= Self.earlySkipSeconds
     debugLog(
@@ -193,10 +227,10 @@ final class PlaybackJournal {
 
   /// The local journal belongs to the account that wrote it.
   private func forgetLoggedOutAccounts() {
-    guard !CoreDataManager.shared.isUsingVolatileStore else { return }
-    let current = AuthService.shared.accountKey
+    guard !store.isUsingVolatileStore else { return }
+    let current = accountKey()
     Task {
-      _ = await CoreDataManager.shared.performBackground { context in
+      _ = await store.performBackground { context in
         context.batchDelete(
           "HistoryEntity",
           current.map { NSPredicate(format: "accountKey != %@", $0) } ?? NSPredicate(value: true))

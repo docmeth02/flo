@@ -148,8 +148,9 @@
     /// replays sessions of Play Something plus a Keep Playing continuation on
     /// this account's snapshots, in memory only. A pick is skipped with
     /// FLO_DEBUG_MIX_SIM_SKIP (default 0.1), else heard and folded into the
-    /// affinities like a server play; the journal forgets after 48 h as the
-    /// real one does. FLO_DEBUG_MIX_SIM_SEEDS runs that many seeds (default 3),
+    /// affinities like a server play; the journal forgets a heard song after
+    /// `PlaybackJournal.heardWindow` as the real one does.
+    /// FLO_DEBUG_MIX_SIM_SEEDS runs that many seeds (default 3),
     /// FLO_DEBUG_MIX_VARIETY=familiar|balanced|adventurous picks the variety.
     /// Nothing is played or scrobbled.
     func simulateMixes(spec: String) async {
@@ -249,7 +250,7 @@
             }
             affinityAt = now
             journal.lastHeardAt = journal.lastHeardAt.filter {
-              now.timeIntervalSince($0.value) < 48 * 3600
+              now.timeIntervalSince($0.value) < PlaybackJournal.heardWindow
             }
             var queue = Set<String>()
             var genres = Set<String>()
