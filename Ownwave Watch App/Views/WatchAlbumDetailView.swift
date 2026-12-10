@@ -34,6 +34,8 @@ struct WatchAlbumDetailView: View {
       title: album.name,
       meta: meta,
       songs: loader.songs,
+      isLoading: loader.isLoading,
+      isUnavailable: loader.isUnavailable,
       tint: shades?.tint ?? Dusk.fill,
       // The design's dark shade of the cover's hue, at half strength.
       shade: shades?.background.opacity(0.5),

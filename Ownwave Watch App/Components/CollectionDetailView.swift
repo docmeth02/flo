@@ -43,6 +43,10 @@ struct CollectionDetailView: View {
   let title: String
   let meta: String
   let songs: [Song]
+  /// The songs are being asked for and none are shown yet.
+  let isLoading: Bool
+  /// None are on the watch and the server could not be asked.
+  let isUnavailable: Bool
   var tint: Color = Dusk.fill
   /// The top of the backdrop, fading to black; a lilac wash when nil.
   var shade: Color?
@@ -107,6 +111,15 @@ struct CollectionDetailView: View {
       here: downloadedIds, status: downloads.status(collectionId: collectionId))
   }
 
+  /// What shows in place of the tracks when there are none: the playlist's
+  /// own text when the server lists it empty, "Not available offline" when
+  /// none are on the watch and the server could not be asked.
+  private var emptyText: String? {
+    if isUnavailable { return .notAvailableOffline }
+    if let playlist, playlist.isListed, songs.isEmpty { return playlist.emptyText }
+    return nil
+  }
+
   var body: some View {
     ScrollView {
       VStack(spacing: 6) {
@@ -145,6 +158,9 @@ struct CollectionDetailView: View {
           )
           .accessibilityLabel("Shuffle")
         }
+        // Nothing to play until the songs are here.
+        .opacity(songs.isEmpty ? 0.6 : 1)
+        .disabled(songs.isEmpty)
         .id(Anchor.actions)
 
         if let playlist, case .differs(let drift) = notice {
@@ -168,8 +184,10 @@ struct CollectionDetailView: View {
             downloadedIds = []
           })
 
-        if let playlist, playlist.isListed, songs.isEmpty {
-          Text(playlist.emptyText)
+        if isLoading {
+          StateView(kind: .loading).padding(.top, 4)
+        } else if let emptyText {
+          Text(emptyText)
             .font(.meta)
             .foregroundStyle(Dusk.secondary)
             .padding(.top, 8)
