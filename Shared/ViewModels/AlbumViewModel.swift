@@ -3,6 +3,7 @@
 //  Ownwave
 //
 
+import Combine
 import Foundation
 
 class AlbumViewModel: ObservableObject {
@@ -45,12 +46,18 @@ class AlbumViewModel: ObservableObject {
   private var playlistRevision = 0
   /// The playlist write under way or last made; the next waits for it.
   private var lastPlaylistWrite: Task<Void, Never>?
+  private var downloadRemovals: AnyCancellable?
 
   init() {
     NotificationCenter.default.addObserver(forName: .didLogout, object: nil, queue: nil) {
       [weak self] _ in
       self?.handleLogout()
     }
+    // Also sent when songs left a playlist's download. Not on each finished
+    // song: the screens that list downloads read them again when they need.
+    downloadRemovals = DownloadSession.shared.downloadsRemoved
+      .receive(on: DispatchQueue.main)
+      .sink { [weak self] in self?.fetchDownloadedAlbums() }
   }
 
   /// The next account must not see this account's library.
