@@ -7,11 +7,11 @@ import Foundation
 
 /// Outbox rows the server accepted, written to a small file before the row is
 /// deleted, so a delete that fails to save never sends the listen again, not
-/// even after a relaunch. Beside them, in a file of their own, the rows whose
-/// send ended without an answer: the server may have counted those, so the
-/// outbox looks for them in its log before sending them again. A file that
-/// cannot be written leaves the set in memory, which protects this process
-/// only. Main thread.
+/// even after a relaunch. Beside them, in a file of their own, the rows sent
+/// without an answer yet, written before each send: the server may have
+/// counted those, so the outbox looks for them in its log before sending
+/// them again. A file that cannot be written leaves the set in memory, which
+/// protects this process only. Main thread.
 final class ScrobbleReceipts {
   struct Receipt: Codable, Hashable {
     /// The outbox row's object id URI, stable across launches.
@@ -43,21 +43,27 @@ final class ScrobbleReceipts {
 
   /// The row was delivered, so it is in doubt no longer.
   func insert(_ receipt: Receipt) {
-    if unanswered.remove(receipt.row) != nil { unansweredFile.save(unanswered) }
+    clearUnanswered(receipt)
     guard receipts.insert(receipt).inserted else { return }
     save()
   }
 
   /// The row is gone.
   func remove(_ receipt: Receipt) {
-    if unanswered.remove(receipt.row) != nil { unansweredFile.save(unanswered) }
+    clearUnanswered(receipt)
     guard receipts.remove(receipt) != nil else { return }
     save()
   }
 
-  /// The row's send ended without an answer.
+  /// The row goes out; until an answer comes it may be counted.
   func markUnanswered(_ receipt: Receipt) {
     guard unanswered.insert(receipt.row).inserted else { return }
+    unansweredFile.save(unanswered)
+  }
+
+  /// The row is in doubt no longer.
+  func clearUnanswered(_ receipt: Receipt) {
+    guard unanswered.remove(receipt.row) != nil else { return }
     unansweredFile.save(unanswered)
   }
 

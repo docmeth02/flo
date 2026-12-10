@@ -215,6 +215,18 @@ enum LibraryAPI {
     return (rows, total)
   }
 
+  /// The plays the server logged from `from` to `to`, Unix seconds, both
+  /// included.
+  static func getScrobbles(from: Int64, to: Int64) async throws -> [ScrobbleRow] {
+    let params: [String: Any] = [
+      "_start": 0, "_end": 50, "_sort": "id", "_order": "DESC", "from": from, "to": to,
+    ]
+
+    let response: DataResponse<[ScrobbleRow], AFError> =
+      await APIManager.shared.ndRequest(endpoint: API.NDEndpoint.getScrobbles, parameters: params)
+    return try response.result.get()
+  }
+
   /// Downloads the cover art `artId` as the stored cover of `id`; without
   /// `overwrite` a cover already stored stays.
   @discardableResult
