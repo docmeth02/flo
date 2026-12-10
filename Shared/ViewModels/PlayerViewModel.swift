@@ -825,6 +825,12 @@ class PlayerViewModel: ObservableObject {
 
     let target = progress * totalDuration
     self.progress = progress
+    // The song a Keep Playing build follows is silent or over, and the build
+    // replaces it: a seek only moves the position shown.
+    if playerItem != nil, isContinuingCurrentSong {
+      updateNowPlayingInfo(progress: progress, rate: player?.rate ?? 0)
+      return
+    }
     // Play starts the song where the user put it.
     continuationAfter = nil
 
@@ -1110,9 +1116,10 @@ class PlayerViewModel: ObservableObject {
   /// one again: an avoided song is never repeated.
   func nextSong(userInitiated: Bool = false, leaving: Bool = false) {
     guard !isLiveRadio else { return }
-    // While Keep Playing builds its continuation the song in the player is
-    // already left behind; another Next changes nothing and is no second skip.
-    if userInitiated, isAutoContinuing { return }
+    // While Keep Playing builds the continuation of this song it is already
+    // left behind; another Next or an Avoid changes nothing and is no second
+    // skip.
+    if userInitiated, isContinuingCurrentSong { return }
     if userInitiated {
       skippedSinceHandOff = true
       logSkipIfAbandoned()

@@ -16,6 +16,8 @@ extension PlayerViewModel {
       .sink { [weak self, weak item] status in
         // A late report for a replaced item must not touch the new one's flags.
         guard let self = self, let item, item === self.playerItem else { return }
+        // The song a Keep Playing build follows keeps the build's loading.
+        guard !self.isContinuingCurrentSong else { return }
         switch status {
         case .readyToPlay:
           // Waiting for the first data shows as buffering from here on.
@@ -480,7 +482,7 @@ extension PlayerViewModel {
     guard item !== countedFailedItem else { return }
     // The song a Keep Playing continuation is built after is not recovered:
     // it ended, or the user skipped it and it stays silent.
-    guard !isAutoContinuing || item !== continuationAfter else { return }
+    guard !isContinuingCurrentSong else { return }
     // Only a cached file that cannot be read goes; a silent one may just
     // wait for the output. The song then streams, once, while it can;
     // offline it is skipped.
@@ -512,11 +514,14 @@ extension PlayerViewModel {
     // Paused, the dead item is dropped so that Play loads the song again where
     // it was; its status may still read ready, which play() would otherwise
     // trust. A song that never got going is asked for once more: the server
-    // rejects a decision's token after a rescan touched the file.
+    // rejects a decision's token after a rescan touched the file. Each such
+    // break is a stream that died, not a failed reload, so Play reloads it
+    // again rather than moving on.
     if remoteSong, !isPlaying {
       pendingStartPosition = resumePosition
       detachItem()
       isMediaFailed = true
+      reloadedFailedTrackId = nil
       return
     }
     if remoteSong, lastObservedTime <= 5, restartedTrackId != trackId {

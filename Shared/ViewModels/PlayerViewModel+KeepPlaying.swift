@@ -69,24 +69,36 @@ extension PlayerViewModel {
     }
   }
 
+  /// A Keep Playing build is under way for the song in the player: it began
+  /// on this item, or with no item on either side (a last song that failed
+  /// without one, or whose item had not arrived). A song with an item of its
+  /// own put in place since is not the one the build follows.
+  var isContinuingCurrentSong: Bool {
+    guard isAutoContinuing else { return false }
+    guard let item = playerItem else { return continuationAfter == nil }
+    return item === continuationAfter
+  }
+
   /// Continues the queue that ran out with a Keep Playing mix, or stops.
-  /// `silencing`: the user skipped the last song, which falls silent until
-  /// the mix is in place.
+  /// `silencing`: the user skipped the last song; one whose item is in place
+  /// and not waiting for its activation falls silent until the mix is in
+  /// place. One still loading or activating goes on, and the mix replaces it.
   func autoPlayOrStop(silencing: Bool = false) {
     guard UserDefaultsManager.keepPlaying, let lastPlayed = nowPlaying else {
       self.stop()
       return
     }
-    // The build under way answers this request too, also when a Play voided
-    // it meanwhile; its end checks that the song and the queue are still
-    // the ones it was built for.
     guard !isAutoContinuing else {
-      continuationGeneration = playGeneration
+      // A build under way for this song answers this request too, also when
+      // a Play voided it meanwhile; its end checks that the song and the
+      // queue are still the ones it was built for.
+      if isContinuingCurrentSong { continuationGeneration = playGeneration }
       return
     }
     isAutoContinuing = true
     continuationAfter = playerItem
-    if silencing { silenceSkippedSong() }
+    let silenced = silencing && playerItem != nil && pendingStart?.isActivating != true
+    if silenced { silenceSkippedSong() }
     let silencedLoad = loadGeneration
 
     // Capture the playback context before the queue is replaced. Until a song
@@ -132,12 +144,12 @@ extension PlayerViewModel {
         // new queue that happens to start on the same song is not overwritten.
         guard self.isCurrentTrack(lastPlayedId), self.playGeneration == self.continuationGeneration
         else {
-          // Dropped by a pause or a handoff while the skipped song is still
-          // silent: no continuation is loading any more, and a song still
-          // shown as playing pauses.
-          if silencing, self.loadGeneration == silencedLoad, self.player?.rate == 0 {
+          // Dropped by a pause or a handoff while the skipped song is still in
+          // the player: no continuation is loading any more, and a silent
+          // song still shown as playing pauses.
+          if silenced, self.loadGeneration == silencedLoad {
             self.isMediaLoading = false
-            if self.isPlaying { self.pause() }
+            if self.isPlaying, self.player?.rate == 0 { self.pause() }
           }
           return
         }
@@ -174,14 +186,13 @@ extension PlayerViewModel {
     }
   }
 
-  /// The skipped song stops counting and nothing of it starts again: a load
-  /// on its way, the load watchdog, a stall and a connection wait end here.
-  /// Its item stays, so a Play meanwhile keeps the build (see `play()`).
-  /// The screens show the continuation loading; every end of the build
-  /// clears that.
+  /// The skipped song stops counting and nothing of it starts again: the
+  /// load watchdog and a stall end here, and while the build runs its item's
+  /// status, failures and seeks leave it alone. Its item stays, so a Play
+  /// meanwhile keeps the build (see `play()`). The screens show the
+  /// continuation loading until the build ends; each of its ends clears that
+  /// or puts a song in place that loads anew.
   private func silenceSkippedSong() {
-    endConnectionWait(because: "keep playing")
-    if playerItem == nil { detachItem() }
     loadWatchdog?.cancel()
     cancelStall()
     player?.pause()
