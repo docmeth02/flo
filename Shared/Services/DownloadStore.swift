@@ -331,6 +331,14 @@ enum DownloadStore {
     .union(StreamCacheManager.shared.readyMediaFileIds())
   }
 
+  /// The songs that can play now: all of them while the server answers,
+  /// else those `localMediaFileIds` holds.
+  static func playableNow(_ songs: [Song]) -> [Song] {
+    guard !ConnectivityMonitor.shared.canReachServer else { return songs }
+    let local = localMediaFileIds()
+    return songs.filter { local.contains($0.playbackID) }
+  }
+
   static func checkIfAlbumDownloaded(albumID: String) -> Bool {
     let isPlaylistEntityExist = CoreDataManager.shared.getRecordByKey(
       entity: PlaylistEntity.self, key: \PlaylistEntity.id, value: albumID, limit: 1)

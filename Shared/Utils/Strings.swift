@@ -22,6 +22,9 @@ extension String {
   static let notAvailableOffline = "Not available offline"
   /// The phone while `TranscodingSettings.streamingBitRate` is nil.
   static let streamingBlocked = "Streaming on cellular is off"
+  /// Core Data runs in memory (`CoreDataManager.isUsingVolatileStore`).
+  static let storageUnavailable =
+    "Storage unavailable: history, downloads and queued scrobbles are not saved until the app restarts."
 
   /// The string cut to at most `length` characters, the last one an ellipsis.
   func truncated(to length: Int) -> String {

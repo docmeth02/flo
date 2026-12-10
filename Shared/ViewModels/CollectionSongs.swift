@@ -15,6 +15,12 @@ final class CollectionSongs: ObservableObject {
   /// The server gave the songs shown, not only the device: none of them then
   /// means the list is empty, not that it could not be asked for.
   @Published private(set) var isListed = false
+  /// A load is under way, or asked for by `refresh()` or `reload()`, and no
+  /// songs are shown yet.
+  @Published private(set) var isLoading = false
+  /// The last load ended with no songs and no list from the server: the
+  /// collection is not on the device and could not be asked for.
+  @Published private(set) var isUnavailable = false
   /// Bumped by `reload()`, so the screen's task runs again.
   @Published private(set) var reloads = 0
   private var isLoaded = false
@@ -34,6 +40,8 @@ final class CollectionSongs: ObservableObject {
     let load = loads
     let refreshes = isRefresh
     isRefresh = false
+    isLoading = songs.isEmpty
+    isUnavailable = false
     // A song loader's stream gives the device's songs, then the server's.
     var lists = 0
     for await songs in makeStream() {
@@ -43,8 +51,11 @@ final class CollectionSongs: ObservableObject {
       if refreshes, lists == 1 { continue }
       self.songs = songs
       isListed = lists > 1
+      if !songs.isEmpty { isLoading = false }
     }
     guard load == loads else { return }
+    isLoading = false
+    isUnavailable = !Task.isCancelled && songs.isEmpty && !isListed
     // Cut short before the server's list, the next load is a refresh still.
     if refreshes, lists < 2, Task.isCancelled { isRefresh = true }
     isLoaded = !Task.isCancelled && !songs.isEmpty
@@ -55,6 +66,8 @@ final class CollectionSongs: ObservableObject {
   func refresh() {
     isLoaded = false
     isRefresh = true
+    isLoading = songs.isEmpty
+    isUnavailable = false
     reloads += 1
   }
 
@@ -72,6 +85,8 @@ final class CollectionSongs: ObservableObject {
     isLoaded = false
     isListed = false
     isRefresh = false
+    isLoading = songs.isEmpty
+    isUnavailable = false
     reloads += 1
   }
 }
