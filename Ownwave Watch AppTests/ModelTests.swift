@@ -143,4 +143,24 @@ final class ModelTests: XCTestCase {
     XCTAssertNotEqual(old, credit)
     XCTAssertEqual(old.hashValue, credit.hashValue)
   }
+
+  /// A stored login reads with or without the fields nothing uses, and is
+  /// stored with what earlier builds need to read it.
+  func testStoredLoginKeepsWhatEarlierBuildsRead() throws {
+    let stored = try JSONDecoder().decode(
+      UserAuth.self,
+      from: Data(
+        #"{"id":"u1","name":"Me","username":"me","isAdmin":true,"lastFMApiKey":"k","#
+          .appending(#""subsonicSalt":"s","subsonicToken":"t","token":"j"}"#).utf8))
+    XCTAssertEqual(stored.token, "j")
+    let written = try JSONSerialization.jsonObject(with: JSONEncoder().encode(stored))
+    XCTAssertEqual((written as? [String: Any])?["isAdmin"] as? Bool, true)
+
+    let answer = try JSONDecoder().decode(
+      UserAuth.self,
+      from: Data(
+        #"{"id":"u1","name":"Me","username":"me","subsonicSalt":"s","subsonicToken":"t"}"#.utf8))
+    XCTAssertFalse(answer.isAdmin)
+    XCTAssertEqual(answer.token, "")
+  }
 }

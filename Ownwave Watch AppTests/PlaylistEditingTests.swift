@@ -130,5 +130,64 @@ final class PlaylistEditingTests: XCTestCase {
     await first.value
     XCTAssertEqual(loader.songs, newer)
     XCTAssertTrue(loader.isListed)
+    XCTAssertFalse(loader.isLoading)
+  }
+
+  /// A screen tells songs on their way from a collection that is neither
+  /// on the device nor could be asked for, and from an empty one.
+  @MainActor func testTellsLoadingFromUnavailable() async {
+    let loader = CollectionSongs()
+    var device: AsyncStream<[Song]>.Continuation!
+    let lists = AsyncStream<[Song]> { device = $0 }
+    let loading = Task { await loader.load { lists } }
+    for _ in 0..<10 { await Task.yield() }
+    XCTAssertTrue(loader.isLoading)
+    // None on the device, and the server did not answer.
+    device.yield([])
+    for _ in 0..<10 { await Task.yield() }
+    XCTAssertTrue(loader.isLoading)
+    device.finish()
+    await loading.value
+    XCTAssertFalse(loader.isLoading)
+    XCTAssertTrue(loader.isUnavailable)
+
+    loader.reload()
+    XCTAssertTrue(loader.isLoading)
+    XCTAssertFalse(loader.isUnavailable)
+    // The server lists none: empty, not unavailable.
+    await loader.load {
+      AsyncStream {
+        $0.yield([])
+        $0.yield([])
+        $0.finish()
+      }
+    }
+    XCTAssertFalse(loader.isLoading)
+    XCTAssertFalse(loader.isUnavailable)
+
+    // The device's songs without the server's list.
+    loader.reload()
+    await loader.load {
+      AsyncStream {
+        $0.yield([Song.fixture("a")])
+        $0.finish()
+      }
+    }
+    XCTAssertFalse(loader.isUnavailable)
+  }
+
+  /// A load cut short by its screen leaving says nothing about the songs.
+  @MainActor func testACancelledLoadIsNotUnavailable() async {
+    let loader = CollectionSongs()
+    var server: AsyncStream<[Song]>.Continuation!
+    let never = AsyncStream<[Song]> { server = $0 }
+    let loading = Task { await loader.load { never } }
+    for _ in 0..<10 { await Task.yield() }
+    XCTAssertTrue(loader.isLoading)
+    loading.cancel()
+    await loading.value
+    XCTAssertFalse(loader.isLoading)
+    XCTAssertFalse(loader.isUnavailable)
+    server.finish()
   }
 }

@@ -83,8 +83,8 @@ enum DownloadStore {
 
   /// The order (media ids) of each downloaded playlist that holds a song
   /// more than once. A download has one row and one file per song, so the
-  /// rows alone cannot say where a song plays again. Settable for tests.
-  static var repeats = JSONFile<[String: [String]]>(
+  /// rows alone cannot say where a song plays again.
+  static let repeats = JSONFile<[String: [String]]>(
     fileURL: URL.applicationSupportDirectory.appendingPathComponent("playlist-repeats.json"),
     label: "playlist repeats", empty: [:])
 
@@ -206,7 +206,9 @@ enum DownloadStore {
     album.albumArtist = albumToDownload.albumArtist
     album.explicitStatus = albumToDownload.explicitStatus.rawValue
 
-    CoreDataManager.shared.saveRecord()
+    if !CoreDataManager.shared.saveRecord() {
+      RequestLog.shared.note("download record \(albumToDownload.name) not saved")
+    }
   }
 
   /// Media ids of the collection's downloaded songs.
@@ -329,6 +331,14 @@ enum DownloadStore {
     .union(StreamCacheManager.shared.readyMediaFileIds())
   }
 
+  /// The songs that can play now: all of them while the server answers,
+  /// else those `localMediaFileIds` holds.
+  static func playableNow(_ songs: [Song]) -> [Song] {
+    guard !ConnectivityMonitor.shared.canReachServer else { return songs }
+    let local = localMediaFileIds()
+    return songs.filter { local.contains($0.playbackID) }
+  }
+
   static func checkIfAlbumDownloaded(albumID: String) -> Bool {
     let isPlaylistEntityExist = CoreDataManager.shared.getRecordByKey(
       entity: PlaylistEntity.self, key: \PlaylistEntity.id, value: albumID, limit: 1)
@@ -380,10 +390,12 @@ enum DownloadStore {
       }
     }
 
-    CoreDataManager.shared.deleteRecordByKey(
-      entity: PlaylistEntity.self, key: \PlaylistEntity.id, value: id)
+    // The songs before the record: rows left by a kill in between would
+    // count as here without a download to remove them with.
     CoreDataManager.shared.deleteRecordByKey(
       entity: SongEntity.self, key: \SongEntity.albumId, value: id)
+    CoreDataManager.shared.deleteRecordByKey(
+      entity: PlaylistEntity.self, key: \PlaylistEntity.id, value: id)
     setRepeats(nil, of: id)
     DownloadSession.shared.downloadsRemoved.send()
 
@@ -402,7 +414,7 @@ enum DownloadStore {
         repeats.save([:])
         DownloadSession.shared.downloadsRemoved.send()
       case .failure(let error):
-        debugLog("removing all downloads failed: \(error)")
+        RequestLog.shared.note("downloads not removed: \(error.localizedDescription)")
       }
     }
   }

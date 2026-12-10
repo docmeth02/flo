@@ -43,11 +43,14 @@ enum CollectionDownload {
   @MainActor static func start(
     _ playlist: Playlist, underway: (String) -> Bool = { _ in false }
   ) async -> Outcome {
-    // A playlist with songs here is brought to the songs it has now, which
-    // also takes out those that left. Not when it has none now: a Download
-    // or Try again is no wish to lose the download, as its Update is.
-    if !DownloadStore.downloadedMediaFileIds(collectionId: playlist.id).isEmpty {
-      switch await PlaylistSync.shared.update(playlist, asked: false) {
+    // A downloaded playlist with songs here is brought to the songs it has
+    // now, which also takes out those that left. Not when it has none now:
+    // a Download or Try again is no wish to lose the download, as its Update
+    // is. Rows without their record are no download the update would follow.
+    if DownloadStore.hasRecord(collectionId: playlist.id),
+      !DownloadStore.downloadedMediaFileIds(collectionId: playlist.id).isEmpty
+    {
+      switch await PlaylistSync.shared.update(playlist, by: .download) {
       case .started: return .ready
       case .updated, .upToDate: return .downloaded
       case .empty:
@@ -126,7 +129,9 @@ enum CollectionDownload {
     guard !album.songs.isEmpty else {
       return (answer == nil ? .unavailable : .noSongs, album, complete)
     }
-    let here = DownloadStore.downloadedMediaFileIds(collectionId: album.id)
+    // A song is here only with its file: a row whose file is gone, as after
+    // a restore that left the downloads out, downloads again.
+    let here = DownloadStore.storedMediaFileIds(collectionId: album.id)
     guard album.songs.contains(where: { !here.contains($0.playbackID) }) else {
       return (.downloaded, album, complete)
     }

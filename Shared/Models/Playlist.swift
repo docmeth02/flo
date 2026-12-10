@@ -50,15 +50,13 @@ struct Playlist: Codable, Identifiable, Hashable, Playable {
     id: String = "",
     name: String = "",
     comment: String = "",
-    ownerName: String = "",
-    coverArtId: String? = nil,
     songs: [Song] = []
   ) {
     self.id = id
     self.name = name
     self.comment = comment
-    self.ownerName = ownerName
-    self.coverArtId = coverArtId
+    self.ownerName = ""
+    self.coverArtId = nil
     self.songs = songs
   }
 
