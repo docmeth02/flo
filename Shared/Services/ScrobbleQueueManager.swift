@@ -85,9 +85,9 @@ struct ScrobblePayload {
     self.canReachServer = canReachServer
     self.probeServer = probeServer
 
-    reload()
-    // A memory store shows none of the rows the receipts were written for.
-    if !store.isUsingVolatileStore {
+    // A memory store, or a fetch that failed, shows none of the rows the
+    // receipts and marks were written for.
+    if reload(), !store.isUsingVolatileStore {
       receipts.keep(rows: Set(scrobbles.map(Self.rowID)))
     }
 
@@ -161,13 +161,17 @@ struct ScrobblePayload {
     reload()
   }
 
-  private func reload() {
-    scrobbles = store.getRecordsByEntity(
+  /// Whether the rows could be read; a failed fetch lists none.
+  @discardableResult
+  private func reload() -> Bool {
+    let fetched = try? store.fetchRecords(
       entity: ScrobbleEntity.self,
       sortDescriptors: [NSSortDescriptor(key: "queuedAt", ascending: true)])
+    scrobbles = fetched ?? []
     listens = scrobbles.compactMap { entry in
       entry.songId.flatMap { songId in entry.listenTime.map { (songId: songId, at: $0) } }
     }
+    return fetched != nil
   }
 
   private static func rowID(_ entry: ScrobbleEntity) -> String {

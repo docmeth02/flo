@@ -104,6 +104,14 @@ class CoreDataManager {
   func getRecordsByEntity<T: NSManagedObject>(
     entity: T.Type, sortDescriptors: [NSSortDescriptor]? = nil
   ) -> [T] {
+    (try? fetchRecords(entity: entity, sortDescriptors: sortDescriptors)) ?? []
+  }
+
+  /// The entity's records; a failed fetch throws, with a note, where
+  /// `getRecordsByEntity` reads it as none.
+  func fetchRecords<T: NSManagedObject>(
+    entity: T.Type, sortDescriptors: [NSSortDescriptor]? = nil
+  ) throws -> [T] {
     let request: NSFetchRequest<T> = NSFetchRequest<T>(entityName: String(describing: T.self))
 
     request.sortDescriptors = sortDescriptors
@@ -112,7 +120,7 @@ class CoreDataManager {
       return try self.viewContext.fetch(request)
     } catch {
       RequestLog.shared.note("store fetch of \(T.self) failed: \(error.localizedDescription)")
-      return []
+      throw error
     }
   }
 

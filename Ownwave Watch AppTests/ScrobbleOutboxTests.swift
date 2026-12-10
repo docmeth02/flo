@@ -9,15 +9,23 @@ import XCTest
 
 @MainActor
 final class ScrobbleOutboxTests: XCTestCase {
-  /// A store on a memory container whose saves can be made to fail.
+  /// A store on a memory container whose saves and fetches can be made to fail.
   private final class Store: CoreDataManager {
     var failSaves = false
+    var failFetches = false
 
     @discardableResult
     override func saveRecord() -> Bool {
       guard failSaves else { return super.saveRecord() }
       viewContext.rollback()
       return false
+    }
+
+    override func fetchRecords<T: NSManagedObject>(
+      entity: T.Type, sortDescriptors: [NSSortDescriptor]? = nil
+    ) throws -> [T] {
+      if failFetches { throw CocoaError(.coreData) }
+      return try super.fetchRecords(entity: entity, sortDescriptors: sortDescriptors)
     }
   }
 
@@ -519,6 +527,42 @@ final class ScrobbleOutboxTests: XCTestCase {
     XCTAssertEqual(lookups, [window(listen)])
     XCTAssertEqual(sends.count, 1)
     XCTAssertTrue(storedRows.isEmpty)
+  }
+
+  /// A launch that cannot read the outbox keeps the receipts and marks of
+  /// its rows, which a later launch still needs.
+  func testALaunchThatCannotReadTheRowsKeepsTheirReceiptsAndMarks() async {
+    reachable = false
+    outbox.enqueue(payload("a"))
+    let unanswered = payload("b")
+    outbox.enqueue(unanswered)
+    reachable = true
+    triggers.send()
+    await settle()
+    // The first is delivered but its delete fails, the second goes unanswered.
+    store.failSaves = true
+    await answer(0, .success(()))
+    store.failSaves = false
+    await answer(1, .failure(URLError(.timedOut)))
+
+    store.failFetches = true
+    makeOutbox()
+    store.failFetches = false
+    let rows = storedRows
+    XCTAssertEqual(rows.count, 2)
+    let receipts = ScrobbleReceipts(fileURL: receiptsURL)
+    for row in rows {
+      let receipt = ScrobbleReceipts.Receipt(row: row.objectID.uriRepresentation().absoluteString)
+      XCTAssertEqual(receipts.contains(receipt), row.songId == "a")
+      XCTAssertEqual(receipts.isUnanswered(receipt), row.songId == "b")
+    }
+
+    // Read again, the delivered row is not sent and the other is looked up.
+    makeOutbox()
+    triggers.send()
+    await settle()
+    XCTAssertEqual(lookups, [window(unanswered)])
+    XCTAssertEqual(sends.map(\.songId), ["a", "b", "b"])
   }
 
   func testPermanentFailureDropsAnUnansweredListen() async {
