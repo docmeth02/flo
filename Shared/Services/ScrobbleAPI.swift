@@ -3,6 +3,7 @@
 //  Ownwave
 //
 
+import Alamofire
 import Foundation
 
 /// A playback state as OpenSubsonic's reportPlayback takes it.
@@ -13,15 +14,32 @@ enum PlaybackReportState: String {
 class ScrobbleAPI {
   static let shared: ScrobbleAPI = ScrobbleAPI()
 
-  func scrobbleToBuiltinEndpoint(submission: Bool, songId: String, time: Date? = nil) async throws {
-    var params: [String: Any] = ["submission": String(submission), "id": songId]
+  /// A counted listen, sent as a form body: URLSession may send a GET again
+  /// by itself when a reused connection drops before the answer, never a POST.
+  private struct Submission: Encodable, Sendable {
+    let id: String
+    /// Unix milliseconds.
+    let time: Int64
+    let submission = "true"
+  }
 
-    if submission {
-      params["time"] = Int64((time ?? Date()).timeIntervalSince1970 * 1000)
-    }
+  /// A scrobble: a submission counts a play (`submit`), else it tells the
+  /// server's now playing list that the song started.
+  func scrobbleToBuiltinEndpoint(submission: Bool, songId: String, time: Date? = nil) async throws {
+    if submission { return try await submit(songId: songId, time: time ?? Date()) }
 
     try await APIManager.shared.subsonicAction(
-      endpoint: API.SubsonicEndpoint.scrobble, parameters: params)
+      endpoint: API.SubsonicEndpoint.scrobble,
+      parameters: ["submission": String(submission), "id": songId])
+  }
+
+  /// Counts a play of the song heard at `time`.
+  func submit(songId: String, time: Date) async throws {
+    let response: DataResponse<SubsonicEnvelope<BasicResponse>, AFError> =
+      await APIManager.shared.subsonicPost(
+        endpoint: API.SubsonicEndpoint.scrobble,
+        form: Submission(id: songId, time: Int64(time.timeIntervalSince1970 * 1000)))
+    if let failure = try response.result.get().failure { throw failure }
   }
 
   /// Tells the server where playback of a song stands, for its now playing
