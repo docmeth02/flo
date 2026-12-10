@@ -20,6 +20,9 @@ struct JournalSnapshot: Sendable {
   /// playbackID → latest heard or skip time, as far back as the longest
   /// rest a mix gives a song (`PlaybackJournal.heardWindow`).
   var lastHeardAt: [String: Date] = [:]
+  /// playbackID → latest heard time without the skips, as far back as
+  /// `lastHeardAt`: the last listen a mix's reason names.
+  var lastPlayedAt: [String: Date] = [:]
   /// playbackID → latest heard time without the skips, last 48 h: what was
   /// played, for Recently Played.
   var playedAt: [String: Date] = [:]
@@ -98,6 +101,7 @@ final class PlaybackJournal {
         let age = now.timeIntervalSince(at)
         if age <= Self.heardWindow {
           snapshot.lastHeardAt[id] = max(snapshot.lastHeardAt[id] ?? at, at)
+          if !row.skipped { snapshot.lastPlayedAt[id] = max(snapshot.lastPlayedAt[id] ?? at, at) }
         }
         if !row.skipped, age <= Self.playedWindow {
           snapshot.playedAt[id] = max(snapshot.playedAt[id] ?? at, at)

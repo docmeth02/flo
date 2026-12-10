@@ -102,6 +102,35 @@ final class TasteTests: XCTestCase {
     XCTAssertEqual(pick?.why.note, "Artist One is your most-played artist")
   }
 
+  /// A song only ever skipped was not heard: an explore pick of it says so,
+  /// while a listen heard through still names its age.
+  func testReasonsLastListenLeavesSkipsOut() {
+    let first = song("s1", artistId: "ar1", artist: "Artist One", album: "a1")
+    let index = SmartPlaybackService.LibraryIndex(songs: [first.playbackID: .init(first)])
+    // Every slot an explore slot, and the song in a cluster through its liked album.
+    var config = MixRanker.Config()
+    config.playSomethingExplore = 1
+    func pick(_ journal: JournalSnapshot) -> MixRecord.Pick? {
+      var rng = SplitMix64(seed: 1)
+      return MixRanker(config: config).rank(
+        library: [first], index: index, affinity: AffinitySnapshot(), journal: journal,
+        pendingPlays: [:], recentPlays: [:], ratings: [:], starred: [], likedAlbums: ["a1"],
+        likedArtists: [], mode: .playSomething, count: 1, now: now, rng: &rng
+      ).record.picks.first
+    }
+    let fiveDaysAgo = now.addingTimeInterval(-5 * 86400)
+    var skipped = JournalSnapshot()
+    skipped.lastHeardAt["s1"] = fiveDaysAgo
+    skipped.skips["s1"] = [.init(at: fiveDaysAgo, weight: 0.75, artistKey: "")]
+    XCTAssertEqual(pick(skipped)?.slot, "explore")
+    XCTAssertEqual(pick(skipped)?.why.note, "Explore pick · new to you")
+
+    var heard = JournalSnapshot()
+    heard.lastHeardAt["s1"] = fiveDaysAgo
+    heard.lastPlayedAt["s1"] = fiveDaysAgo
+    XCTAssertEqual(pick(heard)?.why.note, "Explore pick · not heard in 5 days")
+  }
+
   func testSummaryGroupsArtistsAndSplitsRatings() {
     let songs = [
       song("s1", artistId: "ar1", artist: "Babymetal", album: "a1"),
