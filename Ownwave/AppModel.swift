@@ -37,8 +37,8 @@ final class AppModel: ObservableObject {
 
   /// Shows `text` in the window in front: for the watch link and the
   /// handoff, which belong to no window.
-  func show(_ text: String, undo: (() -> Void)? = nil) {
-    front?.show(text, undo: undo)
+  func show(_ text: String) {
+    front?.show(text)
   }
 
   /// The liked lists for the screens and the car, by the view model's rule.
