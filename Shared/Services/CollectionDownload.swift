@@ -129,7 +129,9 @@ enum CollectionDownload {
     guard !album.songs.isEmpty else {
       return (answer == nil ? .unavailable : .noSongs, album, complete)
     }
-    let here = DownloadStore.downloadedMediaFileIds(collectionId: album.id)
+    // A song is here only with its file: a row whose file is gone, as after
+    // a restore that left the downloads out, downloads again.
+    let here = DownloadStore.storedMediaFileIds(collectionId: album.id)
     guard album.songs.contains(where: { !here.contains($0.playbackID) }) else {
       return (.downloaded, album, complete)
     }

@@ -250,7 +250,9 @@ final class DownloadSession: NSObject, ObservableObject {
       loadJobs()
       jobsKnown = true
     }
-    let downloaded = DownloadStore.downloadedMediaFileIds(collectionId: collection.id)
+    // A row whose file is gone is downloaded again; its record then takes
+    // the new file.
+    let downloaded = DownloadStore.storedMediaFileIds(collectionId: collection.id)
     let wanted = DownloadJob.jobs(
       for: collection, isPlaylist: collection.isPlaylist,
       kbps: Int(UserDefaultsManager.downloadBitRate) ?? 0, downloaded: downloaded)
