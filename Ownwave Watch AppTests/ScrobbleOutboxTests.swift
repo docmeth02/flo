@@ -9,15 +9,23 @@ import XCTest
 
 @MainActor
 final class ScrobbleOutboxTests: XCTestCase {
-  /// A store on a memory container whose saves can be made to fail.
+  /// A store on a memory container whose saves and fetches can be made to fail.
   private final class Store: CoreDataManager {
     var failSaves = false
+    var failFetches = false
 
     @discardableResult
     override func saveRecord() -> Bool {
       guard failSaves else { return super.saveRecord() }
       viewContext.rollback()
       return false
+    }
+
+    override func fetchRecords<T: NSManagedObject>(
+      entity: T.Type, sortDescriptors: [NSSortDescriptor]? = nil
+    ) throws -> [T] {
+      if failFetches { throw CocoaError(.coreData) }
+      return try super.fetchRecords(entity: entity, sortDescriptors: sortDescriptors)
     }
   }
 
@@ -416,6 +424,92 @@ final class ScrobbleOutboxTests: XCTestCase {
     XCTAssertEqual(outbox.retryDelay, delay * 2)
   }
 
+  /// A cancelled lookup, as a logout that keeps the pending work leaves it,
+  /// sends nothing and notes nothing; signed out, the next chance sends
+  /// nothing either.
+  func testACancelledLookupKeepsTheListen() async {
+    for cancel: Error in [
+      AFError.explicitlyCancelled, AFError.sessionTaskFailed(error: URLError(.cancelled)),
+    ] {
+      let song = "cancelled-\(sends.count)"
+      outbox.enqueue(payload(song))
+      await settle()
+      await answer(sends.count - 1, .failure(URLError(.timedOut)))
+      let tried = sends.count
+
+      lookupFailure = cancel
+      triggers.send()
+      await settle()
+      XCTAssertEqual(sends.count, tried)
+      XCTAssertTrue(storedRows.contains { $0.songId == song })
+      XCTAssertTrue(storedRows.allSatisfy(isMarked))
+      XCTAssertFalse(
+        RequestLog.shared.entries.contains {
+          $0.text.contains("scrobble \(song)") && $0.text.contains("sent again")
+        })
+
+      account = nil
+      let lookedUp = lookups.count
+      triggers.send()
+      await settle()
+      XCTAssertEqual(sends.count, tried)
+      XCTAssertEqual(lookups.count, lookedUp)
+
+      account = "server|a"
+      lookupFailure = nil
+      serverLog = storedRows.map {
+        ScrobbleRow(
+          id: 1, mediaFileId: $0.songId, submissionTime: Int64($0.listenTime!.timeIntervalSince1970)
+        )
+      }
+      triggers.send()
+      await settle()
+      XCTAssertTrue(storedRows.isEmpty)
+    }
+  }
+
+  /// Only an HTTP answer the lookup cannot use sends the listen anyway; a
+  /// failure on the way there, a TLS one included, keeps it.
+  func testALookupSendsOnlyAfterAnAnswerItCannotUse() async {
+    let undecodable = AFError.responseSerializationFailed(
+      reason: .decodingFailed(
+        error: DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "x"))))
+    let cases: [(Error, sends: Bool)] = [
+      (AFError.sessionTaskFailed(error: URLError(.secureConnectionFailed)), false),
+      (AFError.sessionTaskFailed(error: URLError(.serverCertificateUntrusted)), false),
+      (URLError(.badServerResponse), false),
+      (AFError.explicitlyCancelled, false),
+      (AFError.responseValidationFailed(reason: .unacceptableStatusCode(code: 500)), true),
+      (undecodable, true),
+    ]
+    for (n, (failure, sendsAnyway)) in cases.enumerated() {
+      XCTAssertEqual(ScrobbleQueueManager.lookupGotAnswer(failure), sendsAnyway, "\(failure)")
+      let song = "rule-\(n)"
+      outbox.enqueue(payload(song))
+      await settle()
+      await answer(sends.count - 1, .failure(URLError(.timedOut)))
+      let tried = sends.count
+
+      lookupFailure = failure
+      triggers.send()
+      await settle()
+      XCTAssertEqual(sends.count, sendsAnyway ? tried + 1 : tried, "\(failure)")
+      if sendsAnyway {
+        XCTAssertTrue(
+          RequestLog.shared.entries.contains {
+            $0.text.contains("scrobble \(song) sent again, the play log could not be read")
+          }, "\(failure)")
+        await answer(sends.count - 1, .success(()))
+      } else {
+        lookupFailure = nil
+        triggers.send()
+        await settle()
+        await answer(sends.count - 1, .success(()))
+      }
+      XCTAssertTrue(storedRows.isEmpty, "\(failure)")
+    }
+  }
+
   /// A log that answers unreadably does not hold the outbox: the listen goes
   /// out after all, and stays in doubt while its fate is unknown.
   func testAnUnreadableLogSendsTheListenAnyway() async {
@@ -451,6 +545,66 @@ final class ScrobbleOutboxTests: XCTestCase {
     await settle()
     XCTAssertTrue(lookups.isEmpty)
     XCTAssertEqual(sends.map(\.songId), ["a", "a"])
+  }
+
+  /// A delivered row loses its mark only once its receipt is on disk: with
+  /// the receipts file unwritable the row stays marked and is looked up after
+  /// a relaunch instead of being sent blind.
+  func testAMarkOutlivesAReceiptThatWasNotWritten() async throws {
+    try FileManager.default.createDirectory(at: receiptsURL, withIntermediateDirectories: true)
+    makeOutbox()
+    let listen = payload("a")
+    outbox.enqueue(listen)
+    await settle()
+    store.failSaves = true
+    await answer(0, .success(()))
+    let row = try XCTUnwrap(storedRows.first)
+    XCTAssertTrue(isMarked(row))
+
+    store.failSaves = false
+    makeOutbox()
+    serverLog = [logged(listen)]
+    triggers.send()
+    await settle()
+    XCTAssertEqual(lookups, [window(listen)])
+    XCTAssertEqual(sends.count, 1)
+    XCTAssertTrue(storedRows.isEmpty)
+  }
+
+  /// A launch that cannot read the outbox keeps the receipts and marks of
+  /// its rows, which a later launch still needs.
+  func testALaunchThatCannotReadTheRowsKeepsTheirReceiptsAndMarks() async {
+    reachable = false
+    outbox.enqueue(payload("a"))
+    let unanswered = payload("b")
+    outbox.enqueue(unanswered)
+    reachable = true
+    triggers.send()
+    await settle()
+    // The first is delivered but its delete fails, the second goes unanswered.
+    store.failSaves = true
+    await answer(0, .success(()))
+    store.failSaves = false
+    await answer(1, .failure(URLError(.timedOut)))
+
+    store.failFetches = true
+    makeOutbox()
+    store.failFetches = false
+    let rows = storedRows
+    XCTAssertEqual(rows.count, 2)
+    let receipts = ScrobbleReceipts(fileURL: receiptsURL)
+    for row in rows {
+      let receipt = ScrobbleReceipts.Receipt(row: row.objectID.uriRepresentation().absoluteString)
+      XCTAssertEqual(receipts.contains(receipt), row.songId == "a")
+      XCTAssertEqual(receipts.isUnanswered(receipt), row.songId == "b")
+    }
+
+    // Read again, the delivered row is not sent and the other is looked up.
+    makeOutbox()
+    triggers.send()
+    await settle()
+    XCTAssertEqual(lookups, [window(unanswered)])
+    XCTAssertEqual(sends.map(\.songId), ["a", "b", "b"])
   }
 
   func testPermanentFailureDropsAnUnansweredListen() async {

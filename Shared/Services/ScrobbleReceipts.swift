@@ -11,7 +11,9 @@ import Foundation
 /// without an answer yet, written before each send: the server may have
 /// counted those, so the outbox looks for them in its log before sending
 /// them again. A file that cannot be written leaves the set in memory, which
-/// protects this process only. Main thread.
+/// protects this process only. A mark is cleared after the receipts are
+/// written, so a process that ends between the two leaves a row to look up,
+/// never one to send blind. Main thread.
 final class ScrobbleReceipts {
   struct Receipt: Codable, Hashable {
     /// The outbox row's object id URI, stable across launches.
@@ -41,18 +43,17 @@ final class ScrobbleReceipts {
     receipts.contains(receipt)
   }
 
-  /// The row was delivered, so it is in doubt no longer.
+  /// The row was delivered, so it is in doubt no longer once its receipt is
+  /// on disk.
   func insert(_ receipt: Receipt) {
+    if receipts.insert(receipt).inserted, !save() { return }
     clearUnanswered(receipt)
-    guard receipts.insert(receipt).inserted else { return }
-    save()
   }
 
   /// The row is gone.
   func remove(_ receipt: Receipt) {
+    if receipts.remove(receipt) != nil { save() }
     clearUnanswered(receipt)
-    guard receipts.remove(receipt) != nil else { return }
-    save()
   }
 
   /// The row goes out; until an answer comes it may be counted.
@@ -86,16 +87,17 @@ final class ScrobbleReceipts {
   }
 
   func removeAll() {
-    if !unanswered.isEmpty {
-      unanswered = []
-      unansweredFile.save(unanswered)
+    if !receipts.isEmpty {
+      receipts = []
+      save()
     }
-    guard !receipts.isEmpty else { return }
-    receipts = []
-    save()
+    guard !unanswered.isEmpty else { return }
+    unanswered = []
+    unansweredFile.save(unanswered)
   }
 
-  private func save() {
+  @discardableResult
+  private func save() -> Bool {
     file.save(receipts)
   }
 }

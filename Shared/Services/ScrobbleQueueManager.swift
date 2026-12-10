@@ -85,9 +85,9 @@ struct ScrobblePayload {
     self.canReachServer = canReachServer
     self.probeServer = probeServer
 
-    reload()
-    // A memory store shows none of the rows the receipts were written for.
-    if !store.isUsingVolatileStore {
+    // A memory store, or a fetch that failed, shows none of the rows the
+    // receipts and marks were written for.
+    if reload(), !store.isUsingVolatileStore {
       receipts.keep(rows: Set(scrobbles.map(Self.rowID)))
     }
 
@@ -161,13 +161,17 @@ struct ScrobblePayload {
     reload()
   }
 
-  private func reload() {
-    scrobbles = store.getRecordsByEntity(
+  /// Whether the rows could be read; a failed fetch lists none.
+  @discardableResult
+  private func reload() -> Bool {
+    let fetched = try? store.fetchRecords(
       entity: ScrobbleEntity.self,
       sortDescriptors: [NSSortDescriptor(key: "queuedAt", ascending: true)])
+    scrobbles = fetched ?? []
     listens = scrobbles.compactMap { entry in
       entry.songId.flatMap { songId in entry.listenTime.map { (songId: songId, at: $0) } }
     }
+    return fetched != nil
   }
 
   private static func rowID(_ entry: ScrobbleEntity) -> String {
@@ -332,16 +336,29 @@ struct ScrobblePayload {
   }
 
   /// Asks the server's play log for the second of the listen and the ones
-  /// beside it. A connection error leaves the answer to a later flush; any
-  /// other failure is an answer that cannot be read.
+  /// beside it.
   private func lookUp(_ songId: String, at time: Date) async -> LogAnswer {
     let second = Self.second(of: time)
     do {
       let rows = try await lookup(second - 1, second + 1)
       return Self.log(rows, holds: songId, at: time) ? .listed : .missing
     } catch {
-      let cause = (error as? AFError)?.underlyingError ?? error
-      return ConnectivityMonitor.isConnectionError(cause) ? .unreachable : .unreadable(error)
+      return Self.lookupGotAnswer(error) ? .unreadable(error) : .unreachable
+    }
+  }
+
+  /// Whether a failed lookup got an HTTP answer it cannot use: an error
+  /// status or a body that does not decode. Every other failure (any URL
+  /// error, a cancel, as a logout gives every request, no answer at all)
+  /// leaves the log's answer to a later flush.
+  nonisolated static func lookupGotAnswer(_ error: Error) -> Bool {
+    switch error as? AFError {
+    case .responseValidationFailed?, .responseSerializationFailed?:
+      return true
+    case .requestRetryFailed(_, let original)?:
+      return lookupGotAnswer(original)
+    default:
+      return false
     }
   }
 
