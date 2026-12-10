@@ -5,6 +5,7 @@
 
 import SwiftUI
 
+/// Liked Songs, the list behind the first row of Liked.
 struct WatchStarredSongsView: View {
   @EnvironmentObject var albumViewModel: AlbumViewModel
   @EnvironmentObject var playerViewModel: PlayerViewModel
@@ -15,6 +16,7 @@ struct WatchStarredSongsView: View {
   @State private var openedAlbum: Album?
   @State private var openedArtist: Artist?
   @State private var menu: MenuTarget?
+  @State private var toast: Toast.Message?
 
   /// Unliked songs leave at once, before the list reloads.
   private var songs: [Song] { albumViewModel.likedSongs(playerViewModel) }
@@ -32,8 +34,14 @@ struct WatchStarredSongsView: View {
       SongRows(
         songs: songs,
         onHold: { menu = .song($0, context: SongCollection.Name.liked, isFromPlaylist: false) }
-      ) {
-        if playerViewModel.playItem(item: SongCollection.liked(songs), startingAt: $0) {
+      ) { index in
+        // Offline only the songs on the watch, which play without the server.
+        let playable = DownloadStore.playableNow(songs)
+        guard let start = playable.firstIndex(where: { $0.id == songs[index].id }) else {
+          toast = Toast.Message(text: .notAvailableOffline)
+          return
+        }
+        if playerViewModel.playItem(item: SongCollection.liked(playable), startingAt: start) {
           showPlayer()
         }
       }
@@ -41,6 +49,7 @@ struct WatchStarredSongsView: View {
     .navigationDestination(item: $openedAlbum) { WatchAlbumDetailView(album: $0) }
     .navigationDestination(item: $openedArtist) { WatchArtistDetailView(artist: $0) }
     .itemMenu($menu, openedAlbum: $openedAlbum, openedArtist: $openedArtist)
+    .toast($toast)
     .onAppear {
       albumViewModel.fetch(.starredSongs)
     }

@@ -32,6 +32,8 @@ struct WatchPlaylistDetailView: View {
       title: current.name,
       meta: current.meta(loaded: loader.songs, isListed: loader.isListed),
       songs: loader.songs,
+      isLoading: loader.isLoading,
+      isUnavailable: loader.isUnavailable,
       trackNumber: { index, _ in index + 1 },
       playable: { Album(from: loadedPlaylist) },
       onDownload: { await CollectionDownload.startFromWatch(.playlist(loadedPlaylist)) },

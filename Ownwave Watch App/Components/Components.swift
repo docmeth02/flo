@@ -227,14 +227,11 @@ struct SectionHeader: View {
 /// Shown on Home and in Settings while Core Data runs in memory only.
 struct StorageWarningRow: View {
   var body: some View {
-    Label(
-      "Storage unavailable: history, downloads and queued scrobbles are not saved until the app restarts.",
-      systemImage: "exclamationmark.triangle"
-    )
-    .font(.meta)
-    .foregroundStyle(Dusk.warningText)
-    .padding(.vertical, 8)
-    .joinedRow(.alone)
+    Label(String.storageUnavailable, systemImage: "exclamationmark.triangle")
+      .font(.meta)
+      .foregroundStyle(Dusk.warningText)
+      .padding(.vertical, 8)
+      .joinedRow(.alone)
   }
 }
 
@@ -260,7 +257,8 @@ struct InfoRow: View {
   }
 }
 
-/// One state vocabulary for rows and headers.
+/// The Live and Offline marks: a station on the player, and over every
+/// screen while the watch is offline.
 struct Badge: View {
   enum Kind {
     case live, offline

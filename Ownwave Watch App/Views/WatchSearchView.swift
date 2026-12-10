@@ -14,7 +14,7 @@ struct WatchSearchView: View {
   @EnvironmentObject private var pinStore: PinStore
 
   @Environment(\.showPlayer) private var showPlayer
-  @State private var query: String
+  @State private var query = ""
   @State private var library: Library?
   /// Nil while there is nothing to search.
   @State private var found: Found?
@@ -42,9 +42,12 @@ struct WatchSearchView: View {
     var isEmpty: Bool { results.isEmpty && playlists.isEmpty }
   }
 
-  init(query: String = "") {
-    _query = State(initialValue: query)
-  }
+  #if DEBUG
+    /// Opens with `query` filled in, for the screen hooks.
+    init(query: String = "") {
+      _query = State(initialValue: query)
+    }
+  #endif
 
   var body: some View {
     List {
