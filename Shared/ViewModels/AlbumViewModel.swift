@@ -435,7 +435,7 @@ class AlbumViewModel: ObservableObject {
         case .success:
           removed()
         case .failure(let error):
-          debugLog("removing download failed: \(error)")
+          RequestLog.shared.note("download not removed: \(error.localizedDescription)")
         }
       }
     }

@@ -202,7 +202,8 @@ class AuthService {
       }
       debugLog("navidrome token persisted")
     } catch {
-      debugLog("Error saving renewed token to Keychain: \(error)")
+      // The description only: an encoding error may carry the token.
+      RequestLog.shared.note("login: renewed token not saved: \(error.localizedDescription)")
     }
   }
 

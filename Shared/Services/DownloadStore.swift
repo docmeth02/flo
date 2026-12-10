@@ -206,7 +206,9 @@ enum DownloadStore {
     album.albumArtist = albumToDownload.albumArtist
     album.explicitStatus = albumToDownload.explicitStatus.rawValue
 
-    CoreDataManager.shared.saveRecord()
+    if !CoreDataManager.shared.saveRecord() {
+      RequestLog.shared.note("download record \(albumToDownload.name) not saved")
+    }
   }
 
   /// Media ids of the collection's downloaded songs.
@@ -404,7 +406,7 @@ enum DownloadStore {
         repeats.save([:])
         DownloadSession.shared.downloadsRemoved.send()
       case .failure(let error):
-        debugLog("removing all downloads failed: \(error)")
+        RequestLog.shared.note("downloads not removed: \(error.localizedDescription)")
       }
     }
   }
