@@ -36,13 +36,12 @@ extension PlayerViewModel {
     anchorGenres = []
   }
 
-  /// Navidrome's rule: a play counts after half the song or four minutes of
-  /// listening, whichever comes first; seeking ahead does not count. Runs
+  /// Counts the song once it `qualifies`; seeking ahead does not count. Runs
   /// on main: journal writes stay on the view context's queue and the
   /// submission is asynchronous inside the service.
   func qualifyIfDue() {
-    guard !hasQualified, let song = nowPlaying, totalDuration.isFinite,
-      totalDuration > 0, secondsListened >= min(0.5 * totalDuration, 240)
+    guard !hasQualified, let song = nowPlaying,
+      Self.qualifies(listened: secondsListened, duration: totalDuration)
     else { return }
     hasQualified = true
     UserDefaultsManager.nowPlayingQualified = true
@@ -70,14 +69,25 @@ extension PlayerViewModel {
     }
   }
 
-  func autoPlayOrStop() {
+  /// Continues the queue that ran out with a Keep Playing mix, or stops.
+  /// `silencing`: the user skipped the last song, which falls silent until
+  /// the mix is in place.
+  func autoPlayOrStop(silencing: Bool = false) {
     guard UserDefaultsManager.keepPlaying, let lastPlayed = nowPlaying else {
       self.stop()
       return
     }
-    guard !isAutoContinuing else { return }
+    // The build under way answers this request too, also when a Play voided
+    // it meanwhile; its end checks that the song and the queue are still
+    // the ones it was built for.
+    guard !isAutoContinuing else {
+      continuationGeneration = playGeneration
+      return
+    }
     isAutoContinuing = true
     continuationAfter = playerItem
+    if silencing { silenceSkippedSong() }
+    let silencedLoad = loadGeneration
 
     // Capture the playback context before the queue is replaced. Until a song
     // was heard out, the session continues from the one that just ended.
@@ -121,7 +131,16 @@ extension PlayerViewModel {
         // being generated — the ordered queue contents are compared too, so a
         // new queue that happens to start on the same song is not overwritten.
         guard self.isCurrentTrack(lastPlayedId), self.playGeneration == self.continuationGeneration
-        else { return }
+        else {
+          // Dropped by a pause or a handoff while the skipped song is still
+          // silent: no continuation is loading any more, and a song still
+          // shown as playing pauses.
+          if silencing, self.loadGeneration == silencedLoad, self.player?.rate == 0 {
+            self.isMediaLoading = false
+            if self.isPlaying { self.pause() }
+          }
+          return
+        }
         guard self.queue.compactMap({ $0.id }) == queueIdList, UserDefaultsManager.keepPlaying
         else {
           // Songs queued while the mix was built play instead of it; with
@@ -153,5 +172,22 @@ extension PlayerViewModel {
         if let record { RecommendationLog.shared.markPlayed(record) }
       }
     }
+  }
+
+  /// The skipped song stops counting and nothing of it starts again: a load
+  /// on its way, the load watchdog, a stall and a connection wait end here.
+  /// Its item stays, so a Play meanwhile keeps the build (see `play()`).
+  /// The screens show the continuation loading; every end of the build
+  /// clears that.
+  private func silenceSkippedSong() {
+    endConnectionWait(because: "keep playing")
+    if playerItem == nil { detachItem() }
+    loadWatchdog?.cancel()
+    cancelStall()
+    player?.pause()
+    isMediaFailed = false
+    isMediaLoading = true
+    // The system's elapsed clock stops with the song.
+    updateNowPlayingInfo(progress: progress, rate: 0)
   }
 }

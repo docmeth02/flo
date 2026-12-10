@@ -90,12 +90,13 @@ class StreamCacheManager {
   }
 
   /// Drops the cached copy at `fileURL`, which failed to play and would fail
-  /// again on every later play. Main thread; a file outside the cache, such
-  /// as a download, is left alone.
-  func evict(fileURL: URL) {
-    guard fileURL.deletingLastPathComponent().path == cacheDirectory.path else { return }
+  /// again on every later play, and says whether it was one. Main thread; a
+  /// file outside the cache, such as a download, is left alone.
+  func evict(fileURL: URL) -> Bool {
+    guard fileURL.deletingLastPathComponent().path == cacheDirectory.path else { return false }
     try? fileManager.removeItem(at: fileURL)
     removeCacheRecord(key: fileURL.deletingPathExtension().lastPathComponent)
+    return true
   }
 
   func cacheSong(

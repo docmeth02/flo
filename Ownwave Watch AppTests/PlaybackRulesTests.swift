@@ -148,6 +148,52 @@ final class PlaybackRulesTests: XCTestCase {
     XCTAssertFalse(Player.tickEndsSong(at: 0, duration: 0, isRunning: true))
   }
 
+  /// A play counts after half the song or four minutes, whichever comes
+  /// first; a stream without a length never counts.
+  func testPlayCountsAfterHalfTheSongOrFourMinutes() {
+    typealias Player = PlayerViewModel
+    let cases: [(listened: Double, duration: Double, counts: Bool)] = [
+      (99.9, 200, false), (100, 200, true),
+      (239.9, 600, false), (240, 600, true),
+      (240, 480, true), (239.9, 480, false),
+      (2.5, 5, true), (2.4, 5, false),
+      (999, .infinity, false), (999, .nan, false), (10, 0, false),
+    ]
+    for (listened, duration, counts) in cases {
+      XCTAssertEqual(
+        Player.qualifies(listened: listened, duration: duration), counts,
+        "\(listened) of \(duration)")
+    }
+  }
+
+  /// Only small forward steps while playing are heard; a seek, a stall or a
+  /// tick while paused is not.
+  func testOnlySmallForwardStepsWhilePlayingAreHeard() {
+    typealias Player = PlayerViewModel
+    let cases: [(step: Double, isRunning: Bool, heard: Bool)] = [
+      (1, true, true), (0.4, true, true), (3, true, true),
+      (3.01, true, false), (30, true, false), (0, true, false), (-5, true, false),
+      (1, false, false),
+    ]
+    for (step, isRunning, heard) in cases {
+      XCTAssertEqual(
+        Player.countsAsListening(step: step, isRunning: isRunning), heard,
+        "\(step) running=\(isRunning)")
+    }
+  }
+
+  /// A launch restores a stored queue, clears what is left of none or of a
+  /// station, and leaves a queue it could not read for a later launch.
+  func testLaunchKeepsAQueueItCouldNotRead() {
+    typealias Player = PlayerViewModel
+    XCTAssertEqual(Player.storedQueue(rows: 5, isRadio: false, volatileStore: false), .restore)
+    XCTAssertEqual(Player.storedQueue(rows: 0, isRadio: false, volatileStore: false), .clear)
+    XCTAssertEqual(Player.storedQueue(rows: 1, isRadio: true, volatileStore: false), .clear)
+    XCTAssertEqual(Player.storedQueue(rows: nil, isRadio: false, volatileStore: false), .keep)
+    XCTAssertEqual(Player.storedQueue(rows: 0, isRadio: false, volatileStore: true), .keep)
+    XCTAssertEqual(Player.storedQueue(rows: 5, isRadio: false, volatileStore: true), .keep)
+  }
+
   /// The watch keeps a start through its output setup's interruptions, a
   /// bounded number of times; the phone pauses on every interruption.
   func testInterruptionKeepsOnlyAWatchStartUnderWay() {

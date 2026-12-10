@@ -184,7 +184,8 @@ class PlayerViewModel: ObservableObject {
   // Listening time, not position: a seek back must not block the next resume.
   var resumedAtListened: Double?
   // The song whose stream was asked for a second time after failing before it
-  // got going; unlike reloadedFailedTrackId it survives the new item playing,
+  // got going, or that streams because its cached copy could not be read;
+  // unlike reloadedFailedTrackId it survives the new item playing,
   // so a stream that keeps dying right after its start is not reloaded
   // forever.
   var restartedTrackId: String?
@@ -248,7 +249,14 @@ class PlayerViewModel: ObservableObject {
         self.precacheUpcoming()
       }
 
-    let lastPlayData = PlaybackService.shared.getQueue()
+    let storedRows: [QueueEntity]?
+    do {
+      storedRows = try PlaybackService.shared.fetchQueue()
+    } catch {
+      RequestLog.shared.note("queue not read: \(error.localizedDescription)")
+      storedRows = nil
+    }
+    let lastPlayData = storedRows ?? []
     // The index is stored just after the queue: a kill in between can leave
     // the index of a longer queue, with the position and listening time of
     // its song. The queue is kept and restored at its last song, from the
@@ -266,7 +274,11 @@ class PlayerViewModel: ObservableObject {
     // not something to resume at launch.
     let isRadioQueue = lastPlayData.first?.isLiveRadio ?? false
 
-    if !lastPlayData.isEmpty && !isRadioQueue {
+    switch Self.storedQueue(
+      rows: storedRows?.count, isRadio: isRadioQueue,
+      volatileStore: CoreDataManager.shared.isUsingVolatileStore)
+    {
+    case .restore:
       self.progress = UserDefaultsManager.nowPlayingProgress
       self.playbackMode = UserDefaultsManager.playbackMode
       // A queue shuffled in the player goes on in the order it was heard in;
@@ -285,11 +297,15 @@ class PlayerViewModel: ObservableObject {
       debugLog(
         "restored \(self.nowPlaying?.id ?? "") qualified=\(self.hasQualified) "
           + "listened=\(Int(self.secondsListened))s")
-    } else {
+    case .clear:
       UserDefaultsManager.removeObject(key: UserDefaultsKeys.queueActiveIdx)
       UserDefaultsManager.removeObject(key: UserDefaultsKeys.nowPlayingProgress)
+      UserDefaultsManager.nowPlayingQualified = false
+      UserDefaultsManager.nowPlayingListened = 0
       UserDefaults.standard.removeObject(forKey: Self.shuffleOrderKey)
       PlaybackService.shared.clearQueue()
+    case .keep:
+      break
     }
 
     self.setupRemoteCommandCenter()
@@ -316,6 +332,24 @@ class PlayerViewModel: ObservableObject {
     #if DEBUG
       runDebugLaunchActions()
     #endif
+  }
+
+  /// What a launch does with the stored queue and its position, shuffle
+  /// order and listening, kept apart in the defaults.
+  enum StoredQueue: Equatable {
+    case restore
+    /// There is none, or it is a station, which is not resumed.
+    case clear
+    /// It could not be read (a failed fetch, or the memory store the app
+    /// falls back to when its store cannot be opened); it waits untouched
+    /// for a launch that can read it.
+    case keep
+  }
+
+  /// `rows` is nil when the fetch failed.
+  static func storedQueue(rows: Int?, isRadio: Bool, volatileStore: Bool) -> StoredQueue {
+    guard let rows, !volatileStore else { return .keep }
+    return rows > 0 && !isRadio ? .restore : .clear
   }
 
   /// Stops playback and forgets the queue; its songs belong to the account
@@ -357,6 +391,8 @@ class PlayerViewModel: ObservableObject {
     }
   }
 
+  /// Takes the stored rows `item` as the whole new queue and plays the one at
+  /// `idx`; `appendToQueue` is the one that adds.
   func addToQueue(idx: Int, item: [QueueEntity]) {
     replaceQueue(item, at: idx)
     setNowPlaying()
@@ -412,6 +448,8 @@ class PlayerViewModel: ObservableObject {
     // streams nothing until the user presses Play.
     self.detachItem()
     self.isMediaLoading = false
+    // The song before may have failed; this one has not yet.
+    self.isMediaFailed = false
 
     self.totalDuration = song.duration
 
@@ -522,12 +560,8 @@ class PlayerViewModel: ObservableObject {
         self.progress = 0.0
       }
 
-      // The observer also fires on seeks and rate changes. Count only small
-      // forward steps while playing; a seek jumps further or backwards.
       let step = currentTime - self.lastObservedTime
-      // Ticks arrive every second; a larger step is a seek, or a stall whose
-      // time was not heard either way.
-      if isRunning, step > 0, step <= 3 {
+      if Self.countsAsListening(step: step, isRunning: isRunning) {
         // A song handed over counts on the other device from there on.
         if !self.isHandedOff {
           self.secondsListened += step
@@ -574,6 +608,20 @@ class PlayerViewModel: ObservableObject {
     isRunning && duration.isFinite && duration > 0 && time >= duration
   }
 
+  /// Whether the step from the last observer tick was heard. The observer
+  /// also fires on seeks and rate changes, so only small forward steps while
+  /// playing count; ticks arrive every second, and a larger step is a seek,
+  /// or a stall whose time was not heard either way.
+  static func countsAsListening(step: Double, isRunning: Bool) -> Bool {
+    isRunning && step > 0 && step <= 3
+  }
+
+  /// Navidrome's rule: a play counts after half the song or four minutes of
+  /// listening, whichever comes first; a stream without a length never does.
+  static func qualifies(listened: Double, duration: Double) -> Bool {
+    duration.isFinite && duration > 0 && listened >= min(0.5 * duration, 240)
+  }
+
   /// A song heard to its end was accepted, also when qualification did not
   /// run this time (counted before a relaunch, or joined late); a last tick
   /// may still owe it the count.
@@ -585,6 +633,10 @@ class PlayerViewModel: ObservableObject {
   }
 
   func play() {
+    // A remote Play can arrive with nothing queued, as after a logout.
+    guard nowPlaying != nil else { return }
+    // After the give-up on failed songs, Play or a song picked is a new try.
+    if consecutiveFailures > Self.maxConsecutiveFailures { consecutiveFailures = 0 }
     // The queue ran out after this item: a continuation being built starts
     // by itself, also one a pause meant to drop, and a finished build is
     // asked for again.
@@ -643,7 +695,17 @@ class PlayerViewModel: ObservableObject {
         // music the user may pause meanwhile.
         self.resumeAfterInterruption = false
 
-        if self.playerItem == nil, self.nowPlaying != nil, !self.isLiveRadio {
+        if self.playerItem == nil, let song = self.nowPlaying, !self.isLiveRadio {
+          // A song that failed before it had an item is asked for once more;
+          // a second Play moves on, as for a failed item below.
+          if self.isMediaFailed {
+            guard self.reloadedFailedTrackId != song.id else {
+              self.isPlaying = true
+              self.nextSong()
+              return
+            }
+            self.reloadedFailedTrackId = song.id
+          }
           self.isFinished = false
           self.isPlaying = true
           self.updateNowPlayingInfo(progress: self.progress, rate: 1.0)
@@ -1048,6 +1110,9 @@ class PlayerViewModel: ObservableObject {
   /// one again: an avoided song is never repeated.
   func nextSong(userInitiated: Bool = false, leaving: Bool = false) {
     guard !isLiveRadio else { return }
+    // While Keep Playing builds its continuation the song in the player is
+    // already left behind; another Next changes nothing and is no second skip.
+    if userInitiated, isAutoContinuing { return }
     if userInitiated {
       skippedSinceHandOff = true
       logSkipIfAbandoned()
@@ -1064,7 +1129,7 @@ class PlayerViewModel: ObservableObject {
       setNowPlaying()
     default:
       if isLast {
-        autoPlayOrStop()
+        autoPlayOrStop(silencing: userInitiated)
       } else {
         activeQueueIdx += 1
         setNowPlaying()

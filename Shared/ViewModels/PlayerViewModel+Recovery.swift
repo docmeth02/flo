@@ -436,7 +436,8 @@ extension PlayerViewModel {
       .publisher(for: .AVPlayerItemDidPlayToEndTime, object: item)
       .receive(on: DispatchQueue.main)
       .sink { [weak self, weak item] _ in
-        guard let self else { return }
+        // A late end of a replaced item must not end the new one's song.
+        guard let self, let item, item === self.playerItem else { return }
         // A transcode whose encoder died ends cleanly, far short of the song.
         if self.currentSourceIsTranscoded, self.totalDuration.isFinite,
           self.lastObservedTime < self.totalDuration - 10
@@ -477,12 +478,21 @@ extension PlayerViewModel {
     guard let item, item === playerItem else { return }
     // The load watchdog already counted this item and scheduled the skip.
     guard item !== countedFailedItem else { return }
+    // The song a Keep Playing continuation is built after is not recovered:
+    // it ended, or the user skipped it and it stays silent.
+    guard !isAutoContinuing || item !== continuationAfter else { return }
     // Only a cached file that cannot be read goes; a silent one may just
-    // wait for the output.
+    // wait for the output. The song then streams, once, while it can;
+    // offline it is skipped.
     if item.status == .failed, !currentSourceIsRemote,
-      let file = (item.asset as? AVURLAsset)?.url
+      let file = (item.asset as? AVURLAsset)?.url,
+      StreamCacheManager.shared.evict(fileURL: file), isPlaying, isCurrentTrack(trackId),
+      restartedTrackId != trackId, ConnectivityMonitor.shared.canReachServer,
+      TranscodingSettings.streamingBitRate != nil
     {
-      StreamCacheManager.shared.evict(fileURL: file)
+      restartedTrackId = trackId
+      loadItem(at: resumePosition)
+      return
     }
     // Only the current queue entry's remote song is waited for, reloaded or
     // resumed; anything else that fails is skipped.
