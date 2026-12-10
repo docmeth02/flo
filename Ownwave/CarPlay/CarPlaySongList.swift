@@ -132,8 +132,12 @@ import Combine
       }
       item.playingIndicatorLocation = .trailing
       item.handler = { [weak controller] _, completion in
+        // Offline only the songs on the phone are queued, from this one on.
+        let before = DownloadStore.playableNow(Array(collection.songs[..<index]))
+        var playable = collection
+        playable.songs = before + DownloadStore.playableNow(Array(collection.songs[index...]))
         if let controller, controller.confirmSignedIn(),
-          controller.player.playItem(item: collection, startingAt: index)
+          controller.player.playItem(item: playable, startingAt: before.count)
         {
           controller.showNowPlaying()
         }
@@ -204,8 +208,10 @@ import Combine
       text: "Shuffle", detailText: collection.songs.countAndLength,
       image: controller.images.tile("shuffle", size: CarPlayImages.rowSize))
     shuffle.handler = { [weak controller] _, completion in
+      var playable = collection
+      playable.songs = DownloadStore.playableNow(collection.songs)
       if let controller, controller.confirmSignedIn(),
-        controller.player.shuffleItem(item: collection)
+        controller.player.shuffleItem(item: playable)
       {
         controller.showNowPlaying()
       }
