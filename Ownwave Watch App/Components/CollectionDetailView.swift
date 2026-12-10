@@ -66,7 +66,8 @@ struct CollectionDetailView: View {
   @State private var menu: MenuTarget?
   @State private var toast: Toast.Message?
 
-  // From the downloaded records, so it is right as soon as a download ends.
+  // From the songs whose files are here, read again as soon as a download
+  // ends.
   private var missingTrackCount: Int {
     songs.filter { !downloadedIds.contains($0.playbackID) }.count
   }

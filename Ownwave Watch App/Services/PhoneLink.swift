@@ -210,7 +210,7 @@ import WatchKit
 
   private func recountIncoming() {
     incoming = sending.reduce(into: [:]) { left, album in
-      let here = DownloadStore.downloadedMediaFileIds(collectionId: album.key).count
+      let here = DownloadStore.storedMediaFileIds(collectionId: album.key).count
       if album.value > here { left[album.key] = album.value - here }
     }
   }
@@ -308,7 +308,9 @@ import WatchKit
       guard let collections = try? context.fetch(PlaylistEntity.fetchRequest()),
         let songs = try? context.fetch(SongEntity.fetchRequest())
       else { return nil }
-      let byCollection = Dictionary(grouping: songs, by: \.albumId)
+      // Only songs whose file is here: a send of the rest must not be
+      // answered "Already on the watch".
+      let byCollection = Dictionary(grouping: songs.withFiles(), by: \.albumId)
       var state = Link.WatchState()
       state.collections = collections.compactMap { collection in
         guard let id = collection.id, let songs = byCollection[id], !songs.isEmpty else {
