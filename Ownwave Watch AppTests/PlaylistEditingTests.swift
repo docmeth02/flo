@@ -137,6 +137,9 @@ final class PlaylistEditingTests: XCTestCase {
   /// on the device nor could be asked for, and from an empty one.
   @MainActor func testTellsLoadingFromUnavailable() async {
     let loader = CollectionSongs()
+    // The screen's first frame, before its task runs.
+    XCTAssertTrue(loader.isLoading)
+    XCTAssertFalse(loader.isUnavailable)
     var device: AsyncStream<[Song]>.Continuation!
     let lists = AsyncStream<[Song]> { device = $0 }
     let loading = Task { await loader.load { lists } }
@@ -176,17 +179,17 @@ final class PlaylistEditingTests: XCTestCase {
     XCTAssertFalse(loader.isUnavailable)
   }
 
-  /// A load cut short by its screen leaving says nothing about the songs.
+  /// A load cut short, by its screen leaving or the reload that follows it,
+  /// says nothing about the songs and leaves loading to the next load.
   @MainActor func testACancelledLoadIsNotUnavailable() async {
     let loader = CollectionSongs()
     var server: AsyncStream<[Song]>.Continuation!
     let never = AsyncStream<[Song]> { server = $0 }
     let loading = Task { await loader.load { never } }
     for _ in 0..<10 { await Task.yield() }
-    XCTAssertTrue(loader.isLoading)
     loading.cancel()
     await loading.value
-    XCTAssertFalse(loader.isLoading)
+    XCTAssertTrue(loader.isLoading)
     XCTAssertFalse(loader.isUnavailable)
     server.finish()
   }
