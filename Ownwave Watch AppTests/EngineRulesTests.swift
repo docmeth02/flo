@@ -410,6 +410,7 @@ final class EngineRulesTests: XCTestCase {
     let snapshot = await journal.snapshot()
     XCTAssertEqual(PlaybackJournal.heardWindow, 168 * 3600)
     XCTAssertEqual(Set(snapshot.lastHeardAt.keys), ["recent", "days", "skipped"])
+    XCTAssertEqual(Set(snapshot.lastPlayedAt.keys), ["recent", "days"])
     XCTAssertEqual(Set(snapshot.playedAt.keys), ["recent"])
     XCTAssertEqual(Set(snapshot.skips.keys), ["skipped"])
   }
