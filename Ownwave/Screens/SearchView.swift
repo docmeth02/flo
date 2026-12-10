@@ -406,10 +406,10 @@ struct SearchView: View {
         PlaylistRow(playlist: playlist) { pinMark(target) }
       }
       .itemMenu(target)
-    case .artist:
+    case .artist(let artist):
       opening(target) {
         ItemRow(
-          art: .glyph(.artist), title: target.title, subtitle: target.subtitle, artSize: 42
+          art: .artist(artist), title: target.title, subtitle: target.subtitle, artSize: 42
         ) {
           pinMark(target)
         }
@@ -522,6 +522,7 @@ struct SearchView: View {
       switch target {
       case .song(let song, _, _): CoverArt(albumId: song.albumId, radius: 12)
       case .album(let album): CoverArt(albumId: album.id, radius: 12)
+      case .artist(let artist): ArtistArt(artist: artist)
       default: GlyphTile.artist
       }
     }
