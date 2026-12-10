@@ -154,13 +154,18 @@ enum MenuTarget: Identifiable {
   /// from the cached library (synced first for an artist when it is empty;
   /// offline only what plays here);
   /// an album or playlist missing there from the server, or offline from its
-  /// download.
+  /// download. A downloaded playlist shown as an album queues as the
+  /// playlist it is.
   func queueSongs(
     serverReachable: Bool
   ) async -> (songs: [Song], context: String, isFromPlaylist: Bool) {
     switch self {
     case .song(let song, let context, let isFromPlaylist):
       return ([song], context, isFromPlaylist)
+    case .album(let album) where album.isPlaylist:
+      return (
+        await Self.playlistSongs(id: album.id, serverReachable: serverReachable), album.name, true
+      )
     case .album(let album):
       var songs = await Self.library(serverReachable: serverReachable)
         .filter { $0.albumId == album.id }
@@ -191,19 +196,25 @@ enum MenuTarget: Identifiable {
         artist.name, false
       )
     case .playlist(let playlist):
-      var songs: [Song] = []
-      if serverReachable {
-        songs = (try? await LibraryAPI.getSongsByPlaylist(id: playlist.id)) ?? []
-      }
-      if songs.isEmpty {
-        songs = await MainActor.run {
-          DownloadStore.getPlaylistSongs(playlistId: playlist.id)
-        }
-      }
-      return (songs, playlist.name, true)
+      return (
+        await Self.playlistSongs(id: playlist.id, serverReachable: serverReachable),
+        playlist.name, true
+      )
     case .radio:
       return ([], "", false)
     }
+  }
+
+  /// A playlist's songs in its order: the server's list, else its download.
+  private static func playlistSongs(id: String, serverReachable: Bool) async -> [Song] {
+    var songs: [Song] = []
+    if serverReachable {
+      songs = (try? await LibraryAPI.getSongsByPlaylist(id: id)) ?? []
+    }
+    if songs.isEmpty {
+      songs = await MainActor.run { DownloadStore.getPlaylistSongs(playlistId: id) }
+    }
+    return songs
   }
 }
 

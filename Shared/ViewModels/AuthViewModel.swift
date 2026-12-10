@@ -174,8 +174,10 @@ class AuthViewModel: ObservableObject {
       AuthService.shared.isCurrentSession(requestSession)
     else { return }
 
+    // Without a saved password the session cannot be renewed. The same
+    // account usually signs in again and still has to deliver what it queued.
     if case .missing = KeychainManager.loadPassword() {
-      logout()
+      logout(keepingPendingWork: true)
     } else {
       reauthenticate()
     }
@@ -232,7 +234,7 @@ class AuthViewModel: ObservableObject {
         do {
           try KeychainManager.setAuthPassword(newValue: password)
         } catch {
-          debugLog("error saving password to Keychain: \(error)")
+          RequestLog.shared.note("login: password not saved: \(error)")
         }
 
         self.isSubmitting = false
@@ -271,10 +273,11 @@ class AuthViewModel: ObservableObject {
 
     // A keychain error must not skip the rest: a half logout leaves this
     // account's data and requests behind for the next.
+    var notRemoved: [String] = []
     do {
       try KeychainManager.removeAuthCreds()
     } catch {
-      debugLog("error removing auth creds from Keychain: \(error)")
+      notRemoved.append("login: \(error)")
     }
     AuthService.shared.clearCreds()
     // Nothing of this account may be answered or retried under the next.
@@ -283,12 +286,12 @@ class AuthViewModel: ObservableObject {
     do {
       try KeychainManager.removeAuthPassword()
     } catch {
-      debugLog("error removing password from Keychain: \(error)")
+      notRemoved.append("password: \(error)")
     }
     do {
       try KeychainManager.removeServerURL()
     } catch {
-      debugLog("error removing server URL from Keychain: \(error)")
+      notRemoved.append("server URL: \(error)")
     }
 
     // Navidrome's nd-player cookie names this account's user.
@@ -312,6 +315,8 @@ class AuthViewModel: ObservableObject {
     URLCache.shared.removeAllCachedResponses()
     CoverArtCacheManager.shared.clearCache()
     RequestLog.shared.clear()
+    // After the clear, which drops this account's requests.
+    for failure in notRemoved { RequestLog.shared.note("logout: not removed, \(failure)") }
 
     isLoggedIn = false
     needsReauthentication = false
@@ -328,7 +333,7 @@ class AuthViewModel: ObservableObject {
       do {
         try KeychainManager.setAuthCreds(newValue: jsonString)
       } catch {
-        debugLog("Error saving auth creds to Keychain: \(error)")
+        RequestLog.shared.note("login: not saved: \(error)")
       }
 
       AuthService.shared.setCreds(data)
@@ -336,10 +341,11 @@ class AuthViewModel: ObservableObject {
       do {
         try KeychainManager.setServerURL(newValue: UserDefaultsManager.serverBaseURL)
       } catch {
-        debugLog("Error saving server URL to Keychain: \(error)")
+        RequestLog.shared.note("login: server URL not saved: \(error)")
       }
     } catch {
-      debugLog("Error encoding auth data: \(error)")
+      // The description only: the error may carry the value with its tokens.
+      RequestLog.shared.note("login: not encoded: \(error.localizedDescription)")
     }
   }
 }

@@ -250,7 +250,9 @@ final class DownloadSession: NSObject, ObservableObject {
       loadJobs()
       jobsKnown = true
     }
-    let downloaded = DownloadStore.downloadedMediaFileIds(collectionId: collection.id)
+    // A row whose file is gone is downloaded again; its record then takes
+    // the new file.
+    let downloaded = DownloadStore.storedMediaFileIds(collectionId: collection.id)
     let wanted = DownloadJob.jobs(
       for: collection, isPlaylist: collection.isPlaylist,
       kbps: Int(UserDefaultsManager.downloadBitRate) ?? 0, downloaded: downloaded)
@@ -281,7 +283,7 @@ final class DownloadSession: NSObject, ObservableObject {
   }
 
   /// Drops the collection's jobs, but for the songs in `keeping` (media
-  /// ids); a file arriving for a dropped one is discarded. A smart playlist's
+  /// ids); a file arriving for a dropped one is discarded. A playlist's
   /// update keeps the songs it still lists, so one that left never arrives.
   func cancel(collectionId: String, keeping: Set<String> = []) {
     let ids = jobs.filter { $0.collectionId == collectionId && !keeping.contains($0.mediaFileId) }

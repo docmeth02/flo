@@ -46,18 +46,19 @@ import SwiftUI
   }
 
   /// The album's cover, or a playlist's by its `artId`, decoded off the main
-  /// thread at `size`; nil when there is none.
+  /// thread at `size`; nil when there is none. Kept in memory with the date
+  /// of its file, so a cover replaced on disk, as a playlist's mosaic after
+  /// its songs changed, is decoded again.
   func cover(albumId: String, artId: String? = nil, size: CGSize) async -> UIImage? {
     let pixels = Int(max(size.width, size.height) * scale)
-    let key = "cover:\(albumId)@\(pixels)" as NSString
+    guard let path = await CoverTint.coverFile(albumId: albumId, artId: artId) else { return nil }
+    let date = try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date
+    let key = "cover:\(albumId)@\(pixels)@\(date?.timeIntervalSince1970 ?? 0)" as NSString
     if let cached = cache.object(forKey: key) { return cached }
-    let path = await CoverTint.coverFile(albumId: albumId, artId: artId)
     guard
       let cgImage = await Task.detached(
         priority: .userInitiated,
-        operation: {
-          path.flatMap { Thumbnail.image(URL(fileURLWithPath: $0), pixels: pixels) }
-        }
+        operation: { Thumbnail.image(URL(fileURLWithPath: path), pixels: pixels) }
       ).value
     else { return nil }
     let image = UIImage(cgImage: cgImage, scale: scale, orientation: .up)

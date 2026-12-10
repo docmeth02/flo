@@ -68,7 +68,10 @@ actor ListeningHistoryStore {
   static let shared = ListeningHistoryStore()
 
   enum Reason: String, Sendable {
-    case activation, mix, outbox, reconnect, rebuild, debug
+    case activation, mix, outbox, reconnect, rebuild
+    #if DEBUG
+      case debug
+    #endif
   }
 
   /// Half-life of positive affinity. Changing how plays are folded needs a
@@ -186,14 +189,14 @@ actor ListeningHistoryStore {
   // MARK: - Import
 
   /// Loop control copied out of HistorySyncStateEntity.
-  private struct Progress: Sendable {
+  struct Progress: Sendable {
     var generation: Int16
     var watermarkId: Int64
     var bootstrapComplete: Bool
     var bootstrapNextStart: Int
   }
 
-  private struct PageResult: Sendable {
+  struct PageResult: Sendable {
     let state: ImportState
     let progress: Progress
     let inserted: Int
@@ -367,7 +370,7 @@ actor ListeningHistoryStore {
   /// The account's progress, created on first use. A reset, or aggregates
   /// folded by another version, starts a new generation: the next page wipes
   /// the mirror and the aggregates of older generations.
-  private static func loadProgress(
+  static func loadProgress(
     for key: String, reset: Bool, in context: NSManagedObjectContext
   ) -> Progress {
     let state =
@@ -390,7 +393,13 @@ actor ListeningHistoryStore {
       state.earliestPlayAt = nil
       state.lastImportAt = nil
     }
-    if context.hasChanges { try? context.save() }
+    if context.hasChanges {
+      do {
+        try context.save()
+      } catch {
+        RequestLog.shared.note("history state not saved: \(error.localizedDescription)")
+      }
+    }
 
     return Progress(
       generation: state.generation, watermarkId: state.watermarkId,
@@ -399,9 +408,10 @@ actor ListeningHistoryStore {
   }
 
   /// Mirrors the page's new rows, folds the matched ones into the aggregates
-  /// and records the progress, all in one save. Nil when the save failed or
-  /// a rebuild or logout replaced the generation meanwhile.
-  private static func commit(
+  /// and records the progress, all in one save. Nil when the old rows a new
+  /// generation replaces could not be deleted, the save failed, or a rebuild
+  /// or logout replaced the generation meanwhile.
+  static func commit(
     _ rows: [ScrobbleRow], total: Int?, start: Int, done: Bool, newestSeen: Int64,
     key: String, progress: Progress, index: SmartPlaybackService.LibraryIndex, now: Date,
     in context: NSManagedObjectContext
@@ -411,12 +421,16 @@ actor ListeningHistoryStore {
     else { return nil }
 
     // The first page of a generation replaces what the previous one left.
+    // Mirrored rows a failed delete left would be taken for this
+    // generation's and never folded into it.
     if !progress.bootstrapComplete, progress.bootstrapNextStart == 0 {
       let byAccount = NSPredicate(format: "accountKey == %@", key)
-      context.batchDelete("PlayEntity", byAccount)
-      context.batchDelete(
-        "AffinityEntity",
-        NSPredicate(format: "accountKey == %@ AND generation != %d", key, progress.generation))
+      guard context.batchDelete("PlayEntity", byAccount) != nil,
+        context.batchDelete(
+          "AffinityEntity",
+          NSPredicate(format: "accountKey == %@ AND generation != %d", key, progress.generation))
+          != nil
+      else { return nil }
     }
 
     let existingRequest = NSFetchRequest<NSDictionary>(entityName: "PlayEntity")
@@ -490,7 +504,7 @@ actor ListeningHistoryStore {
     do {
       try context.save()
     } catch {
-      debugLog("history import: save failed: \(error.localizedDescription)")
+      RequestLog.shared.note("history import not saved: \(error.localizedDescription)")
       return nil
     }
 

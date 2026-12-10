@@ -35,6 +35,7 @@ struct MixReason: Codable, Sendable, Equatable {
     var lifetimePlays = 0
     var artist = ""
     var album = ""
+    /// The latest listen heard through; a skip is none.
     var lastHeard: Date?
     var now = Date()
   }

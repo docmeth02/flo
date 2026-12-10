@@ -27,12 +27,6 @@ struct WatchHomeView: View {
   @State private var artists: [Artist] = []
   @State private var playlists: [Playlist] = []
 
-  /// Ids of Home's sections, kept across redesigns: screenshots scroll to
-  /// them (FLO_DEBUG_HOME_SCROLL).
-  enum Anchor: String {
-    case card, pinned, recent, library, settings
-  }
-
   private var pinned: [MenuTarget] {
     pinStore.targets(albums: albums, artists: artists, playlists: playlists, radios: radios.radios)
   }
@@ -46,7 +40,7 @@ struct WatchHomeView: View {
       card
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets())
-        .id(Anchor.card)
+        .debugAnchor("card")
 
       let pinned = pinned
       if !pinned.isEmpty {
@@ -56,7 +50,7 @@ struct WatchHomeView: View {
               .joinedRow(RowPosition(index: index, count: pinned.count))
           }
         } header: {
-          SectionHeader("Pinned").id(Anchor.pinned)
+          SectionHeader("Pinned").debugAnchor("pinned")
         }
       }
 
@@ -72,7 +66,7 @@ struct WatchHomeView: View {
             .joinedRow(RowPosition(index: index, count: recent.count))
           }
         } header: {
-          SectionHeader("Recently Played").id(Anchor.recent)
+          SectionHeader("Recently Played").debugAnchor("recent")
         }
       }
 
@@ -80,9 +74,9 @@ struct WatchHomeView: View {
         library
           .listRowBackground(Color.clear)
           .listRowInsets(EdgeInsets())
-          .id(Anchor.settings)
+          .debugAnchor("settings")
       } header: {
-        SectionHeader("Library").id(Anchor.library)
+        SectionHeader("Library").debugAnchor("library")
       }
     }
     // Joined rows: the default style shrinks the rows at the screen's edges
@@ -133,7 +127,7 @@ struct WatchHomeView: View {
     .toast($toast)
     #if DEBUG
       .task { await runDebugFetchAlbums() }
-      .modifier(DebugScroll(variable: "FLO_DEBUG_HOME_SCROLL", anchor: Anchor.init(rawValue:)))
+      .modifier(DebugScroll(variable: "FLO_DEBUG_HOME_SCROLL"))
     #endif
   }
 

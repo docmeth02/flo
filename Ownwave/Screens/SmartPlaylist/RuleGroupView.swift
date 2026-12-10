@@ -5,7 +5,9 @@
 
 import SwiftUI
 
-/// What the editor pushes inside its sheet: a rule's field or text value.
+/// What the smart playlist editor pushes inside its sheet: a rule's field
+/// or text value. The editor of picked songs has its own,
+/// `PlaylistEditor.Route`.
 enum EditorRoute: Hashable {
   case field(UUID)
   case value(UUID)

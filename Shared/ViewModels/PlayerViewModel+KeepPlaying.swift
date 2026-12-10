@@ -36,13 +36,12 @@ extension PlayerViewModel {
     anchorGenres = []
   }
 
-  /// Navidrome's rule: a play counts after half the song or four minutes of
-  /// listening, whichever comes first; seeking ahead does not count. Runs
+  /// Counts the song once it `qualifies`; seeking ahead does not count. Runs
   /// on main: journal writes stay on the view context's queue and the
   /// submission is asynchronous inside the service.
   func qualifyIfDue() {
-    guard !hasQualified, let song = nowPlaying, totalDuration.isFinite,
-      totalDuration > 0, secondsListened >= min(0.5 * totalDuration, 240)
+    guard !hasQualified, let song = nowPlaying,
+      Self.qualifies(listened: secondsListened, duration: totalDuration)
     else { return }
     hasQualified = true
     UserDefaultsManager.nowPlayingQualified = true
@@ -70,14 +69,37 @@ extension PlayerViewModel {
     }
   }
 
-  func autoPlayOrStop() {
+  /// A Keep Playing build is under way for the song in the player: it began
+  /// on this item, or with no item on either side (a last song that failed
+  /// without one, or whose item had not arrived). A song with an item of its
+  /// own put in place since is not the one the build follows.
+  var isContinuingCurrentSong: Bool {
+    guard isAutoContinuing else { return false }
+    guard let item = playerItem else { return continuationAfter == nil }
+    return item === continuationAfter
+  }
+
+  /// Continues the queue that ran out with a Keep Playing mix, or stops.
+  /// `silencing`: the user skipped the last song; one whose item is in place
+  /// and not waiting for its activation falls silent until the mix is in
+  /// place. One still loading or activating goes on, and the mix replaces it.
+  func autoPlayOrStop(silencing: Bool = false) {
     guard UserDefaultsManager.keepPlaying, let lastPlayed = nowPlaying else {
       self.stop()
       return
     }
-    guard !isAutoContinuing else { return }
+    guard !isAutoContinuing else {
+      // A build under way for this song answers this request too, also when
+      // a Play voided it meanwhile; its end checks that the song and the
+      // queue are still the ones it was built for.
+      if isContinuingCurrentSong { continuationGeneration = playGeneration }
+      return
+    }
     isAutoContinuing = true
     continuationAfter = playerItem
+    let silenced = silencing && playerItem != nil && pendingStart?.isActivating != true
+    if silenced { silenceSkippedSong() }
+    let silencedLoad = loadGeneration
 
     // Capture the playback context before the queue is replaced. Until a song
     // was heard out, the session continues from the one that just ended.
@@ -121,7 +143,16 @@ extension PlayerViewModel {
         // being generated — the ordered queue contents are compared too, so a
         // new queue that happens to start on the same song is not overwritten.
         guard self.isCurrentTrack(lastPlayedId), self.playGeneration == self.continuationGeneration
-        else { return }
+        else {
+          // Dropped by a pause or a handoff while the skipped song is still in
+          // the player: no continuation is loading any more, and a silent
+          // song still shown as playing pauses.
+          if silenced, self.loadGeneration == silencedLoad {
+            self.isMediaLoading = false
+            if self.isPlaying, self.player?.rate == 0 { self.pause() }
+          }
+          return
+        }
         guard self.queue.compactMap({ $0.id }) == queueIdList, UserDefaultsManager.keepPlaying
         else {
           // Songs queued while the mix was built play instead of it; with
@@ -153,5 +184,21 @@ extension PlayerViewModel {
         if let record { RecommendationLog.shared.markPlayed(record) }
       }
     }
+  }
+
+  /// The skipped song stops counting and nothing of it starts again: the
+  /// load watchdog and a stall end here, and while the build runs its item's
+  /// status, failures and seeks leave it alone. Its item stays, so a Play
+  /// meanwhile keeps the build (see `play()`). The screens show the
+  /// continuation loading until the build ends; each of its ends clears that
+  /// or puts a song in place that loads anew.
+  private func silenceSkippedSong() {
+    loadWatchdog?.cancel()
+    cancelStall()
+    player?.pause()
+    isMediaFailed = false
+    isMediaLoading = true
+    // The system's elapsed clock stops with the song.
+    updateNowPlayingInfo(progress: progress, rate: 0)
   }
 }

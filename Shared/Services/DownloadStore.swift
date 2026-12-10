@@ -83,8 +83,8 @@ enum DownloadStore {
 
   /// The order (media ids) of each downloaded playlist that holds a song
   /// more than once. A download has one row and one file per song, so the
-  /// rows alone cannot say where a song plays again. Settable for tests.
-  static var repeats = JSONFile<[String: [String]]>(
+  /// rows alone cannot say where a song plays again.
+  static let repeats = JSONFile<[String: [String]]>(
     fileURL: URL.applicationSupportDirectory.appendingPathComponent("playlist-repeats.json"),
     label: "playlist repeats", empty: [:])
 
@@ -206,7 +206,9 @@ enum DownloadStore {
     album.albumArtist = albumToDownload.albumArtist
     album.explicitStatus = albumToDownload.explicitStatus.rawValue
 
-    CoreDataManager.shared.saveRecord()
+    if !CoreDataManager.shared.saveRecord() {
+      RequestLog.shared.note("download record \(albumToDownload.name) not saved")
+    }
   }
 
   /// Media ids of the collection's downloaded songs.
@@ -223,12 +225,32 @@ enum DownloadStore {
     Set(
       CoreDataManager.shared.getRecordByKey(
         entity: SongEntity.self, key: \SongEntity.albumId, value: collectionId
-      ).filter { hasFile($0) }.compactMap(\.mediaFileId))
+      ).withFiles().compactMap(\.mediaFileId))
   }
 
   private static func hasFile(_ song: SongEntity) -> Bool {
     guard let path = song.fileURL, !path.isEmpty else { return false }
     return LocalFileManager.shared.fileExists(fileName: path)
+  }
+
+  /// Which of `paths` (relative to `root`) have their file, with one listing
+  /// per folder rather than one look per file: a collection's songs share
+  /// its folder. A folder that cannot be listed holds none.
+  static func existing(
+    _ paths: [String], in root: URL = LocalFileManager.shared.documentsDirectory
+  ) -> Set<String> {
+    var listings: [String: Set<String>] = [:]
+    return Set(
+      paths.filter { path in
+        let folder = (path as NSString).deletingLastPathComponent
+        let names =
+          listings[folder]
+          ?? Set(
+            (try? FileManager.default.contentsOfDirectory(
+              atPath: root.appendingPathComponent(folder).path)) ?? [])
+        listings[folder] = names
+        return names.contains((path as NSString).lastPathComponent)
+      })
   }
 
   /// Drops the collection's rows whose file is gone, so those songs are
@@ -310,36 +332,41 @@ enum DownloadStore {
   }
 
   /// The number of downloaded songs per collection id (album or playlist),
-  /// counted as `downloadedMediaFileIds` counts them, in one fetch. A
-  /// collection without songs is missing.
+  /// counted as `storedMediaFileIds` counts them, in one fetch and one
+  /// listing per collection folder. A collection without songs is missing.
   static func downloadedSongCounts() -> [String: Int] {
     var ids: [String: Set<String>] = [:]
-    for song in CoreDataManager.shared.getRecordsByEntity(entity: SongEntity.self) {
+    for song in CoreDataManager.shared.getRecordsByEntity(entity: SongEntity.self).withFiles() {
       guard let collection = song.albumId, let mediaFileId = song.mediaFileId else { continue }
       ids[collection, default: []].insert(mediaFileId)
     }
     return ids.mapValues(\.count)
   }
 
-  /// Media ids that play without the server: downloaded or stream cached.
+  /// Media ids that play without the server: downloaded with their file
+  /// here, or stream cached.
   static func localMediaFileIds() -> Set<String> {
     Set(
-      CoreDataManager.shared.getRecordsByEntity(entity: SongEntity.self).compactMap(\.mediaFileId)
+      CoreDataManager.shared.getRecordsByEntity(entity: SongEntity.self).withFiles()
+        .compactMap(\.mediaFileId)
     )
     .union(StreamCacheManager.shared.readyMediaFileIds())
   }
 
-  static func checkIfAlbumDownloaded(albumID: String) -> Bool {
-    let isPlaylistEntityExist = CoreDataManager.shared.getRecordByKey(
-      entity: PlaylistEntity.self, key: \PlaylistEntity.id, value: albumID, limit: 1)
+  /// The songs that can play now: all of them while the server answers,
+  /// else those `localMediaFileIds` holds.
+  static func playableNow(_ songs: [Song]) -> [Song] {
+    guard !ConnectivityMonitor.shared.canReachServer else { return songs }
+    let local = localMediaFileIds()
+    return songs.filter { local.contains($0.playbackID) }
+  }
 
-    if isPlaylistEntityExist.isEmpty {
-      return false
-    } else {
-      return CoreDataManager.shared.getRecordByKey(
-        entity: SongEntity.self, key: \SongEntity.albumId, value: albumID, limit: 1
-      ).first != nil
-    }
+  /// Whether the collection has its record and a song with its file here.
+  static func checkIfAlbumDownloaded(albumID: String) -> Bool {
+    hasRecord(collectionId: albumID)
+      && !CoreDataManager.shared.getRecordByKey(
+        entity: SongEntity.self, key: \SongEntity.albumId, value: albumID
+      ).withFiles().isEmpty
   }
 
   /// Removes a downloaded album or playlist: every song file at its stored
@@ -380,10 +407,17 @@ enum DownloadStore {
       }
     }
 
-    CoreDataManager.shared.deleteRecordByKey(
-      entity: PlaylistEntity.self, key: \PlaylistEntity.id, value: id)
-    CoreDataManager.shared.deleteRecordByKey(
-      entity: SongEntity.self, key: \SongEntity.albumId, value: id)
+    // Rows and record in one save, so neither is left without the other.
+    let context = CoreDataManager.shared.viewContext
+    songs.forEach(context.delete)
+    CoreDataManager.shared.getRecordByKey(
+      entity: PlaylistEntity.self, key: \PlaylistEntity.id, value: id
+    ).forEach(context.delete)
+    guard CoreDataManager.shared.saveRecord() else {
+      // The files are gone all the same, which the screens must show.
+      DownloadSession.shared.downloadsRemoved.send()
+      return completion(.failure(RemovalError.notSaved))
+    }
     setRepeats(nil, of: id)
     DownloadSession.shared.downloadsRemoved.send()
 
@@ -402,8 +436,16 @@ enum DownloadStore {
         repeats.save([:])
         DownloadSession.shared.downloadsRemoved.send()
       case .failure(let error):
-        debugLog("removing all downloads failed: \(error)")
+        RequestLog.shared.note("downloads not removed: \(error.localizedDescription)")
       }
     }
+  }
+}
+
+extension [SongEntity] {
+  /// The download rows whose file is on disk: a song is here only with it.
+  func withFiles() -> [SongEntity] {
+    let present = DownloadStore.existing(compactMap(\.fileURL).filter { !$0.isEmpty })
+    return filter { $0.fileURL.map(present.contains) ?? false }
   }
 }

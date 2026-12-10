@@ -39,11 +39,6 @@ struct WatchSettingsView: View {
   }
   private static let cacheLimits = StreamCacheManager.cacheLimits.map { (Int($0.bytes), $0.label) }
 
-  /// Ids of rows screenshots scroll to (FLO_DEBUG_SETTINGS_SCROLL).
-  enum Anchor: String {
-    case syncPlaylists
-  }
-
   var body: some View {
     List {
       server
@@ -87,7 +82,7 @@ struct WatchSettingsView: View {
         .joined(.middle)
         .tint(Dusk.fill)
         .disabled(phone.syncPlaylistsFollowsPhone)
-        .id(Anchor.syncPlaylists)
+        .debugAnchor("syncPlaylists")
         .onChange(of: syncPlaylists) { PlaylistSync.shared.checkIfDue() }
         Toggle(isOn: $queueSync.isEnabled) {
           IconRowLabel(title: "Sync queue", systemImage: "arrow.triangle.2.circlepath")
@@ -159,9 +154,7 @@ struct WatchSettingsView: View {
     .brandNavigationTitle("Settings")
     #if DEBUG
       // The row on top, its section's footer under it.
-      .modifier(
-        DebugScroll(
-          variable: "FLO_DEBUG_SETTINGS_SCROLL", position: .top, anchor: Anchor.init(rawValue:)))
+      .modifier(DebugScroll(variable: "FLO_DEBUG_SETTINGS_SCROLL", position: .top))
     #endif
     .measuresStorage($storage, trigger: storageChanges)
     // Sent by Clear Downloads and by a download removed elsewhere.

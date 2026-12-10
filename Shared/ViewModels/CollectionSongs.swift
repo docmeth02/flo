@@ -15,6 +15,17 @@ final class CollectionSongs: ObservableObject {
   /// The server gave the songs shown, not only the device: none of them then
   /// means the list is empty, not that it could not be asked for.
   @Published private(set) var isListed = false
+  /// A load is under way or about to start (the screen's first one, or the
+  /// one `refresh()` or `reload()` asks for), and no songs are shown yet.
+  @Published private(set) var isLoading = true
+  /// The last load ended with no songs and no list from the server: the
+  /// collection is not on the device and could not be asked for.
+  @Published private(set) var isUnavailable = false
+  /// What a screen says while `isUnavailable`: the server is away, or it
+  /// was asked and gave no usable answer.
+  static var unavailableText: String {
+    ConnectivityMonitor.shared.canReachServer ? .songsNotLoaded : .notAvailableOffline
+  }
   /// Bumped by `reload()`, so the screen's task runs again.
   @Published private(set) var reloads = 0
   private var isLoaded = false
@@ -34,6 +45,8 @@ final class CollectionSongs: ObservableObject {
     let load = loads
     let refreshes = isRefresh
     isRefresh = false
+    isLoading = songs.isEmpty
+    isUnavailable = false
     // A song loader's stream gives the device's songs, then the server's.
     var lists = 0
     for await songs in makeStream() {
@@ -43,8 +56,17 @@ final class CollectionSongs: ObservableObject {
       if refreshes, lists == 1 { continue }
       self.songs = songs
       isListed = lists > 1
+      // Nothing on the device, as after a removed download: the server's
+      // list is still on its way.
+      isLoading = songs.isEmpty && lists == 1
     }
     guard load == loads else { return }
+    // Cancelled, as by the push of a screen or a reload, it leaves both to
+    // the load that follows.
+    if !Task.isCancelled {
+      isLoading = false
+      isUnavailable = songs.isEmpty && !isListed
+    }
     // Cut short before the server's list, the next load is a refresh still.
     if refreshes, lists < 2, Task.isCancelled { isRefresh = true }
     isLoaded = !Task.isCancelled && !songs.isEmpty
@@ -55,6 +77,8 @@ final class CollectionSongs: ObservableObject {
   func refresh() {
     isLoaded = false
     isRefresh = true
+    isLoading = songs.isEmpty
+    isUnavailable = false
     reloads += 1
   }
 
@@ -72,6 +96,8 @@ final class CollectionSongs: ObservableObject {
     isLoaded = false
     isListed = false
     isRefresh = false
+    isLoading = songs.isEmpty
+    isUnavailable = false
     reloads += 1
   }
 }

@@ -137,7 +137,8 @@ struct AlbumView: View {
 
   // MARK: - Tracks
 
-  /// In a wide column they sit bare under the cover's gradient.
+  /// In a wide column they sit bare under the cover's gradient. Without
+  /// songs: loading, or not on the device and the server out of reach.
   @ViewBuilder private var tracks: some View {
     if !loader.songs.isEmpty {
       TrackList {
@@ -150,6 +151,10 @@ struct AlbumView: View {
           }
         }
       }
+    } else if loader.isLoading {
+      StateView(kind: .loading)
+    } else if loader.isUnavailable {
+      StateView(kind: .empty(CollectionSongs.unavailableText), systemImage: Glyph.album)
     }
   }
 }

@@ -44,6 +44,7 @@ struct PlaylistView: View {
 
   var body: some View {
     let current = current
+    let notice = notice(current)
     Group {
       if isWide {
         HeaderColumns {
@@ -53,11 +54,11 @@ struct PlaylistView: View {
               title: current.name)
             meta.padding(.top, 6)
             details(current, top: 10)
-            actions.padding(.top, 18)
-            updateBanner.padding(.top, 18)
+            actions(isUpdating: notice == .updating).padding(.top, 18)
+            updateBanner(notice).padding(.top, 18)
           }
         } songs: {
-          songs(current)
+          songs(current, notice: notice)
         }
       } else {
         ScrollView {
@@ -72,9 +73,9 @@ struct PlaylistView: View {
               meta
               details(current, top: 6)
             }
-            actions
-            updateBanner
-            songs(current)
+            actions(isUpdating: notice == .updating)
+            updateBanner(notice)
+            songs(current, notice: notice)
           }
           .pageMargins()
           .padding(.bottom, 24)
@@ -86,7 +87,7 @@ struct PlaylistView: View {
       // Last, after the download button of a wide column.
       ToolbarItem(placement: .primaryAction) {
         Menu {
-          ItemMenuItems(target: .playlist(loaded))
+          ItemMenuItems(target: .playlist(loaded), isGone: isGone)
         } label: {
           Image(systemName: "ellipsis")
         }
@@ -167,47 +168,47 @@ struct PlaylistView: View {
     }
   }
 
-  private var actions: some View {
-    CollectionActions(playlist: loaded, reload: loader.reload)
+  /// The download control's note says "Updating" while an update's songs
+  /// arrive.
+  private func actions(isUpdating: Bool) -> some View {
+    CollectionActions(playlist: loaded, isUpdating: isUpdating, reload: loader.reload)
   }
 
   // MARK: - Update
 
-  /// "3 new · 2 removed", or "3 new · 2 no longer match" for a smart
-  /// playlist, with Update; "Updating" while the songs of an update arrive.
-  @ViewBuilder private var updateBanner: some View {
-    let notice = sync.notice(
+  /// What the download says against the list: how it differs, or that an
+  /// update's songs arrive.
+  private func notice(_ current: Playlist) -> PlaylistSync.Notice? {
+    sync.notice(
       for: playlist.id, isSmart: current.isSmart, listed: loader.isListed ? loader.songs : nil,
       here: download ?? [], status: downloads.status(collectionId: playlist.id))
-    if let notice {
+  }
+
+  /// "3 new · 2 removed", or "3 new · 2 no longer match" for a smart
+  /// playlist, with Update.
+  @ViewBuilder private func updateBanner(_ notice: PlaylistSync.Notice?) -> some View {
+    if case .differs(let drift) = notice {
       HStack(spacing: 12) {
-        switch notice {
-        case .updating:
-          Text("Updating")
-          Spacer(minLength: 0)
-          ProgressView()
-        case .differs(let drift):
-          // On one line, else a line each in a narrow column.
-          ViewThatFits(in: .horizontal) {
-            let text = drift.text(isSmart: current.isSmart)
-            Text(text).fixedSize()
-            VStack(alignment: .leading, spacing: 2) {
-              ForEach(text.components(separatedBy: " · "), id: \.self) { Text($0) }
-            }
+        // On one line, else a line each in a narrow column.
+        ViewThatFits(in: .horizontal) {
+          let text = drift.text(isSmart: current.isSmart)
+          Text(text).fixedSize()
+          VStack(alignment: .leading, spacing: 2) {
+            ForEach(text.components(separatedBy: " · "), id: \.self) { Text($0) }
           }
-          Spacer(minLength: 0)
-          Button {
-            Task {
-              await scene.update(current)
-              // The list shown may be older than the one the update had.
-              loader.refresh()
-            }
-          } label: {
-            Text("Update").padding(.horizontal, 16)
-          }
-          .buttonStyle(FillButtonStyle(height: 34))
-          .fixedSize()
         }
+        Spacer(minLength: 0)
+        Button {
+          Task {
+            await scene.update(current)
+            // The list shown may be older than the one the update had.
+            loader.refresh()
+          }
+        } label: {
+          Text("Update").padding(.horizontal, 16)
+        }
+        .buttonStyle(FillButtonStyle(height: 34))
+        .fixedSize()
       }
       .font(.rowSubtitle.weight(.medium))
       .foregroundStyle(palette.text)
@@ -218,10 +219,11 @@ struct PlaylistView: View {
 
   // MARK: - Songs
 
-  @ViewBuilder private func songs(_ current: Playlist) -> some View {
+  @ViewBuilder private func songs(_ current: Playlist, notice: PlaylistSync.Notice?) -> some View {
     if !loader.songs.isEmpty {
-      // Songs an update would bring, while a download holds the others.
-      let download = download
+      // Songs an update would bring or is bringing, while a download holds
+      // the others; none during a first download.
+      let download = notice == nil ? nil : download
       TrackList {
         // A playlist can hold a song twice.
         ForEach(Array(loader.songs.enumerated()), id: \.offset) { index, song in
@@ -235,16 +237,22 @@ struct PlaylistView: View {
       }
     } else if loader.isListed {
       VStack(spacing: 0) {
-        StateView(
-          kind: .empty(current.emptyText),
-          systemImage: current.isSmart ? Glyph.smartPlaylist : Glyph.playlist)
+        StateView(kind: .empty(current.emptyText), systemImage: glyph(current))
         if current.hasEditableRules {
           EmptyPlaylistButton(title: "Edit Rules", playlist: current)
         } else if current.hasEditableSongs {
           EmptyPlaylistButton(title: "Add Songs", playlist: current)
         }
       }
+    } else if loader.isLoading {
+      StateView(kind: .loading)
+    } else if loader.isUnavailable {
+      StateView(kind: .empty(CollectionSongs.unavailableText), systemImage: glyph(current))
     }
+  }
+
+  private func glyph(_ playlist: Playlist) -> String {
+    playlist.isSmart ? Glyph.smartPlaylist : Glyph.playlist
   }
 
   // MARK: - Download
@@ -261,7 +269,7 @@ struct PlaylistView: View {
     let id = playlist.id
     stored =
       DownloadStore.hasRecord(collectionId: id)
-      ? DownloadStore.downloadedMediaFileIds(collectionId: id) : nil
+      ? DownloadStore.storedMediaFileIds(collectionId: id) : nil
     leaveIfGone()
   }
 

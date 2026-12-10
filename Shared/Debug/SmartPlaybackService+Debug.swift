@@ -71,11 +71,13 @@
           "mix record: mode=\(record.mode) eligible=\(record.eligible) "
             + "explore=\(String(format: "%.2f", record.exploreShare)) notes=\(record.notes)")
 
+        // The stored variety, as the mix itself ranks.
+        let ranker = MixRanker(config: MixRanker.Config(variety: UserDefaultsManager.mixVariety))
         let journal = await PlaybackJournal.shared.snapshot()
         for (id, events) in journal.skips {
           debugLog(
             "skip \(id): \(events.count) events P_song="
-              + String(format: "%.3f", MixRanker().skipPenalty(events, now: Date())))
+              + String(format: "%.3f", ranker.skipPenalty(events, now: Date())))
         }
         let pendingPlays = Self.latestListens(await ScrobbleQueueManager.shared.pendingListens())
         let liked = await likedCollections(index: index)
@@ -92,7 +94,7 @@
           let song = library.songs.first(where: { $0.playbackID == id })
         {
           var rng = SplitMix64(seed: 1)
-          let alone = MixRanker().rank(
+          let alone = ranker.rank(
             library: [song], index: index, affinity: affinity, journal: journal,
             pendingPlays: pendingPlays, ratings: ratings, starred: starred,
             likedAlbums: liked.albums, likedArtists: liked.artists, mode: mode, count: 1,
@@ -129,7 +131,7 @@
         for _ in 0..<3 {
           var rng = SplitMix64(seed: 1)
           let started = DispatchTime.now().uptimeNanoseconds
-          let result = MixRanker().rank(
+          let result = ranker.rank(
             library: inflated, index: inflatedIndex, affinity: affinity, journal: journal,
             pendingPlays: pendingPlays, ratings: ratings, starred: starred,
             likedAlbums: liked.albums, likedArtists: liked.artists, mode: mode, count: 15,
@@ -148,8 +150,9 @@
     /// replays sessions of Play Something plus a Keep Playing continuation on
     /// this account's snapshots, in memory only. A pick is skipped with
     /// FLO_DEBUG_MIX_SIM_SKIP (default 0.1), else heard and folded into the
-    /// affinities like a server play; the journal forgets after 48 h as the
-    /// real one does. FLO_DEBUG_MIX_SIM_SEEDS runs that many seeds (default 3),
+    /// affinities like a server play; the journal forgets a heard song after
+    /// `PlaybackJournal.heardWindow` as the real one does.
+    /// FLO_DEBUG_MIX_SIM_SEEDS runs that many seeds (default 3),
     /// FLO_DEBUG_MIX_VARIETY=familiar|balanced|adventurous picks the variety.
     /// Nothing is played or scrobbled.
     func simulateMixes(spec: String) async {
@@ -249,7 +252,7 @@
             }
             affinityAt = now
             journal.lastHeardAt = journal.lastHeardAt.filter {
-              now.timeIntervalSince($0.value) < 48 * 3600
+              now.timeIntervalSince($0.value) < PlaybackJournal.heardWindow
             }
             var queue = Set<String>()
             var genres = Set<String>()

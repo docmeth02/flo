@@ -20,8 +20,13 @@ extension Int64 {
 extension String {
   /// Songs neither on the device nor reachable on the server.
   static let notAvailableOffline = "Not available offline"
+  /// The server was asked for a collection's songs and gave no usable answer.
+  static let songsNotLoaded = "Could not load the songs"
   /// The phone while `TranscodingSettings.streamingBitRate` is nil.
   static let streamingBlocked = "Streaming on cellular is off"
+  /// Core Data runs in memory (`CoreDataManager.isUsingVolatileStore`).
+  static let storageUnavailable =
+    "Storage unavailable: history, downloads and queued scrobbles are not saved until the app restarts."
 
   /// The string cut to at most `length` characters, the last one an ellipsis.
   func truncated(to length: Int) -> String {

@@ -1,3 +1,4 @@
+import Alamofire
 import Combine
 import CoreData
 import Foundation
@@ -12,11 +13,14 @@ struct ScrobblePayload {
   // belongs to the previous account and must not be queued.
   let accountGeneration: Int
 
-  /// `accountGeneration` is for tests; the app takes the outbox's.
-  @MainActor init?(nowPlaying: QueueEntity, accountGeneration: Int? = nil) {
+  /// `accountGeneration` and `listenTime` are for tests; the app takes the
+  /// outbox's generation and now.
+  @MainActor init?(
+    nowPlaying: QueueEntity, accountGeneration: Int? = nil, listenTime: Date = Date()
+  ) {
     guard let songId = nowPlaying.id, !songId.isEmpty else { return nil }
     self.songId = songId
-    self.listenTime = Date()
+    self.listenTime = listenTime
     self.accountGeneration = accountGeneration ?? ScrobbleQueueManager.shared.accountGeneration
   }
 }
@@ -24,12 +28,17 @@ struct ScrobblePayload {
 /// Persistent outbox for scrobble submissions that could not be delivered
 /// right away. Entries are deleted once the server acknowledges them, retried
 /// with a growing delay while the server is unreachable or no login can be
-/// read, and dropped only when the server says they can never succeed.
+/// read, and dropped only when the server says they can never succeed. A
+/// row that went out without an answer, also from a process that ended
+/// meanwhile, is looked for in the server's play log before it goes again,
+/// since the server may have counted it.
 @MainActor final class ScrobbleQueueManager {
   static let shared = ScrobbleQueueManager()
 
   /// Submits one listen to the server.
   typealias Send = @MainActor (_ songId: String, _ time: Date) async throws -> Void
+  /// The rows of the server's play log from `from` to `to`, Unix seconds.
+  typealias Lookup = @MainActor (_ from: Int64, _ to: Int64) async throws -> [ScrobbleRow]
 
   private static let initialRetryDelay: TimeInterval = 30
   private static let maxRetryDelay: TimeInterval = 30 * 60
@@ -48,6 +57,7 @@ struct ScrobblePayload {
   private let receipts: ScrobbleReceipts
   private let accountKey: () -> String?
   private let send: Send
+  private let lookup: Lookup
   private let canReachServer: () -> Bool
   private let probeServer: () -> Void
 
@@ -60,9 +70,9 @@ struct ScrobblePayload {
     receipts: ScrobbleReceipts = ScrobbleReceipts(),
     accountKey: @escaping () -> String? = { AuthService.shared.accountKey },
     send: @escaping Send = { songId, time in
-      try await ScrobbleAPI.shared.scrobbleToBuiltinEndpoint(
-        submission: true, songId: songId, time: time)
+      try await ScrobbleAPI.shared.submit(songId: songId, time: time)
     },
+    lookup: @escaping Lookup = { try await LibraryAPI.getScrobbles(from: $0, to: $1) },
     canReachServer: @escaping () -> Bool = { ConnectivityMonitor.shared.canReachServer },
     probeServer: @escaping () -> Void = { ConnectivityMonitor.shared.probeServerReachability() },
     flushTriggers: AnyPublisher<Void, Never> = ScrobbleQueueManager.appAndServerTriggers()
@@ -71,12 +81,13 @@ struct ScrobblePayload {
     self.receipts = receipts
     self.accountKey = accountKey
     self.send = send
+    self.lookup = lookup
     self.canReachServer = canReachServer
     self.probeServer = probeServer
 
-    reload()
-    // A memory store shows none of the rows the receipts were written for.
-    if !store.isUsingVolatileStore {
+    // A memory store, or a fetch that failed, shows none of the rows the
+    // receipts and marks were written for.
+    if reload(), !store.isUsingVolatileStore {
       receipts.keep(rows: Set(scrobbles.map(Self.rowID)))
     }
 
@@ -150,13 +161,17 @@ struct ScrobblePayload {
     reload()
   }
 
-  private func reload() {
-    scrobbles = store.getRecordsByEntity(
+  /// Whether the rows could be read; a failed fetch lists none.
+  @discardableResult
+  private func reload() -> Bool {
+    let fetched = try? store.fetchRecords(
       entity: ScrobbleEntity.self,
       sortDescriptors: [NSSortDescriptor(key: "queuedAt", ascending: true)])
+    scrobbles = fetched ?? []
     listens = scrobbles.compactMap { entry in
       entry.songId.flatMap { songId in entry.listenTime.map { (songId: songId, at: $0) } }
     }
+    return fetched != nil
   }
 
   private static func rowID(_ entry: ScrobbleEntity) -> String {
@@ -231,32 +246,157 @@ struct ScrobblePayload {
 
     let generation = accountGeneration
     let listenTime = entry.listenTime ?? Date()
+    // An earlier send of the row may have been counted without an answer.
+    // Without a listen time the server's log cannot tell, and the row goes
+    // as it is.
+    let inDoubt = entry.listenTime != nil && receipts.isUnanswered(receipt)
+    // Marked before it goes, so a send whose answer never comes, also in a
+    // process that ends before it, is looked up first next time.
+    receipts.markUnanswered(receipt)
     Task { @MainActor [weak self, send] in
-      let result = await Result { try await send(songId, listenTime) }
-      guard let self = self else { return }
-      // A logout meanwhile deleted the entry; it must not be touched again.
-      guard generation == self.accountGeneration else {
-        self.isFlushing = false
-        return
+      // An earlier send whose fate stays unknown keeps the row marked.
+      var mayBeCounted = false
+      if inDoubt {
+        let answer = await self?.lookUp(songId, at: listenTime)
+        guard let self, !self.endedByLogout(since: generation) else { return }
+        switch answer {
+        case .listed?:
+          RequestLog.shared.note("scrobble \(songId) already counted, not sent again")
+          return self.delivered(entry, receipt, then: remaining)
+        case .missing?:
+          break
+        case .unreadable(let error)?:
+          // One possible double beats every later listen waiting behind it.
+          RequestLog.shared.note(
+            "scrobble \(songId) sent again, the play log could not be read: \(error)")
+          mayBeCounted = true
+        case .unreachable?, nil:
+          return self.stopFlushing()
+        }
       }
+
+      let result = await Result { try await send(songId, listenTime) }
+      guard let self, !self.endedByLogout(since: generation) else { return }
 
       switch result {
       case .success:
         debugLog("queued scrobble delivered: \(songId)")
-        self.receipts.insert(receipt)
+        self.delivered(entry, receipt, then: remaining)
+
+      case .failure(let error) where ScrobbleAPI.shared.isPermanentFailure(error):
         if self.delete(entry) { self.receipts.remove(receipt) }
         self.submitPending(remaining)
 
-      case .failure(let error) where ScrobbleAPI.shared.isPermanentFailure(error):
-        self.delete(entry)
-        self.submitPending(remaining)
-
-      case .failure:
-        self.isFlushing = false
-        self.reload()
-        self.backOff()
-        self.scheduleRetry()
+      case .failure(let error):
+        if Self.mayHaveArrived(error) {
+          RequestLog.shared.note("scrobble \(songId) unanswered, looked up before it goes again")
+        } else if !mayBeCounted {
+          self.receipts.clearUnanswered(receipt)
+        }
+        self.stopFlushing()
       }
+    }
+  }
+
+  /// What the server's play log says of a listen.
+  private enum LogAnswer {
+    case listed, missing
+    /// The log could not be asked: the row waits like after a failed send.
+    case unreachable
+    /// The log answered with something unreadable.
+    case unreadable(Error)
+  }
+
+  /// Whether a logout came while the flush awaited the server; it deleted
+  /// the rows, which must not be touched again, and the flush ends here.
+  private func endedByLogout(since generation: Int) -> Bool {
+    guard generation != accountGeneration else { return false }
+    isFlushing = false
+    return true
+  }
+
+  /// The server has the listen. The receipt keeps it from being sent again
+  /// when the delete does not save.
+  private func delivered(
+    _ entry: ScrobbleEntity, _ receipt: ScrobbleReceipts.Receipt,
+    then remaining: [ScrobbleEntity]
+  ) {
+    receipts.insert(receipt)
+    if delete(entry) { receipts.remove(receipt) }
+    submitPending(remaining)
+  }
+
+  /// Ends the flush after a failure; the rows left come back with a growing
+  /// delay.
+  private func stopFlushing() {
+    isFlushing = false
+    reload()
+    backOff()
+    scheduleRetry()
+  }
+
+  /// Asks the server's play log for the second of the listen and the ones
+  /// beside it.
+  private func lookUp(_ songId: String, at time: Date) async -> LogAnswer {
+    let second = Self.second(of: time)
+    do {
+      let rows = try await lookup(second - 1, second + 1)
+      return Self.log(rows, holds: songId, at: time) ? .listed : .missing
+    } catch {
+      return Self.lookupGotAnswer(error) ? .unreadable(error) : .unreachable
+    }
+  }
+
+  /// Whether a failed lookup got an HTTP answer it cannot use: an error
+  /// status or a body that does not decode. Every other failure (any URL
+  /// error, a cancel, as a logout gives every request, no answer at all)
+  /// leaves the log's answer to a later flush.
+  nonisolated static func lookupGotAnswer(_ error: Error) -> Bool {
+    switch error as? AFError {
+    case .responseValidationFailed?, .responseSerializationFailed?:
+      return true
+    case .requestRetryFailed(_, let original)?:
+      return lookupGotAnswer(original)
+    default:
+      return false
+    }
+  }
+
+  /// The server keeps a listen's time in whole seconds; a second either way
+  /// still counts as the same listen. The time is checked again in case a
+  /// server answers without its filter.
+  nonisolated static func log(_ rows: [ScrobbleRow], holds songId: String, at time: Date) -> Bool {
+    let second = second(of: time)
+    return rows.contains { $0.mediaFileId == songId && abs($0.submissionTime - second) <= 1 }
+  }
+
+  nonisolated private static func second(of time: Date) -> Int64 {
+    Int64(time.timeIntervalSince1970.rounded(.down))
+  }
+
+  /// Whether a failed send may have reached the server and been counted.
+  /// Only a refusal from the server, and a request that was never built,
+  /// show it was not: every URL error can follow a body written to a
+  /// connection (an interface going down, a TLS session torn down, a
+  /// connection the system opens again), save App Transport Security, which
+  /// refuses before any connection.
+  nonisolated static func mayHaveArrived(_ error: Error) -> Bool {
+    switch error {
+    case is SubsonicError:
+      return false
+    case let error as AFError:
+      switch error {
+      case .sessionTaskFailed(let underlying):
+        return mayHaveArrived(underlying)
+      case .invalidURL, .parameterEncoderFailed, .createURLRequestFailed:
+        return false
+      default:
+        return true
+      }
+    case let error as URLError:
+      return error.code != .appTransportSecurityRequiresSecureConnection
+    default:
+      return true
     }
   }
 

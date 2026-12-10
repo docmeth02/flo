@@ -42,11 +42,24 @@ import Foundation
   private lazy var session = URLSession.background(identifier: Self.identifier, delegate: self)
 
   private var jobs: [Job]
+  /// False while the job file is there but cannot be read (a launch before
+  /// the device was first unlocked, or a file of another format): the
+  /// session's tasks, the outbox and the file are then left alone and the
+  /// file is read again at each resume. A send asked for meanwhile starts
+  /// the list over.
+  private var jobsKnown: Bool
   private var tasks: [String: URLSessionTask] = [:]
   private let backgroundEvents = BackgroundEventCompletions()
 
   override private init() {
-    jobs = Self.jobFile.load()
+    var stored: [Job]?
+    do {
+      stored = try Self.jobFile.read()
+    } catch {
+      RequestLog.shared.note("\(Self.jobFile.label) unreadable, transfers left alone: \(error)")
+    }
+    jobs = stored ?? []
+    jobsKnown = stored != nil
     super.init()
     // Created at launch, so the events of a relaunch find their delegate.
     resume()
@@ -71,6 +84,9 @@ import Foundation
   }
 
   func enqueue(_ album: Album, songs: [Song], kbps: Int) {
+    // Asked for while the stored jobs could not be read: the list is what
+    // the file holds now, else starts over.
+    if !readJobsIfUnknown() { jobsKnown = true }
     var bare = album
     bare.songs = []
     jobs += songs.map { Job(album: bare, song: $0, songCount: songs.count, kbps: kbps) }
@@ -81,8 +97,9 @@ import Foundation
 
   /// Hands the outbox to the link once it can take it: each album's cover,
   /// then the songs that arrived. A song leaves the jobs only after its
-  /// transfer started, so a kill in between hands it over again rather than
-  /// never; what the system still transfers from before is not sent twice.
+  /// transfer started, so a kill in between, or a transfer that could not
+  /// start, hands it over again rather than never; what the system still
+  /// transfers from before is not sent twice.
   func handOver() {
     let link = WatchLink.shared
     guard link.canTransfer else { return }
@@ -102,14 +119,19 @@ import Foundation
       else { continue }
       transfer(cover, .cover, album: album, songCount: songCount, suffix: "png", kbps: 0)
     }
-    let handed = jobs.filter(\.downloaded)
-    for job in handed where !isOutgoing(.song, job.album.id, job.song) {
-      transfer(
-        job.file, .song, album: job.album, song: job.song, songCount: job.songCount,
-        suffix: job.suffix, kbps: job.kbps)
+    var handed: [Job] = []
+    for job in jobs where job.downloaded {
+      if isOutgoing(.song, job.album.id, job.song)
+        || transfer(
+          job.file, .song, album: job.album, song: job.song, songCount: job.songCount,
+          suffix: job.suffix, kbps: job.kbps)
+      {
+        handed.append(job)
+      }
     }
     if !handed.isEmpty {
-      jobs.removeAll(where: \.downloaded)
+      let ids = Set(handed.map(\.id))
+      jobs.removeAll { ids.contains($0.id) }
       save()
       // Counted once now: out of the jobs, on its way.
       for collectionId in Set(handed.map(\.album.id)) { link.updateProgress(collectionId) }
@@ -131,6 +153,7 @@ import Foundation
   func cancelAll() {
     tasks = [:]
     jobs = []
+    jobsKnown = true
     save()
     try? FileManager.default.removeItem(at: Self.outbox)
     session.getAllTasks { $0.forEach { $0.cancel() } }
@@ -172,8 +195,22 @@ import Foundation
   /// only start while the app is in front.
   private func resume() {
     session.getAllTasks { running in
-      Task { @MainActor in self.adopt(running) }
+      Task { @MainActor in
+        guard self.readJobsIfUnknown() else { return }
+        self.adopt(running)
+      }
     }
+  }
+
+  /// While the job file could not be read, reads it again; read now, the
+  /// sends in it go on as after a launch. False while it still cannot be.
+  private func readJobsIfUnknown() -> Bool {
+    guard !jobsKnown else { return true }
+    guard let stored = try? Self.jobFile.read() else { return false }
+    jobs = stored
+    jobsKnown = true
+    if WatchLink.shared.canTransfer { WatchLink.shared.resumeSends() }
+    return true
   }
 
   private func adopt(_ running: [URLSessionTask]) {
@@ -223,6 +260,9 @@ import Foundation
   }
 
   private func save() {
+    // A file that could not be read is kept until it can be, or a send
+    // starts the list over.
+    guard jobsKnown else { return }
     Self.jobFile.save(jobs)
   }
 
@@ -230,16 +270,18 @@ import Foundation
     jobs.first { $0.id == task.taskDescription }
   }
 
-  /// Hands a file to the link, labelled for this account.
+  /// Hands a file to the link, labelled for this account; false when it
+  /// could not: without the account's key (its login unreadable) or the link.
+  @discardableResult
   private func transfer(
     _ file: URL, _ kind: Link.FileInfo.Kind, album: Album, song: Song? = nil, songCount: Int,
     suffix: String, kbps: Int
-  ) {
-    guard let key = AuthService.shared.accountKey else { return }
+  ) -> Bool {
+    guard let key = AuthService.shared.accountKey else { return false }
     let info = Link.FileInfo(
       kind: kind, accountKey: key, collectionId: album.id, songCount: songCount, album: album,
       song: song, suffix: suffix, kbps: kbps)
-    WatchLink.shared.transfer(file, info)
+    return WatchLink.shared.transfer(file, info)
   }
 
   private func failSend(_ collectionId: String) {
@@ -282,14 +324,19 @@ import Foundation
 
   /// A downloaded song, kept aside by the delegate, goes into the outbox.
   private func finished(_ task: URLSessionTask, failure: DownloadFailure?, file: URL?) {
-    guard let job = job(of: task) else {
+    // The job file may read by now, as after the first unlock.
+    guard readJobsIfUnknown(), let job = job(of: task) else {
       if let file { try? FileManager.default.removeItem(at: file) }
       return
     }
     tasks[job.id] = nil
     if let failure { return failed(job, failure) }
-    guard let file, (try? LocalFileManager.shared.moveFile(source: file, target: job.file)) != nil
-    else { return failSend(job.album.id) }
+    guard let file else { return failSend(job.album.id) }
+    do {
+      try LocalFileManager.shared.moveFile(source: file, target: job.file)
+    } catch {
+      return failSend(job.album.id)
+    }
     update(job.id) { $0.downloaded = true }
     handOver()
   }

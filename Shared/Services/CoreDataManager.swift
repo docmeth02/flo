@@ -78,7 +78,7 @@ class CoreDataManager {
     }
 
     if let loadError {
-      debugLog("failed to load persistent stores: \(loadError.localizedDescription)")
+      RequestLog.shared.note("store not opened: \(loadError.localizedDescription)")
       return nil
     }
 
@@ -104,6 +104,14 @@ class CoreDataManager {
   func getRecordsByEntity<T: NSManagedObject>(
     entity: T.Type, sortDescriptors: [NSSortDescriptor]? = nil
   ) -> [T] {
+    (try? fetchRecords(entity: entity, sortDescriptors: sortDescriptors)) ?? []
+  }
+
+  /// The entity's records; a failed fetch throws, with a note, where
+  /// `getRecordsByEntity` reads it as none.
+  func fetchRecords<T: NSManagedObject>(
+    entity: T.Type, sortDescriptors: [NSSortDescriptor]? = nil
+  ) throws -> [T] {
     let request: NSFetchRequest<T> = NSFetchRequest<T>(entityName: String(describing: T.self))
 
     request.sortDescriptors = sortDescriptors
@@ -111,7 +119,8 @@ class CoreDataManager {
     do {
       return try self.viewContext.fetch(request)
     } catch {
-      return []
+      RequestLog.shared.note("store fetch of \(T.self) failed: \(error.localizedDescription)")
+      throw error
     }
   }
 
@@ -135,25 +144,27 @@ class CoreDataManager {
     do {
       return try self.viewContext.fetch(request)
     } catch let error {
-      debugLog("fetch failed: \(error.localizedDescription)")
+      RequestLog.shared.note("store fetch of \(T.self) failed: \(error.localizedDescription)")
 
       return []
     }
   }
 
-  func countRecords<T: NSManagedObject>(entity: T.Type) -> Int {
-    let request: NSFetchRequest<T> = NSFetchRequest<T>(entityName: String(describing: T.self))
+  #if DEBUG
+    func countRecords<T: NSManagedObject>(entity: T.Type) -> Int {
+      let request: NSFetchRequest<T> = NSFetchRequest<T>(entityName: String(describing: T.self))
 
-    request.resultType = .countResultType
+      request.resultType = .countResultType
 
-    do {
-      return try self.viewContext.count(for: request)
-    } catch {
-      debugLog("count failed: \(error.localizedDescription)")
+      do {
+        return try self.viewContext.count(for: request)
+      } catch {
+        debugLog("count failed: \(error.localizedDescription)")
 
-      return 0
+        return 0
+      }
     }
-  }
+  #endif
 
   /// Saves the view context; a failed save rolls back its unsaved changes.
   @discardableResult
@@ -164,7 +175,7 @@ class CoreDataManager {
     } catch {
       self.viewContext.rollback()
 
-      debugLog("save failed: \(error.localizedDescription)")
+      RequestLog.shared.note("store not saved: \(error.localizedDescription)")
       return false
     }
   }
@@ -224,22 +235,29 @@ class CoreDataManager {
       NSManagedObjectContext.mergeChanges(
         fromRemoteContextSave: [NSDeletedObjectsKey: deletedIDs], into: [viewContext])
     } catch {
-      debugLog("Failed to delete \(entityName) records: \(error.localizedDescription)")
+      RequestLog.shared.note(
+        "store delete of \(entityName) failed: \(error.localizedDescription)")
     }
   }
 }
 
 extension NSManagedObjectContext {
   /// Batch-deletes the entity's rows matching `predicate` and returns how
-  /// many went. For a background context: objects other contexts hold are
-  /// not told, and the volatile in-memory store is not handled, unlike
+  /// many went, nil when the delete failed. For a background context:
+  /// objects other contexts hold are not told, and the volatile in-memory
+  /// store is not handled, unlike
   /// `CoreDataManager.batchDelete(entityName:predicate:)`.
   @discardableResult
-  func batchDelete(_ entityName: String, _ predicate: NSPredicate) -> Int {
+  func batchDelete(_ entityName: String, _ predicate: NSPredicate) -> Int? {
     let fetch = NSFetchRequest<NSFetchRequestResult>(entityName: entityName)
     fetch.predicate = predicate
     let request = NSBatchDeleteRequest(fetchRequest: fetch)
     request.resultType = .resultTypeCount
-    return ((try? execute(request)) as? NSBatchDeleteResult)?.result as? Int ?? 0
+    do {
+      return (try execute(request) as? NSBatchDeleteResult)?.result as? Int ?? 0
+    } catch {
+      RequestLog.shared.note("store delete of \(entityName) failed: \(error.localizedDescription)")
+      return nil
+    }
   }
 }

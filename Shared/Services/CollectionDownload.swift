@@ -34,7 +34,9 @@ enum CollectionDownload {
   @MainActor static func start(
     _ album: Album, underway: (String) -> Bool = { _ in false }
   ) async -> Outcome {
-    await start(album, underway: underway) {
+    let cover =
+      album.isPlaylist ? Playlist.mosaicId(for: album.id) : Album.coverArtId(for: album.id)
+    return await start(album, cover: cover, underway: underway) {
       DownloadSession.shared.enqueue($0, complete: $1)
     }
   }
@@ -43,12 +45,15 @@ enum CollectionDownload {
   @MainActor static func start(
     _ playlist: Playlist, underway: (String) -> Bool = { _ in false }
   ) async -> Outcome {
-    // A playlist with songs here is brought to the songs it has now, which
-    // also takes out those that left. Not when it has none now: a Download
-    // or Try again is no wish to lose the download, as its Update is.
-    if !DownloadStore.downloadedMediaFileIds(collectionId: playlist.id).isEmpty {
-      switch await PlaylistSync.shared.update(playlist, asked: false) {
-      case .started: return .ready
+    // A downloaded playlist with songs here is brought to the songs it has
+    // now, which also takes out those that left. Not when it has none now:
+    // a Download or Try again is no wish to lose the download, as its Update
+    // is. Rows without their record are no download the update would follow.
+    if DownloadStore.hasRecord(collectionId: playlist.id),
+      !DownloadStore.downloadedMediaFileIds(collectionId: playlist.id).isEmpty
+    {
+      switch await PlaylistSync.shared.update(playlist, by: .download) {
+      case .started, .kept: return .ready
       case .updated, .upToDate: return .downloaded
       case .empty:
         // Nothing is wanted now: a song that failed has nothing to retry.
@@ -60,7 +65,8 @@ enum CollectionDownload {
       case .unavailable, .notSaved: break
       }
     }
-    let outcome = await start(Album(from: playlist), underway: underway) { album, complete in
+    let outcome = await start(Album(from: playlist), cover: playlist.artId, underway: underway) {
+      album, complete in
       var playlist = playlist
       playlist.songs = album.songs
       DownloadSession.shared.enqueue(playlist, complete: complete)
@@ -76,13 +82,20 @@ enum CollectionDownload {
   @MainActor private static var preparing: Set<String> = []
 
   /// `enqueue` takes the album and whether its songs are the server's whole
-  /// list of it.
+  /// list of it; `cover` is the art id its enqueue fetches the cover with.
   @MainActor private static func start(
-    _ album: Album, underway: (String) -> Bool, enqueue: (Album, Bool) -> Void
+    _ album: Album, cover: String, underway: (String) -> Bool,
+    enqueue: (Album, Bool) -> Void
   ) async -> Outcome {
     guard preparing.insert(album.id).inserted else { return .underway }
     defer { preparing.remove(album.id) }
     let (outcome, prepared, complete) = await prepare(album)
+    // Every song is here but the record is missing (left by an older build,
+    // or a save that failed): Downloads and the sync know a collection by it.
+    if outcome == .downloaded, !DownloadStore.hasRecord(collectionId: album.id) {
+      DownloadStore.saveAlbum(prepared)
+      DownloadSession.downloadCover(artId: cover, as: album.id)
+    }
     switch outcome {
     case .ready:
       guard !underway(album.id) else { return .underway }
@@ -126,7 +139,9 @@ enum CollectionDownload {
     guard !album.songs.isEmpty else {
       return (answer == nil ? .unavailable : .noSongs, album, complete)
     }
-    let here = DownloadStore.downloadedMediaFileIds(collectionId: album.id)
+    // A song is here only with its file: a row whose file is gone, as after
+    // a restore that left the downloads out, downloads again.
+    let here = DownloadStore.storedMediaFileIds(collectionId: album.id)
     guard album.songs.contains(where: { !here.contains($0.playbackID) }) else {
       return (.downloaded, album, complete)
     }

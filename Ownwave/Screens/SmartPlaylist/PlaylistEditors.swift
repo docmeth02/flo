@@ -6,7 +6,8 @@
 import SwiftUI
 
 /// The editor a window's sheet shows for what is edited there: a playlist's
-/// rules or its picked songs.
+/// rules or its picked songs. This folder holds the editors of both kinds
+/// and what they share.
 struct PlaylistEditors: View {
   let editing: SceneModel.PlaylistEditing
   /// Shows a playlist just created.
@@ -15,6 +16,8 @@ struct PlaylistEditors: View {
   var body: some View {
     switch editing {
     case .newSmart, .rules:
+      // Always a draft: `SceneModel.editRules(of:)` opens only rules the
+      // editor can read, the one case `Draft` refuses.
       if let draft = SmartPlaylistEditor.Draft(editing) {
         SmartPlaylistEditor(draft, editing: editing, opened: opened)
       }

@@ -37,19 +37,6 @@ final class PlaylistEditingTests: XCTestCase {
       "playlistId=p&name=Only")
   }
 
-  /// Leaving duplicates out drops what the playlist holds and what the
-  /// songs on their way name twice, by the id a song plays under.
-  func testNewSongsLeaveOutWhatIsThere() {
-    let existing = [Song.fixture("pl:p:m1", mediaFileId: "m1"), Song.fixture("m2")]
-    let incoming = [
-      Song.fixture("m3"), Song.fixture("row", mediaFileId: "m1"), Song.fixture("m2"),
-      Song.fixture("m3"), Song.fixture("m4"),
-    ]
-    XCTAssertEqual(
-      Playlist.newSongs(in: incoming, notIn: existing).map(\.playbackID), ["m3", "m4"])
-    XCTAssertTrue(Playlist.newSongs(in: existing, notIn: existing).isEmpty)
-  }
-
   /// A downloaded playlist plays a song as often as it lists it.
   func testADownloadKeepsASongItHoldsTwice() {
     let rows = ["a", "b", "x"].map { Song.fixture("pl:p:\($0)", mediaFileId: $0) }
@@ -130,5 +117,94 @@ final class PlaylistEditingTests: XCTestCase {
     await first.value
     XCTAssertEqual(loader.songs, newer)
     XCTAssertTrue(loader.isListed)
+    XCTAssertFalse(loader.isLoading)
+  }
+
+  /// A screen tells songs on their way from a collection that is neither
+  /// on the device nor could be asked for, and from an empty one.
+  @MainActor func testTellsLoadingFromUnavailable() async {
+    let loader = CollectionSongs()
+    // The screen's first frame, before its task runs.
+    XCTAssertTrue(loader.isLoading)
+    XCTAssertFalse(loader.isUnavailable)
+    var device: AsyncStream<[Song]>.Continuation!
+    let lists = AsyncStream<[Song]> { device = $0 }
+    let loading = Task { await loader.load { lists } }
+    for _ in 0..<10 { await Task.yield() }
+    XCTAssertTrue(loader.isLoading)
+    // None on the device, and the server did not answer.
+    device.yield([])
+    for _ in 0..<10 { await Task.yield() }
+    XCTAssertTrue(loader.isLoading)
+    device.finish()
+    await loading.value
+    XCTAssertFalse(loader.isLoading)
+    XCTAssertTrue(loader.isUnavailable)
+
+    loader.reload()
+    XCTAssertTrue(loader.isLoading)
+    XCTAssertFalse(loader.isUnavailable)
+    // The server lists none: empty, not unavailable.
+    await loader.load {
+      AsyncStream {
+        $0.yield([])
+        $0.yield([])
+        $0.finish()
+      }
+    }
+    XCTAssertFalse(loader.isLoading)
+    XCTAssertFalse(loader.isUnavailable)
+
+    // The device's songs without the server's list.
+    loader.reload()
+    await loader.load {
+      AsyncStream {
+        $0.yield([Song.fixture("a")])
+        $0.finish()
+      }
+    }
+    XCTAssertFalse(loader.isUnavailable)
+  }
+
+  /// After a removed download the device has no songs left: the screen
+  /// reads as loading until the server's list is here.
+  @MainActor func testARemovedDownloadLoadsUntilTheServerAnswers() async {
+    let loader = CollectionSongs()
+    await loader.load {
+      AsyncStream {
+        $0.yield([Song.fixture("a")])
+        $0.finish()
+      }
+    }
+    XCTAssertFalse(loader.isLoading)
+
+    loader.reload()
+    var server: AsyncStream<[Song]>.Continuation!
+    let lists = AsyncStream<[Song]> { server = $0 }
+    let loading = Task { await loader.load { lists } }
+    server.yield([])
+    for _ in 0..<10 { await Task.yield() }
+    XCTAssertTrue(loader.songs.isEmpty)
+    XCTAssertTrue(loader.isLoading)
+    server.yield([Song.fixture("a")])
+    server.finish()
+    await loading.value
+    XCTAssertFalse(loader.isLoading)
+    XCTAssertTrue(loader.isListed)
+  }
+
+  /// A load cut short, by its screen leaving or the reload that follows it,
+  /// says nothing about the songs and leaves loading to the next load.
+  @MainActor func testACancelledLoadIsNotUnavailable() async {
+    let loader = CollectionSongs()
+    var server: AsyncStream<[Song]>.Continuation!
+    let never = AsyncStream<[Song]> { server = $0 }
+    let loading = Task { await loader.load { never } }
+    for _ in 0..<10 { await Task.yield() }
+    loading.cancel()
+    await loading.value
+    XCTAssertTrue(loader.isLoading)
+    XCTAssertFalse(loader.isUnavailable)
+    server.finish()
   }
 }

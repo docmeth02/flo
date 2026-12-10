@@ -125,13 +125,14 @@ struct TasteView: View {
       }
     case .boosted:
       rated(
-        summary.boosted, action: "Unboost", toast: "Boost removed", plays: true,
+        summary.boosted, action: "Clear Boost", toast: "Boost cleared", plays: true,
         empty:
           "Nothing boosted yet. Songs and artists you rate 5 stars come up more in your mixes.",
         systemImage: "star")
     case .avoided:
       rated(
-        summary.avoided, action: "Allow", toast: "Allowed again",
+        // As the item menu: a song can still be avoided through its artist.
+        summary.avoided, action: "Clear Avoid", toast: "Avoid cleared",
         empty: "Nothing avoided. Songs and artists you rate 1 star stay out of your mixes.",
         systemImage: "hand.raised")
     case .skips:

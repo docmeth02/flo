@@ -246,6 +246,8 @@ final class SmartRulesTests: XCTestCase {
     /// Playlists with songs still on their way.
     var arriving: Set<String> = []
     var queued: [[String]] = []
+    /// Lists whose missing songs were queued without a target.
+    var added: [[String]] = []
     var removals: [(keeping: Set<String>, order: [String])] = []
     var removalFails = false
 
@@ -269,6 +271,10 @@ final class SmartRulesTests: XCTestCase {
         queue: { playlist, songs in
           self.arriving.insert(playlist.id)
           self.queued.append(songs.map(\.mediaFileId))
+        },
+        add: { playlist, songs in
+          self.arriving.insert(playlist.id)
+          self.added.append(songs.map(\.mediaFileId))
         },
         remove: { id, keeping, order in
           if self.removalFails { throw Failure() }
@@ -492,8 +498,10 @@ final class SmartRulesTests: XCTestCase {
     world.server["p"] = []
     let sync = makeSync()
 
-    let automatic = await sync.update(picked, asked: false)
+    let automatic = await sync.update(picked, by: .daily)
     XCTAssertEqual(automatic, .empty)
+    let download = await sync.update(picked, by: .download)
+    XCTAssertEqual(download, .empty)
     XCTAssertTrue(world.removals.isEmpty)
 
     let asked = await sync.update(picked)
@@ -730,20 +738,21 @@ final class SmartRulesTests: XCTestCase {
     await until { !sync.isChecking }
     XCTAssertTrue(world.queued.isEmpty)
 
-    // A list that could not be read does not use up the day.
+    // A list that could not be read does not use up the day, only the hour.
     world.reachable = true
     world.lists = .failure(World.Failure())
     sync.checkIfDue()
     await until { !sync.isChecking }
     XCTAssertTrue(world.queued.isEmpty)
     world.lists = .success([playlist])
+    world.now += PlaylistSync.retryInterval
     sync.checkIfDue()
     await until { !sync.isChecking }
     XCTAssertEqual(world.queued, [["b"]])
   }
 
   /// A playlist whose songs could not be asked for holds no other back and
-  /// leaves the run due.
+  /// leaves the run due, an hour later at the earliest.
   func testTheDailyRunComesBackAfterAFailedPlaylist() async {
     var other = Playlist(id: "z", name: "Other")
     other.rules = playlist.rules
@@ -760,8 +769,117 @@ final class SmartRulesTests: XCTestCase {
     XCTAssertEqual(world.queued, [["y"]])
 
     world.server["p"] = ["b"]
+    world.now += PlaylistSync.retryInterval
     sync.checkIfDue()
     await until { !sync.isChecking }
     XCTAssertEqual(Set(world.queued), [["y"], ["b"]])
+  }
+
+  /// A run that did not get every answer asks the server again only after
+  /// an hour, however often the app comes back to the front meanwhile.
+  func testTheDailyRunWaitsAnHourAfterAFailedRun() async {
+    world.lists = .success([playlist])
+    download("a")
+    var asks = 0
+    world.whileAsking = { asks += 1 }
+    let sync = makeSync()
+    sync.enrol("p")
+
+    sync.checkIfDue()
+    await until { !sync.isChecking }
+    XCTAssertEqual(asks, 1)
+    world.now += PlaylistSync.retryInterval - 1
+    sync.checkIfDue()
+    await until { !sync.isChecking }
+    XCTAssertEqual(asks, 1)
+
+    world.now += 1
+    sync.checkIfDue()
+    await until { !sync.isChecking }
+    XCTAssertEqual(asks, 2)
+  }
+
+  /// Of a list that lost much of the download the daily run takes only the
+  /// new songs, says so in the log, and the day counts; its Update, which
+  /// the screen then offers, takes that list.
+  func testTheDailyRunOnlyAddsFromAListThatShrank() async {
+    world.lists = .success([playlist])
+    download("a", "b", "c", "d", "e", "f")
+    world.server["p"] = ["a", "b", "x"]
+    var asks = 0
+    world.whileAsking = { asks += 1 }
+    let sync = makeSync()
+    sync.enrol("p")
+
+    sync.checkIfDue()
+    await until { !sync.isChecking }
+    XCTAssertEqual(asks, 1)
+    XCTAssertEqual(world.added, [["a", "b", "x"]])
+    XCTAssertTrue(world.queued.isEmpty)
+    XCTAssertFalse(sync.isPending("p"))
+    await until {
+      RequestLog.shared.entries.contains { $0.text.contains("Smart lists 3 songs, 6 here") }
+    }
+    XCTAssertTrue(
+      RequestLog.shared.entries.contains { $0.text.contains("Smart lists 3 songs, 6 here") })
+
+    // Nothing goes when the new song is here; the screen offers the rest.
+    world.stored["p"]?.insert("x")
+    world.arriving = []
+    sync.settleAll()
+    XCTAssertTrue(world.removals.isEmpty)
+    let here: Set<String> = ["a", "b", "c", "d", "e", "f", "x"]
+    let listed = ["a", "b", "x"].map { Song.fixture("row-\($0)", mediaFileId: $0) }
+    XCTAssertEqual(
+      sync.notice(for: "p", isSmart: true, listed: listed, here: here, status: .idle),
+      .differs(.init(server: ["a", "b", "x"], here: here)))
+
+    // Answered for the day.
+    world.now += PlaylistSync.retryInterval
+    sync.checkIfDue()
+    await until { !sync.isChecking }
+    XCTAssertEqual(asks, 1)
+
+    let asked = await sync.update(playlist)
+    XCTAssertEqual(asked, .updated)
+    XCTAssertEqual(world.removals.map(\.keeping), [["a", "b", "x"]])
+    XCTAssertEqual(world.stored["p"], ["a", "b", "x"])
+  }
+
+  /// An Update under way goes on through a daily list that lost much of the
+  /// download, and removes only what its own list left out.
+  func testAShrunkDailyListLeavesAnUpdateUnderWay() async {
+    download("a", "b", "c", "d")
+    world.server["p"] = ["a", "b", "c", "d", "e"]
+    let sync = makeSync()
+    await sync.update(playlist)
+    XCTAssertTrue(sync.isPending("p"))
+
+    world.server["p"] = ["a", "f"]
+    let daily = await sync.update(playlist, by: .daily)
+    XCTAssertEqual(daily, .kept)
+    XCTAssertEqual(world.added, [["a", "f"]])
+    XCTAssertTrue(sync.isPending("p"))
+
+    world.stored["p"]?.formUnion(["e", "f"])
+    sync.settle("p")
+    XCTAssertEqual(world.removals.map(\.keeping), [["a", "b", "c", "d", "e"]])
+    XCTAssertEqual(world.removals.map(\.order), [["a", "b", "c", "d", "e"]])
+    XCTAssertFalse(sync.isPending("p"))
+  }
+
+  /// A day's random pick has as many songs, other ones: the daily run takes
+  /// it.
+  func testTheDailyRunTakesANewPickOfTheSameLength() async {
+    world.lists = .success([playlist])
+    download("a", "b", "c", "d")
+    world.server["p"] = ["e", "f", "g", "h"]
+    let sync = makeSync()
+    sync.enrol("p")
+
+    sync.checkIfDue()
+    await until { !sync.isChecking }
+    XCTAssertEqual(world.queued, [["e", "f", "g", "h"]])
+    XCTAssertTrue(sync.isPending("p"))
   }
 }

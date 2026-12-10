@@ -132,10 +132,18 @@ import Combine
       }
       item.playingIndicatorLocation = .trailing
       item.handler = { [weak controller] _, completion in
-        if let controller, controller.confirmSignedIn(),
-          controller.player.playItem(item: collection, startingAt: index)
-        {
-          controller.showNowPlaying()
+        // Offline only the songs on the phone are queued, from this one on.
+        let before = DownloadStore.playableNow(Array(collection.songs[..<index]))
+        let from = DownloadStore.playableNow(Array(collection.songs[index...]))
+        var playable = collection
+        playable.songs = before + from
+        if let controller, controller.confirmSignedIn() {
+          // A row not yet disabled as the connection went.
+          if from.first?.playbackID != song.playbackID {
+            controller.presentMessage(.notAvailableOffline)
+          } else if controller.player.playItem(item: playable, startingAt: before.count) {
+            controller.showNowPlaying()
+          }
         }
         completion()
       }
@@ -165,7 +173,8 @@ import Combine
   /// Shows each list `stream` yields under a Shuffle row; `playable` makes
   /// the album the player takes of the songs. A song loader's stream gives
   /// the device's songs, then the server's: `empty` is what an empty list
-  /// from the server says, while without it an empty list changes nothing.
+  /// from the server says, while without it an empty list counts as songs
+  /// that could not be loaded.
   /// `refreshing` skips the device's list, so the rows shown stay until the
   /// server answers, and stay when it cannot be asked.
   private func load(
@@ -189,10 +198,11 @@ import Combine
       }
       guard let self, !Task.isCancelled else { return }
       template.showsSpinnerWhileEmpty = false
-      // Nothing to show and no server to ask, also after a refresh that cut
-      // the first load short.
-      if rows.isEmpty, !ConnectivityMonitor.shared.canReachServer {
-        template.emptyViewTitleVariants = [.notAvailableOffline]
+      // Nothing to show and no list from the server, or one without songs
+      // and nothing to say of it: there was no server to ask, also after a
+      // refresh that cut the first load short, or the songs could not be had.
+      if rows.isEmpty, lists < 2 || empty == nil {
+        template.emptyViewTitleVariants = [CollectionSongs.unavailableText]
       }
     }
     loading = AnyCancellable(task.cancel)
@@ -204,10 +214,14 @@ import Combine
       text: "Shuffle", detailText: collection.songs.countAndLength,
       image: controller.images.tile("shuffle", size: CarPlayImages.rowSize))
     shuffle.handler = { [weak controller] _, completion in
-      if let controller, controller.confirmSignedIn(),
-        controller.player.shuffleItem(item: collection)
-      {
-        controller.showNowPlaying()
+      var playable = collection
+      playable.songs = DownloadStore.playableNow(collection.songs)
+      if let controller, controller.confirmSignedIn() {
+        if playable.songs.isEmpty {
+          controller.presentMessage(.notAvailableOffline)
+        } else if controller.player.shuffleItem(item: playable) {
+          controller.showNowPlaying()
+        }
       }
       completion()
     }

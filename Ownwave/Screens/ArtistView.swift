@@ -305,8 +305,8 @@ extension PlayShuffle where Trailing == EmptyView {
 /// answer never replaces a queue edited meanwhile, and `.artistRadio(_:)`
 /// says why nothing played.
 @MainActor final class ArtistRadio: ObservableObject {
-  /// Which button spins: the player's `isGeneratingMix` is also set while Top
-  /// Songs or Play Something builds.
+  /// Which button spins: the player's `isGeneratingMix` is also set while
+  /// the artist's Play or Shuffle or Play Something builds.
   @Published private(set) var isLoading = false
   /// The artist whose radio played nothing, and why.
   @Published fileprivate var miss: (name: String, message: String)?

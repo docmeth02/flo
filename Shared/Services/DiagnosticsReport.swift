@@ -23,12 +23,16 @@ enum DiagnosticsReport {
 
   static func connectionLines() -> [(String, String)] {
     let connectivity = ConnectivityMonitor.shared
-    return [
+    var lines = [
       ("Version", version),
       ("Online", connectivity.isOnline ? "Yes" : "No"),
       ("Server reachable", connectivity.isServerReachable ? "Yes" : "No"),
       ("Token expires", tokenExpiry),
     ]
+    if CoreDataManager.shared.isUsingVolatileStore {
+      lines.append(("Warning", .storageUnavailable))
+    }
+    return lines
   }
 
   static func historyLines(_ state: ImportState) -> [(String, String)] {

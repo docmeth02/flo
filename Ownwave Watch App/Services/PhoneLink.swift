@@ -38,7 +38,7 @@ import WatchKit
   private var lastState: Link.WatchState?
   // Inventories can finish out of order; only the newest publish sends.
   private var publishGeneration = 0
-  private var heldTasks: [WKWatchConnectivityRefreshBackgroundTask] = []
+  private let heldTasks = BackgroundEventCompletions()
   private var activationAnswered = false
   private var observations: [NSKeyValueObservation] = []
   private var downloads: AnyCancellable?
@@ -89,9 +89,11 @@ import WatchKit
     return songs + left == 0 ? 0 : songs * 100 / (songs + left)
   }
 
-  /// Keeps a wake-up for the link until its content is delivered and saved.
+  /// Keeps a wake-up for the link until its content is delivered and saved,
+  /// and lets it go after the download session's deadline in any case: a
+  /// file still on its way brings a wake-up of its own.
   func hold(_ task: WKWatchConnectivityRefreshBackgroundTask) {
-    heldTasks.append(task)
+    heldTasks.hold { task.setTaskCompletedWithSnapshot(false) }
     completeTasksIfIdle()
   }
 
@@ -208,7 +210,7 @@ import WatchKit
 
   private func recountIncoming() {
     incoming = sending.reduce(into: [:]) { left, album in
-      let here = DownloadStore.downloadedMediaFileIds(collectionId: album.key).count
+      let here = DownloadStore.storedMediaFileIds(collectionId: album.key).count
       if album.value > here { left[album.key] = album.value - here }
     }
   }
@@ -243,14 +245,9 @@ import WatchKit
       receiver.finishedDelivery()
       completeTasksIfIdle()
     }
-    // Logged out since the receiver took the file: the file is removed,
-    // unless it replaced the file of a download that is on record.
+    // Logged out since the receiver took the file.
     guard info.accountKey == AuthService.shared.accountKey else {
-      let onRecord =
-        info.song.map {
-          DownloadStore.downloadedMediaFileIds(collectionId: info.collectionId).contains($0.id)
-        } ?? DownloadStore.hasRecord(collectionId: info.collectionId)
-      if !onRecord { try? FileManager.default.removeItem(at: file) }
+      discard(info, at: file)
       return RequestLog.shared.note("phone link: dropped \(info.kind) for another account")
     }
     if info.kind == .song, let song = info.song {
@@ -259,10 +256,23 @@ import WatchKit
         DownloadStore.saveDownload(
           albumId: info.collectionId, albumName: info.album.name, song: song, suffix: info.suffix,
           bitRate: info.kbps > 0 ? info.kbps : song.bitRate)
-      else { return RequestLog.shared.note("phone song \(song.title) not saved") }
+      else {
+        discard(info, at: file)
+        return RequestLog.shared.note("phone song \(song.title) not saved")
+      }
     }
     recountIncoming()
     DownloadSession.shared.downloadFinished.send(info.collectionId)
+  }
+
+  /// Removes a received file that will not be recorded, unless it replaced
+  /// the file of a download that is on record.
+  private func discard(_ info: Link.FileInfo, at file: URL) {
+    let onRecord =
+      info.song.map {
+        DownloadStore.downloadedMediaFileIds(collectionId: info.collectionId).contains($0.id)
+      } ?? DownloadStore.hasRecord(collectionId: info.collectionId)
+    if !onRecord { try? FileManager.default.removeItem(at: file) }
   }
 
   // MARK: - Private
@@ -285,9 +295,8 @@ import WatchKit
     let isIdle =
       session.activationState == .activated
       ? !session.hasContentPending && !receiver.isDelivering : activationAnswered
-    guard !heldTasks.isEmpty, isIdle else { return }
-    heldTasks.forEach { $0.setTaskCompletedWithSnapshot(false) }
-    heldTasks = []
+    guard isIdle else { return }
+    heldTasks.complete()
   }
 
   /// The downloaded collections with their song counts, bitrates and songs
@@ -299,7 +308,9 @@ import WatchKit
       guard let collections = try? context.fetch(PlaylistEntity.fetchRequest()),
         let songs = try? context.fetch(SongEntity.fetchRequest())
       else { return nil }
-      let byCollection = Dictionary(grouping: songs, by: \.albumId)
+      // Only songs whose file is here: a send of the rest must not be
+      // answered "Already on the watch".
+      let byCollection = Dictionary(grouping: songs.withFiles(), by: \.albumId)
       var state = Link.WatchState()
       state.collections = collections.compactMap { collection in
         guard let id = collection.id, let songs = byCollection[id], !songs.isEmpty else {
@@ -411,7 +422,9 @@ final class PhoneLinkReceiver: NSObject, WCSessionDelegate {
         }
       case .cover: DownloadStore.coverPath(id: info.collectionId)
       }
-    guard let path else { return }
+    guard let path else {
+      return RequestLog.shared.note("phone link: dropped a song file without its song")
+    }
     let target = LocalFileManager.shared.fileURL(for: path)
     do {
       try LocalFileManager.shared.moveFile(source: file, target: target)

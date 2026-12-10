@@ -192,9 +192,11 @@ struct SettingsView: View {
   }
 
   /// What the cache and the downloads take of the room left, the cache
-  /// limit, and the buttons that clear them.
+  /// limit, and the buttons that clear them; above them the warning while
+  /// nothing is saved.
   private var storageCard: some View {
     VStack(spacing: 0) {
+      if StorageWarning.isShown { StorageWarning().padding(.bottom, 14) }
       StorageBar(sizes: storage)
       palette.hairline.frame(height: 1).padding(.top, 14)
       HStack {

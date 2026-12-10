@@ -32,17 +32,16 @@ struct CollectionDetailView: View {
   private static let coverRadius: CGFloat = 12
   private static let buttonHeight: CGFloat = 40
 
-  /// Ids of rows screenshots scroll to (FLO_DEBUG_DETAIL_SCROLL).
-  enum Anchor: String {
-    case actions
-  }
-
   let collectionId: String
   /// A cover of its own, such as a playlist's mosaic; the album's when nil.
   var artId: String?
   let title: String
   let meta: String
   let songs: [Song]
+  /// The songs are being asked for and none are shown yet.
+  let isLoading: Bool
+  /// None are on the watch and the server could not be asked.
+  let isUnavailable: Bool
   var tint: Color = Dusk.fill
   /// The top of the backdrop, fading to black; a lilac wash when nil.
   var shade: Color?
@@ -67,12 +66,13 @@ struct CollectionDetailView: View {
   @State private var menu: MenuTarget?
   @State private var toast: Toast.Message?
 
-  // From the downloaded records, so it is right as soon as a download ends.
+  // From the songs whose files are here, read again as soon as a download
+  // ends.
   private var missingTrackCount: Int {
     songs.filter { !downloadedIds.contains($0.playbackID) }.count
   }
 
-  private var downloadState: DownloadControl.State {
+  private func downloadState(notice: PlaylistSync.Notice?) -> DownloadControl.State {
     let status = downloads.status(collectionId: collectionId)
     if case .downloading(let percent) = status {
       return notice == .updating ? .updating(percent: percent) : .downloading(percent: percent)
@@ -107,7 +107,17 @@ struct CollectionDetailView: View {
       here: downloadedIds, status: downloads.status(collectionId: collectionId))
   }
 
+  /// What shows in place of the tracks when there are none: the playlist's
+  /// own text when the server lists it empty, "Not available offline" when
+  /// none are on the watch and the server could not be asked.
+  private var emptyText: String? {
+    if isUnavailable { return CollectionSongs.unavailableText }
+    if let playlist, playlist.isListed, songs.isEmpty { return playlist.emptyText }
+    return nil
+  }
+
   var body: some View {
+    let notice = notice
     ScrollView {
       VStack(spacing: 6) {
         VStack(spacing: 2) {
@@ -145,14 +155,17 @@ struct CollectionDetailView: View {
           )
           .accessibilityLabel("Shuffle")
         }
-        .id(Anchor.actions)
+        // Nothing to play until the songs are here.
+        .opacity(songs.isEmpty ? 0.6 : 1)
+        .disabled(songs.isEmpty)
+        .debugAnchor("actions")
 
         if let playlist, case .differs(let drift) = notice {
           updateRow(drift, of: playlist)
         }
 
         DownloadControl(
-          state: downloadState,
+          state: downloadState(notice: notice),
           onDownload: {
             Task {
               if let text = await onDownload() { toast = Toast.Message(text: text) }
@@ -162,14 +175,12 @@ struct CollectionDetailView: View {
             downloads.cancel(collectionId: collectionId)
             if playlist != nil { PlaylistSync.shared.stop(collectionId) }
           },
-          onRemove: {
-            onRemove()
-            downloaded = false
-            downloadedIds = []
-          })
+          onRemove: onRemove)
 
-        if let playlist, playlist.isListed, songs.isEmpty {
-          Text(playlist.emptyText)
+        if isLoading {
+          StateView(kind: .loading).padding(.top, 4)
+        } else if let emptyText {
+          Text(emptyText)
             .font(.meta)
             .foregroundStyle(Dusk.secondary)
             .padding(.top, 8)
@@ -182,9 +193,7 @@ struct CollectionDetailView: View {
     }
     .background { backdrop }
     #if DEBUG
-      .modifier(
-        DebugScroll(
-          variable: "FLO_DEBUG_DETAIL_SCROLL", position: .top, anchor: Anchor.init(rawValue:)))
+      .modifier(DebugScroll(variable: "FLO_DEBUG_DETAIL_SCROLL", position: .top))
     #endif
     .navigationDestination(item: $openedAlbum) { WatchAlbumDetailView(album: $0) }
     .navigationDestination(item: $openedArtist) { WatchArtistDetailView(artist: $0) }
@@ -197,7 +206,9 @@ struct CollectionDetailView: View {
     .onReceive(downloads.downloadFinished.merge(with: downloads.songsRemoved)) { id in
       if id == collectionId { refreshDownloadState() }
     }
-    // An emptied playlist's update takes its whole download.
+    // Sent only when a removal went through: Remove Download, or an emptied
+    // playlist's update taking its whole download. One that failed kept the
+    // records, and with them the state shown.
     .onReceive(downloads.downloadsRemoved) { refreshDownloadState() }
   }
 
@@ -222,22 +233,17 @@ struct CollectionDetailView: View {
   }
 
   private var tracks: some View {
-    // By position: a playlist can hold a song twice.
-    PlatterStack(songs, hairlineInset: TrackRowView.textInset) { index, song in
-      TrackRowView(
-        trackNumber: trackNumber(index, song),
-        title: song.title,
-        artist: song.artist == artist ? "" : song.artist,
-        isPlaying: playerViewModel.isCurrent(song),
-        tint: tint,
-        idleBackground: .clear,
-        onHold: {
-          menu = .song(song, context: title, isFromPlaylist: playable().isPlaylist)
-        }
-      ) {
+    TrackRows(
+      songs: songs, playingId: playerViewModel.nowPlayingId, artist: artist, tint: tint,
+      context: title, trackNumber: trackNumber,
+      onHold: { song, context in
+        menu = .song(song, context: context, isFromPlaylist: playable().isPlaylist)
+      },
+      play: { index in
         if playerViewModel.playItem(item: playable(), startingAt: index) { showPlayer() }
       }
-    }
+    )
+    .equatable()
   }
 
   private var backdrop: some View {
@@ -259,6 +265,46 @@ struct CollectionDetailView: View {
 
   private func refreshDownloadState() {
     downloaded = DownloadStore.checkIfAlbumDownloaded(albumID: collectionId)
-    downloadedIds = DownloadStore.downloadedMediaFileIds(collectionId: collectionId)
+    downloadedIds = DownloadStore.storedMediaFileIds(collectionId: collectionId)
+  }
+}
+
+/// The tracks on one platter, by position: a playlist can hold a song twice.
+/// Equal while what the rows show is unchanged, so a download's progress or
+/// a message from the iPhone leaves a long list alone.
+private struct TrackRows: View, Equatable {
+  let songs: [Song]
+  /// The id `PlayerViewModel.isCurrent` compares.
+  let playingId: String?
+  /// The tracks' artist line is left out where it repeats this one.
+  let artist: String
+  let tint: Color
+  /// The collection's title, which the song menu names.
+  let context: String
+  let trackNumber: (_ index: Int, _ song: Song) -> Int
+  let onHold: (_ song: Song, _ context: String) -> Void
+  let play: (_ index: Int) -> Void
+
+  // The closures are left out: the track numbers follow from the songs, and
+  // the actions read what they need when they run.
+  static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.songs == rhs.songs && lhs.playingId == rhs.playingId && lhs.artist == rhs.artist
+      && lhs.tint == rhs.tint && lhs.context == rhs.context
+  }
+
+  var body: some View {
+    PlatterStack(songs, hairlineInset: TrackRowView.textInset) { index, song in
+      TrackRowView(
+        trackNumber: trackNumber(index, song),
+        title: song.title,
+        artist: song.artist == artist ? "" : song.artist,
+        isPlaying: song.playbackID == playingId,
+        tint: tint,
+        idleBackground: .clear,
+        onHold: { onHold(song, context) }
+      ) {
+        play(index)
+      }
+    }
   }
 }

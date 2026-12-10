@@ -109,7 +109,6 @@ struct Album: Codable, Hashable, Identifiable, Playable {
     self.albumArtist = "Various Artists"
     self.artist = "Various Artists"
     self.songs = playlist.songs
-    self.genre = "\(playlist.comment) by \(playlist.ownerName)"
     self.minYear = 0
     self.isPlaylist = true
   }

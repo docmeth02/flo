@@ -133,9 +133,7 @@ final class PlaybackReporter {
     guard ConnectivityMonitor.shared.canReachServer else { return }
 
     Task {
-      if (try? await ScrobbleAPI.shared.scrobbleToBuiltinEndpoint(
-        submission: false, songId: payload.songId, time: payload.listenTime)) != nil
-      {
+      if (try? await ScrobbleAPI.shared.nowPlaying(songId: payload.songId)) != nil {
         debugLog("scrobble delivered: \(payload.songId) submission=false")
       }
     }

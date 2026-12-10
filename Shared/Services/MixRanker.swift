@@ -209,6 +209,8 @@ struct MixRanker {
     let lifetimePlays: [Int]
     let songWeights: [Double]
     let heardAt: [Date?]
+    /// The latest listen without the skips, for the reasons.
+    let playedAt: [Date?]
   }
 
   /// What the scoring knows of the artists, albums, genres and eras.
@@ -326,6 +328,7 @@ struct MixRanker {
     var lifetimePlays = [Int](repeating: 0, count: library.count)
     var songWeights = [Double](repeating: 0, count: library.count)
     var heardAt = [Date?](repeating: nil, count: library.count)
+    var playedAt = [Date?](repeating: nil, count: library.count)
 
     for i in library.indices {
       let song = library[i]
@@ -363,6 +366,9 @@ struct MixRanker {
         [aggregate?.lastPlayAt, input.journal.lastHeardAt[ids[i]], input.pendingPlays[ids[i]]]
         .compactMap { $0 }.max()
       heardAt[i] = heard
+      playedAt[i] =
+        [aggregate?.lastPlayAt, input.journal.lastPlayedAt[ids[i]], input.pendingPlays[ids[i]]]
+        .compactMap { $0 }.max()
       if let heard, now.timeIntervalSince(heard) < cfg.titleCooldownWindow {
         titles.noteHeard(i, at: heard)
       }
@@ -377,7 +383,7 @@ struct MixRanker {
       artists: artists, albumPrior: albumPrior, genrePrior: genrePrior, eraPrior: eraPrior,
       genreArtists: genreArtists, favouredArtists: favouredArtists, artistIds: artistIds,
       seedArtist: seedArtist, lifetimePlays: lifetimePlays, songWeights: songWeights,
-      heardAt: heardAt)
+      heardAt: heardAt, playedAt: playedAt)
   }
 
   /// Skip load per song, and per artist the songs skipped and their load,
@@ -817,7 +823,7 @@ struct MixRanker {
           songPlays: input.recentPlays[scan.ids[c.index]] ?? 0,
           artistPlays: artistRecentPlays[artistKey] ?? 0, topArtist: artistKey == topArtist,
           lifetimePlays: scan.lifetimePlays[c.index], artist: song.artist, album: song.albumName,
-          lastHeard: scan.heardAt[c.index], now: input.now))
+          lastHeard: scan.playedAt[c.index], now: input.now))
       return MixRecord.Pick(
         slot: item.slot == .explore ? "explore" : "preferred", songId: scan.ids[c.index],
         title: song.title, artist: song.artist, why: why,
