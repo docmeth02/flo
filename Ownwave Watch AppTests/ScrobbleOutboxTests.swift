@@ -468,6 +468,48 @@ final class ScrobbleOutboxTests: XCTestCase {
     }
   }
 
+  /// Only an HTTP answer the lookup cannot use sends the listen anyway; a
+  /// failure on the way there, a TLS one included, keeps it.
+  func testALookupSendsOnlyAfterAnAnswerItCannotUse() async {
+    let undecodable = AFError.responseSerializationFailed(
+      reason: .decodingFailed(
+        error: DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "x"))))
+    let cases: [(Error, sends: Bool)] = [
+      (AFError.sessionTaskFailed(error: URLError(.secureConnectionFailed)), false),
+      (AFError.sessionTaskFailed(error: URLError(.serverCertificateUntrusted)), false),
+      (URLError(.badServerResponse), false),
+      (AFError.explicitlyCancelled, false),
+      (AFError.responseValidationFailed(reason: .unacceptableStatusCode(code: 500)), true),
+      (undecodable, true),
+    ]
+    for (n, (failure, sendsAnyway)) in cases.enumerated() {
+      XCTAssertEqual(ScrobbleQueueManager.lookupGotAnswer(failure), sendsAnyway, "\(failure)")
+      let song = "rule-\(n)"
+      outbox.enqueue(payload(song))
+      await settle()
+      await answer(sends.count - 1, .failure(URLError(.timedOut)))
+      let tried = sends.count
+
+      lookupFailure = failure
+      triggers.send()
+      await settle()
+      XCTAssertEqual(sends.count, sendsAnyway ? tried + 1 : tried, "\(failure)")
+      if sendsAnyway {
+        XCTAssertTrue(
+          RequestLog.shared.entries.contains {
+            $0.text.contains("scrobble \(song) sent again, the play log could not be read")
+          }, "\(failure)")
+        await answer(sends.count - 1, .success(()))
+      } else {
+        lookupFailure = nil
+        triggers.send()
+        await settle()
+        await answer(sends.count - 1, .success(()))
+      }
+      XCTAssertTrue(storedRows.isEmpty, "\(failure)")
+    }
+  }
+
   /// A log that answers unreadably does not hold the outbox: the listen goes
   /// out after all, and stays in doubt while its fate is unknown.
   func testAnUnreadableLogSendsTheListenAnyway() async {
