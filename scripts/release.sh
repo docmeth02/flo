@@ -23,6 +23,7 @@ fail() { echo "release: $*" >&2; exit 1; }
 
 git diff --quiet && git diff --cached --quiet || fail "the working tree has changes"
 branch=$(git branch --show-current)
+head=$(git rev-parse HEAD)
 $dry_run || [[ "$branch" == main ]] || fail "release from main, not $branch"
 
 env_file="$HOME/.appstoreconnect/flo-release.env"
@@ -95,12 +96,27 @@ if $dry_run; then
 fi
 
 echo "release: uploading"
+# A failed upload takes the bump back like any failure. The export can still
+# fail after App Store Connect took the build (a timeout while it waits for
+# the answer): the number is then taken there, and the next run, which counts
+# up from the same one, is refused at the upload after its tests and archive. Before running again, set every
+# CURRENT_PROJECT_VERSION to the number that went up and commit that by hand,
+# so the next run uploads the one after it.
 xcodebuild -exportArchive -archivePath "$work/ownwave.xcarchive" \
   -exportOptionsPlist scripts/export.plist -exportPath "$work/export" "${auth[@]}" \
   >"$log" 2>&1 || fail "upload failed, see $log"
 # Build $build is on App Store Connect now; its number must stay taken.
 bumped=false
 
+# The tree must still be the one built: the same branch and commit, and no
+# change but the bump. A change made during the run is neither committed with
+# the bump nor taken back.
+[[ $(git branch --show-current) == "$branch" && $(git rev-parse HEAD) == "$head" ]] \
+  && git diff --cached --quiet && git diff --quiet -- . ":(exclude)$project" \
+  && git show "HEAD:$project" \
+    | sed "s/CURRENT_PROJECT_VERSION = $current;/CURRENT_PROJECT_VERSION = $build;/" \
+    | cmp -s - "$project" \
+  || fail "build $build uploaded, but the tree changed during the run; commit the bump by hand"
 git commit -q -m "bump build number to $build" -- "$project" \
   || fail "build $build uploaded, commit the bump by hand"
 echo "release: build $build uploaded and committed"
