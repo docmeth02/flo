@@ -162,7 +162,7 @@ final class PlaybackJournal {
           NSPredicate(
             format: "timestamp == nil OR timestamp < %@ OR accountKey == nil", cutoff as NSDate))
       }
-      debugLog("journal: pruned \(removed) rows")
+      debugLog("journal: pruned \(removed ?? 0) rows")
     }
   }
 
