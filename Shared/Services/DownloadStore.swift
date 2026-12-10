@@ -414,6 +414,8 @@ enum DownloadStore {
       entity: PlaylistEntity.self, key: \PlaylistEntity.id, value: id
     ).forEach(context.delete)
     guard CoreDataManager.shared.saveRecord() else {
+      // The files are gone all the same, which the screens must show.
+      DownloadSession.shared.downloadsRemoved.send()
       return completion(.failure(RemovalError.notSaved))
     }
     setRepeats(nil, of: id)
