@@ -497,6 +497,30 @@ final class ScrobbleOutboxTests: XCTestCase {
     XCTAssertEqual(sends.map(\.songId), ["a", "a"])
   }
 
+  /// A delivered row loses its mark only once its receipt is on disk: with
+  /// the receipts file unwritable the row stays marked and is looked up after
+  /// a relaunch instead of being sent blind.
+  func testAMarkOutlivesAReceiptThatWasNotWritten() async throws {
+    try FileManager.default.createDirectory(at: receiptsURL, withIntermediateDirectories: true)
+    makeOutbox()
+    let listen = payload("a")
+    outbox.enqueue(listen)
+    await settle()
+    store.failSaves = true
+    await answer(0, .success(()))
+    let row = try XCTUnwrap(storedRows.first)
+    XCTAssertTrue(isMarked(row))
+
+    store.failSaves = false
+    makeOutbox()
+    serverLog = [logged(listen)]
+    triggers.send()
+    await settle()
+    XCTAssertEqual(lookups, [window(listen)])
+    XCTAssertEqual(sends.count, 1)
+    XCTAssertTrue(storedRows.isEmpty)
+  }
+
   func testPermanentFailureDropsAnUnansweredListen() async {
     outbox.enqueue(payload("a"))
     await settle()
