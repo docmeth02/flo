@@ -490,9 +490,6 @@ extension CarPlayController {
         }
       }
       .store(in: &subscriptions)
-    session.downloadsRemoved
-      .sink { albums.fetchDownloadedAlbums() }
-      .store(in: &subscriptions)
     // The rows of the albums downloading, by id, for their progress.
     var downloading: [String: CPListItem] = [:]
     session.$jobs
