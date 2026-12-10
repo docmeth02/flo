@@ -182,6 +182,18 @@ final class PlaybackRulesTests: XCTestCase {
     }
   }
 
+  /// A launch restores a stored queue, clears what is left of none or of a
+  /// station, and leaves a queue it could not read for a later launch.
+  func testLaunchKeepsAQueueItCouldNotRead() {
+    typealias Player = PlayerViewModel
+    XCTAssertEqual(Player.storedQueue(rows: 5, isRadio: false, volatileStore: false), .restore)
+    XCTAssertEqual(Player.storedQueue(rows: 0, isRadio: false, volatileStore: false), .clear)
+    XCTAssertEqual(Player.storedQueue(rows: 1, isRadio: true, volatileStore: false), .clear)
+    XCTAssertEqual(Player.storedQueue(rows: nil, isRadio: false, volatileStore: false), .keep)
+    XCTAssertEqual(Player.storedQueue(rows: 0, isRadio: false, volatileStore: true), .keep)
+    XCTAssertEqual(Player.storedQueue(rows: 5, isRadio: false, volatileStore: true), .keep)
+  }
+
   /// The watch keeps a start through its output setup's interruptions, a
   /// bounded number of times; the phone pauses on every interruption.
   func testInterruptionKeepsOnlyAWatchStartUnderWay() {

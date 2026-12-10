@@ -20,19 +20,16 @@ class PlaybackService {
     injectedContext = context
   }
 
-  /// The queue in play order. A queue stored before the position attribute
-  /// existed has every position at 0, but its batch insert assigned primary
-  /// keys in queue order, so they break the tie.
+  /// The queue in play order, empty when it cannot be read.
   func getQueue() -> [QueueEntity] {
-    let request = QueueEntity.fetchRequest()
-    return ((try? context.fetch(request)) ?? []).sorted { a, b in
-      a.position != b.position ? a.position < b.position : Self.primaryKey(a) < Self.primaryKey(b)
-    }
+    (try? fetchQueue()) ?? []
   }
 
-  private static func primaryKey(_ entity: QueueEntity) -> Int {
-    // Permanent object IDs end in "p<primary key>".
-    Int(entity.objectID.uriRepresentation().lastPathComponent.dropFirst()) ?? .max
+  /// The queue in play order. `store(order:)` numbers every row it saves.
+  func fetchQueue() throws -> [QueueEntity] {
+    let request = QueueEntity.fetchRequest()
+    request.sortDescriptors = [NSSortDescriptor(key: "position", ascending: true)]
+    return try context.fetch(request)
   }
 
   func clearQueue() {
@@ -74,7 +71,7 @@ class PlaybackService {
       return true
     } catch {
       context.rollback()
-      debugLog("Failed to store the queue: \(error.localizedDescription)")
+      RequestLog.shared.trace("queue not saved: \(error.localizedDescription)")
       return false
     }
   }

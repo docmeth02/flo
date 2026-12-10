@@ -248,7 +248,14 @@ class PlayerViewModel: ObservableObject {
         self.precacheUpcoming()
       }
 
-    let lastPlayData = PlaybackService.shared.getQueue()
+    let storedRows: [QueueEntity]?
+    do {
+      storedRows = try PlaybackService.shared.fetchQueue()
+    } catch {
+      RequestLog.shared.note("queue not read: \(error.localizedDescription)")
+      storedRows = nil
+    }
+    let lastPlayData = storedRows ?? []
     // The index is stored just after the queue: a kill in between can leave
     // the index of a longer queue, with the position and listening time of
     // its song. The queue is kept and restored at its last song, from the
@@ -266,7 +273,11 @@ class PlayerViewModel: ObservableObject {
     // not something to resume at launch.
     let isRadioQueue = lastPlayData.first?.isLiveRadio ?? false
 
-    if !lastPlayData.isEmpty && !isRadioQueue {
+    switch Self.storedQueue(
+      rows: storedRows?.count, isRadio: isRadioQueue,
+      volatileStore: CoreDataManager.shared.isUsingVolatileStore)
+    {
+    case .restore:
       self.progress = UserDefaultsManager.nowPlayingProgress
       self.playbackMode = UserDefaultsManager.playbackMode
       // A queue shuffled in the player goes on in the order it was heard in;
@@ -285,11 +296,15 @@ class PlayerViewModel: ObservableObject {
       debugLog(
         "restored \(self.nowPlaying?.id ?? "") qualified=\(self.hasQualified) "
           + "listened=\(Int(self.secondsListened))s")
-    } else {
+    case .clear:
       UserDefaultsManager.removeObject(key: UserDefaultsKeys.queueActiveIdx)
       UserDefaultsManager.removeObject(key: UserDefaultsKeys.nowPlayingProgress)
+      UserDefaultsManager.nowPlayingQualified = false
+      UserDefaultsManager.nowPlayingListened = 0
       UserDefaults.standard.removeObject(forKey: Self.shuffleOrderKey)
       PlaybackService.shared.clearQueue()
+    case .keep:
+      break
     }
 
     self.setupRemoteCommandCenter()
@@ -316,6 +331,24 @@ class PlayerViewModel: ObservableObject {
     #if DEBUG
       runDebugLaunchActions()
     #endif
+  }
+
+  /// What a launch does with the stored queue and its position, shuffle
+  /// order and listening, kept apart in the defaults.
+  enum StoredQueue: Equatable {
+    case restore
+    /// There is none, or it is a station, which is not resumed.
+    case clear
+    /// It could not be read (a failed fetch, or the memory store the app
+    /// falls back to when its store cannot be opened); it waits untouched
+    /// for a launch that can read it.
+    case keep
+  }
+
+  /// `rows` is nil when the fetch failed.
+  static func storedQueue(rows: Int?, isRadio: Bool, volatileStore: Bool) -> StoredQueue {
+    guard let rows, !volatileStore else { return .keep }
+    return rows > 0 && !isRadio ? .restore : .clear
   }
 
   /// Stops playback and forgets the queue; its songs belong to the account
