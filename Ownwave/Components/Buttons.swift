@@ -5,8 +5,8 @@
 
 import SwiftUI
 
-/// A filled capsule with an ink label: Play Something, Play, Sign in. The
-/// fill is the palette's unless a cover tint is given.
+/// A filled capsule with an ink label: Play, Resume or Pause, Update, Sign
+/// in. The fill is the palette's unless a cover tint is given.
 struct FillButtonStyle: ButtonStyle {
   var tint: Color?
   var height: CGFloat = 52
@@ -28,8 +28,8 @@ struct FillButtonStyle: ButtonStyle {
   }
 }
 
-/// A capsule on the platter color with a text-colored label: Shuffle, Top
-/// Songs, Artist Radio.
+/// A capsule on the platter color with a text-colored label: Shuffle in a
+/// wide column, Try Again, Add Songs.
 struct PlatterButtonStyle: ButtonStyle {
   var height: CGFloat = 52
 
@@ -87,9 +87,10 @@ extension View {
   }
 }
 
-/// The gear that opens Settings, on a tab root's title row. Home always has
-/// it; the other roots only under the bar at the top of a regular width
-/// window, where the sidebar's server card is out of sight.
+/// The gear that opens Settings, on a tab root's title row. Home has it
+/// wherever its header shows; the other roots only under the bar at the top
+/// of a regular width window, where the sidebar's server card is out of
+/// sight.
 struct SettingsButton: View {
   var onlyUnderTopBar = false
 
