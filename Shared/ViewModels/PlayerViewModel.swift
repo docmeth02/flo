@@ -522,12 +522,8 @@ class PlayerViewModel: ObservableObject {
         self.progress = 0.0
       }
 
-      // The observer also fires on seeks and rate changes. Count only small
-      // forward steps while playing; a seek jumps further or backwards.
       let step = currentTime - self.lastObservedTime
-      // Ticks arrive every second; a larger step is a seek, or a stall whose
-      // time was not heard either way.
-      if isRunning, step > 0, step <= 3 {
+      if Self.countsAsListening(step: step, isRunning: isRunning) {
         // A song handed over counts on the other device from there on.
         if !self.isHandedOff {
           self.secondsListened += step
@@ -572,6 +568,20 @@ class PlayerViewModel: ObservableObject {
   /// end (AVPlayerItemDidPlayToEndTime).
   static func tickEndsSong(at time: Double, duration: Double, isRunning: Bool) -> Bool {
     isRunning && duration.isFinite && duration > 0 && time >= duration
+  }
+
+  /// Whether the step from the last observer tick was heard. The observer
+  /// also fires on seeks and rate changes, so only small forward steps while
+  /// playing count; ticks arrive every second, and a larger step is a seek,
+  /// or a stall whose time was not heard either way.
+  static func countsAsListening(step: Double, isRunning: Bool) -> Bool {
+    isRunning && step > 0 && step <= 3
+  }
+
+  /// Navidrome's rule: a play counts after half the song or four minutes of
+  /// listening, whichever comes first; a stream without a length never does.
+  static func qualifies(listened: Double, duration: Double) -> Bool {
+    duration.isFinite && duration > 0 && listened >= min(0.5 * duration, 240)
   }
 
   /// A song heard to its end was accepted, also when qualification did not

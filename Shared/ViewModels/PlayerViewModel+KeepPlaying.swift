@@ -36,13 +36,12 @@ extension PlayerViewModel {
     anchorGenres = []
   }
 
-  /// Navidrome's rule: a play counts after half the song or four minutes of
-  /// listening, whichever comes first; seeking ahead does not count. Runs
+  /// Counts the song once it `qualifies`; seeking ahead does not count. Runs
   /// on main: journal writes stay on the view context's queue and the
   /// submission is asynchronous inside the service.
   func qualifyIfDue() {
-    guard !hasQualified, let song = nowPlaying, totalDuration.isFinite,
-      totalDuration > 0, secondsListened >= min(0.5 * totalDuration, 240)
+    guard !hasQualified, let song = nowPlaying,
+      Self.qualifies(listened: secondsListened, duration: totalDuration)
     else { return }
     hasQualified = true
     UserDefaultsManager.nowPlayingQualified = true
