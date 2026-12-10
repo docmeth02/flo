@@ -514,11 +514,14 @@ extension PlayerViewModel {
     // Paused, the dead item is dropped so that Play loads the song again where
     // it was; its status may still read ready, which play() would otherwise
     // trust. A song that never got going is asked for once more: the server
-    // rejects a decision's token after a rescan touched the file.
+    // rejects a decision's token after a rescan touched the file. Each such
+    // break is a stream that died, not a failed reload, so Play reloads it
+    // again rather than moving on.
     if remoteSong, !isPlaying {
       pendingStartPosition = resumePosition
       detachItem()
       isMediaFailed = true
+      reloadedFailedTrackId = nil
       return
     }
     if remoteSong, lastObservedTime <= 5, restartedTrackId != trackId {
