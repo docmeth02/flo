@@ -51,7 +51,7 @@ enum CollectionDownload {
       !DownloadStore.downloadedMediaFileIds(collectionId: playlist.id).isEmpty
     {
       switch await PlaylistSync.shared.update(playlist, by: .download) {
-      case .started: return .ready
+      case .started, .kept: return .ready
       case .updated, .upToDate: return .downloaded
       case .empty:
         // Nothing is wanted now: a song that failed has nothing to retry.
