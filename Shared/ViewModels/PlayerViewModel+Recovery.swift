@@ -436,7 +436,8 @@ extension PlayerViewModel {
       .publisher(for: .AVPlayerItemDidPlayToEndTime, object: item)
       .receive(on: DispatchQueue.main)
       .sink { [weak self, weak item] _ in
-        guard let self else { return }
+        // A late end of a replaced item must not end the new one's song.
+        guard let self, let item, item === self.playerItem else { return }
         // A transcode whose encoder died ends cleanly, far short of the song.
         if self.currentSourceIsTranscoded, self.totalDuration.isFinite,
           self.lastObservedTime < self.totalDuration - 10
