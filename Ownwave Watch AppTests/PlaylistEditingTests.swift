@@ -37,19 +37,6 @@ final class PlaylistEditingTests: XCTestCase {
       "playlistId=p&name=Only")
   }
 
-  /// Leaving duplicates out drops what the playlist holds and what the
-  /// songs on their way name twice, by the id a song plays under.
-  func testNewSongsLeaveOutWhatIsThere() {
-    let existing = [Song.fixture("pl:p:m1", mediaFileId: "m1"), Song.fixture("m2")]
-    let incoming = [
-      Song.fixture("m3"), Song.fixture("row", mediaFileId: "m1"), Song.fixture("m2"),
-      Song.fixture("m3"), Song.fixture("m4"),
-    ]
-    XCTAssertEqual(
-      Playlist.newSongs(in: incoming, notIn: existing).map(\.playbackID), ["m3", "m4"])
-    XCTAssertTrue(Playlist.newSongs(in: existing, notIn: existing).isEmpty)
-  }
-
   /// A downloaded playlist plays a song as often as it lists it.
   func testADownloadKeepsASongItHoldsTwice() {
     let rows = ["a", "b", "x"].map { Song.fixture("pl:p:\($0)", mediaFileId: $0) }

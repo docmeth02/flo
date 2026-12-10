@@ -246,7 +246,7 @@ struct CollectionActions: View {
   }
 
   private func refreshDownloadState() {
-    downloadedIds = DownloadStore.downloadedMediaFileIds(collectionId: collection.id)
+    downloadedIds = DownloadStore.storedMediaFileIds(collectionId: collection.id)
   }
 }
 

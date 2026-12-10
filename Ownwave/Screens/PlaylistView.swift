@@ -269,7 +269,7 @@ struct PlaylistView: View {
     let id = playlist.id
     stored =
       DownloadStore.hasRecord(collectionId: id)
-      ? DownloadStore.downloadedMediaFileIds(collectionId: id) : nil
+      ? DownloadStore.storedMediaFileIds(collectionId: id) : nil
     leaveIfGone()
   }
 

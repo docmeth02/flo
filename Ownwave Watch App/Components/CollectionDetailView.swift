@@ -264,7 +264,7 @@ struct CollectionDetailView: View {
 
   private func refreshDownloadState() {
     downloaded = DownloadStore.checkIfAlbumDownloaded(albumID: collectionId)
-    downloadedIds = DownloadStore.downloadedMediaFileIds(collectionId: collectionId)
+    downloadedIds = DownloadStore.storedMediaFileIds(collectionId: collectionId)
   }
 }
 
