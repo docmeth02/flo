@@ -85,24 +85,6 @@ class LocalFileManager {
     try? file.setResourceValues(values)
   }
 
-  /// Downloads saved before they were kept out of the backup, off the main
-  /// thread.
-  func excludeDownloadsFromBackup() {
-    Task.detached(priority: .utility) { self.excludeMediaFromBackup() }
-  }
-
-  private func excludeMediaFromBackup() {
-    let key = URLResourceKey.isExcludedFromBackupKey
-    guard
-      let enumerator = fileManager.enumerator(
-        at: fileURL(for: Self.mediaFolder), includingPropertiesForKeys: [key])
-    else { return }
-    for case let file as URL in enumerator
-    where (try? file.resourceValues(forKeys: [key]))?.isExcludedFromBackup != true {
-      excludeFromBackup(file)
-    }
-  }
-
   func deleteDownloadedAlbums(completion: @escaping (Result<Void, Error>) -> Void) {
     let folderURL = fileURL(for: Self.mediaFolder)
     do {
