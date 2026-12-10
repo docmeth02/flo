@@ -201,7 +201,7 @@ extension CarPlayController {
   private func likedSongsRow(offline: Bool) -> CPListItem {
     let detail =
       offline
-      ? "\(playableLikedSongs(offline: true).count) downloaded"
+      ? "\(DownloadStore.playableNow(app.likedSongs).count) downloaded"
       : counted(app.likedSongs.count, "song")
     let item = CPListItem(
       text: "Liked Songs", detailText: detail,
@@ -433,7 +433,7 @@ extension CarPlayController {
     var room = CPListTemplate.maximumItemCount
     var sections: [CPListSection] = []
     if !songs.isEmpty {
-      let playable = playableLikedSongs(offline: !ConnectivityMonitor.shared.canReachServer)
+      let playable = DownloadStore.playableNow(songs)
       let shuffle = CPListItem(
         text: "Shuffle Liked Songs", detailText: counted(playable.count, "song"),
         image: images.tile("shuffle", size: size))
@@ -466,14 +466,6 @@ extension CarPlayController {
     return sections
   }
 
-  /// The liked songs that play: offline only the ones on the phone.
-  private func playableLikedSongs(offline: Bool) -> [Song] {
-    let songs = app.likedSongs
-    guard offline else { return songs }
-    let local = DownloadStore.localMediaFileIds()
-    return songs.filter { local.contains($0.playbackID) }
-  }
-
   // MARK: - Downloads
 
   func downloadsTab() -> TabScreen {
@@ -489,9 +481,6 @@ extension CarPlayController {
           albums.fetchDownloadedAlbums()
         }
       }
-      .store(in: &subscriptions)
-    session.downloadsRemoved
-      .sink { albums.fetchDownloadedAlbums() }
       .store(in: &subscriptions)
     // The rows of the albums downloading, by id, for their progress.
     var downloading: [String: CPListItem] = [:]

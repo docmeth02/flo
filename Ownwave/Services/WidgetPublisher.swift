@@ -4,6 +4,7 @@
 //
 
 import Combine
+import ImageIO
 import UIKit
 import WidgetKit
 
@@ -30,10 +31,14 @@ import WidgetKit
       .map { index, queue in queue.indices.contains(index) ? queue[index].id : nil }
       .removeDuplicates()
     // A new song may change the albums played last; that list comes back
-    // through recentAlbums.
-    changes = song.combineLatest(app.albums.$recentAlbums, app.auth.$isLoggedIn)
-      .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
-      .sink { [weak self] songId, _, _ in self?.publish(songChanged: songId) }
+    // through recentAlbums. It is read before the first publish, which would
+    // otherwise save an empty list over the widgets' and remove its covers.
+    Task { [weak self] in
+      await app.albums.loadRecentAlbums()
+      self?.changes = song.combineLatest(app.albums.$recentAlbums, app.auth.$isLoggedIn)
+        .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
+        .sink { [weak self] songId, _, _ in self?.publish(songChanged: songId) }
+    }
     // Without waiting for the debounce: a quit right after a logout must not
     // leave the account in the widgets.
     AppModel.onLogout {
@@ -141,15 +146,16 @@ import WidgetKit
     }
   }
 
+  /// No cover file, or one a failed or cut write left that cannot be read.
   private static func coverMissing(_ albumId: String) -> Bool {
     guard let url = WidgetSnapshot.coverURL(albumId: albumId) else { return false }
-    return !FileManager.default.fileExists(atPath: url.path)
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return true }
+    return CGImageSourceGetStatus(source) != .statusComplete
   }
 
   /// A small JPEG of the album's cover, fetched when the app has none yet.
   private static func writeCover(_ albumId: String) async {
-    guard let target = WidgetSnapshot.coverURL(albumId: albumId),
-      !FileManager.default.fileExists(atPath: target.path)
+    guard let target = WidgetSnapshot.coverURL(albumId: albumId), coverMissing(albumId)
     else { return }
     guard let source = await CoverTint.coverFile(albumId: albumId) else { return }
     let pixels = coverPixels

@@ -58,8 +58,7 @@ class LocalFileManager {
   /// there unless `forceOverride` is false. Every caller hands over a file
   /// of its own, so one that cannot be moved is removed. Everything moved
   /// here can be fetched again, so it stays out of the device's backup.
-  @discardableResult
-  func moveFile(source: URL, target: URL, forceOverride: Bool = true) throws -> URL {
+  func moveFile(source: URL, target: URL, forceOverride: Bool = true) throws {
     do {
       try fileManager.createDirectory(
         at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -75,7 +74,6 @@ class LocalFileManager {
       [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
       ofItemAtPath: target.path)
     excludeFromBackup(target)
-    return target
   }
 
   func excludeFromBackup(_ file: URL) {

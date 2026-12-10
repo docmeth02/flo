@@ -48,6 +48,8 @@ import WatchConnectivity
   private lazy var session = WCSession.default
   private let receiver = Receiver()
   private var signInDeadline: Task<Void, Never>?
+  /// Transfers `cancel(_:)` ended whose finish has not come yet.
+  private var cancelledTransfers: [WCSessionFileTransfer] = []
 
   /// A watch that fails to sign in after the wrist went down cannot say so.
   private static let signInTimeout: Duration = .seconds(60)
@@ -225,12 +227,13 @@ import WatchConnectivity
   }
 
   /// Hands a song or cover in the outbox to the watch; `WatchSend` only
-  /// calls this while `canTransfer`.
-  func transfer(_ file: URL, _ info: Link.FileInfo) {
-    guard canTransfer else { return }
+  /// calls this while `canTransfer`. False when it was not handed over.
+  func transfer(_ file: URL, _ info: Link.FileInfo) -> Bool {
+    guard canTransfer else { return false }
     session.transferFile(file, metadata: Link.encode(info))
     RequestLog.shared.note(
       "watch link: transfer \(info.kind) \(info.song?.title ?? info.album.name)")
+    return true
   }
 
   /// Recomputes a send's progress: its songs count once downloaded and once
@@ -268,9 +271,16 @@ import WatchConnectivity
     WatchSend.shared.cancel(collectionId)
     for transfer in session.outstandingFileTransfers
     where Self.info(of: transfer)?.collectionId == collectionId {
-      transfer.cancel()
+      cancel(transfer)
     }
     sends.removeAll { $0.id == collectionId }
+  }
+
+  /// A transfer this app ends; its finish, which may come after the album
+  /// was sent again, is no failure of that send.
+  private func cancel(_ transfer: WCSessionFileTransfer) {
+    cancelledTransfers.append(transfer)
+    transfer.cancel()
   }
 
   private static func songs(of sends: [Send]) -> [String: Int] {
@@ -288,7 +298,7 @@ import WatchConnectivity
 
   private func cancelSends() {
     WatchSend.shared.cancelAll()
-    session.outstandingFileTransfers.forEach { $0.cancel() }
+    session.outstandingFileTransfers.forEach(cancel)
     sends = []
   }
 
@@ -316,9 +326,13 @@ import WatchConnectivity
     // Empty after a switch to another watch, which must not inherit the old one's.
     watch = Link.decode(Link.WatchState.self, from: session.receivedApplicationContext)
     updateWatch()
+    resumeSends()
+  }
+
+  /// Sends of an earlier launch, or of a job file `WatchSend` could read only
+  /// later, go on: downloads here, transfers with the system.
+  func resumeSends() {
     WatchSend.shared.handOver()
-    // Sends of an earlier launch go on: downloads here, transfers with the
-    // system.
     let albums = WatchSend.shared.albums + outgoing.filter { $0.kind == .song }.map(\.album)
     for album in albums where !sends.contains(where: { $0.id == album.id }) {
       let songs =
@@ -348,6 +362,12 @@ import WatchConnectivity
   }
 
   fileprivate func transferFinished(_ transfer: WCSessionFileTransfer, error: Error?) {
+    // Its outbox copy went with the send it belonged to; the file there now
+    // may be a new send's.
+    if let index = cancelledTransfers.firstIndex(where: { $0 === transfer }) {
+      cancelledTransfers.remove(at: index)
+      return
+    }
     let info = Self.info(of: transfer)
     WatchSend.shared.delivered(transfer.file.fileURL)
     // A cover is a nicety; the songs decide.
