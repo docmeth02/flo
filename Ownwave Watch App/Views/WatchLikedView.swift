@@ -18,6 +18,7 @@ struct WatchLikedView: View {
   @State private var openedAlbum: Album?
   @State private var openedArtist: Artist?
   @State private var menu: MenuTarget?
+  @State private var toast: Toast.Message?
 
   /// Unliked songs leave at once, before the list reloads.
   private var songs: [Song] { albumViewModel.likedSongs(playerViewModel) }
@@ -58,6 +59,7 @@ struct WatchLikedView: View {
     .navigationDestination(item: $openedAlbum) { WatchAlbumDetailView(album: $0) }
     .navigationDestination(item: $openedArtist) { WatchArtistDetailView(artist: $0) }
     .itemMenu($menu, openedAlbum: $openedAlbum, openedArtist: $openedArtist)
+    .toast($toast)
     .onAppear {
       // The cached lists show at once; their stars may predate a like made
       // since, so they reload unless loaded a moment ago.
@@ -89,7 +91,13 @@ struct WatchLikedView: View {
       .frame(maxWidth: .infinity, minHeight: WatchLayout.joinedRowHeight, alignment: .leading)
       .holdable(onTap: { showsSongs = true }, onHold: nil)
       Button {
-        if playerViewModel.shuffleItem(item: SongCollection.liked(songs)) { showPlayer() }
+        // Offline only the songs on the watch, which play without the server.
+        let playable = DownloadStore.playableNow(songs)
+        guard !playable.isEmpty else {
+          toast = Toast.Message(text: .notAvailableOffline)
+          return
+        }
+        if playerViewModel.shuffleItem(item: SongCollection.liked(playable)) { showPlayer() }
       } label: {
         Image(systemName: "shuffle")
       }
