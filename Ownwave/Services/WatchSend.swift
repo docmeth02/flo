@@ -288,8 +288,12 @@ import Foundation
     }
     tasks[job.id] = nil
     if let failure { return failed(job, failure) }
-    guard let file, (try? LocalFileManager.shared.moveFile(source: file, target: job.file)) != nil
-    else { return failSend(job.album.id) }
+    guard let file else { return failSend(job.album.id) }
+    do {
+      try LocalFileManager.shared.moveFile(source: file, target: job.file)
+    } catch {
+      return failSend(job.album.id)
+    }
     update(job.id) { $0.downloaded = true }
     handOver()
   }
