@@ -14,8 +14,9 @@ enum PlaybackReportState: String {
 class ScrobbleAPI {
   static let shared: ScrobbleAPI = ScrobbleAPI()
 
-  /// A counted listen, sent as a form body: URLSession may send a GET again
-  /// by itself when a reused connection drops before the answer, never a POST.
+  /// A counted listen, sent as a form body: a GET is a request HTTP lets a
+  /// client send again by itself when a reused connection drops before the
+  /// answer, a POST is not.
   private struct Submission: Encodable, Sendable {
     let id: String
     /// Unix milliseconds.
@@ -23,14 +24,12 @@ class ScrobbleAPI {
     let submission = "true"
   }
 
-  /// A scrobble: a submission counts a play (`submit`), else it tells the
-  /// server's now playing list that the song started.
-  func scrobbleToBuiltinEndpoint(submission: Bool, songId: String, time: Date? = nil) async throws {
-    if submission { return try await submit(songId: songId, time: time ?? Date()) }
-
+  /// Tells the server's now playing list that the song started, with a
+  /// scrobble that counts nothing; for servers without reportPlayback.
+  func nowPlaying(songId: String) async throws {
     try await APIManager.shared.subsonicAction(
       endpoint: API.SubsonicEndpoint.scrobble,
-      parameters: ["submission": String(submission), "id": songId])
+      parameters: ["submission": "false", "id": songId])
   }
 
   /// Counts a play of the song heard at `time`.
