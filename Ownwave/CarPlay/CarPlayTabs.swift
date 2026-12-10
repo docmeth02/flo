@@ -438,7 +438,9 @@ extension CarPlayController {
         text: "Shuffle Liked Songs", detailText: counted(playable.count, "song"),
         image: images.tile("shuffle", size: size))
       shuffle.handler = { [weak self] _, completion in
-        if self?.player.shuffleItem(item: SongCollection.liked(playable)) == true {
+        if playable.isEmpty {
+          self?.presentMessage(.notAvailableOffline)
+        } else if self?.player.shuffleItem(item: SongCollection.liked(playable)) == true {
           self?.showNowPlaying()
         }
         completion()
