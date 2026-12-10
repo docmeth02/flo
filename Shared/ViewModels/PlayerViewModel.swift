@@ -445,6 +445,8 @@ class PlayerViewModel: ObservableObject {
     // streams nothing until the user presses Play.
     self.detachItem()
     self.isMediaLoading = false
+    // The song before may have failed; this one has not yet.
+    self.isMediaFailed = false
 
     self.totalDuration = song.duration
 
@@ -628,6 +630,10 @@ class PlayerViewModel: ObservableObject {
   }
 
   func play() {
+    // A remote Play can arrive with nothing queued, as after a logout.
+    guard nowPlaying != nil else { return }
+    // After the give-up on failed songs, Play or a song picked is a new try.
+    if consecutiveFailures > Self.maxConsecutiveFailures { consecutiveFailures = 0 }
     // The queue ran out after this item: a continuation being built starts
     // by itself, also one a pause meant to drop, and a finished build is
     // asked for again.
@@ -686,7 +692,17 @@ class PlayerViewModel: ObservableObject {
         // music the user may pause meanwhile.
         self.resumeAfterInterruption = false
 
-        if self.playerItem == nil, self.nowPlaying != nil, !self.isLiveRadio {
+        if self.playerItem == nil, let song = self.nowPlaying, !self.isLiveRadio {
+          // A song that failed before it had an item is asked for once more;
+          // a second Play moves on, as for a failed item below.
+          if self.isMediaFailed {
+            guard self.reloadedFailedTrackId != song.id else {
+              self.isPlaying = true
+              self.nextSong()
+              return
+            }
+            self.reloadedFailedTrackId = song.id
+          }
           self.isFinished = false
           self.isPlaying = true
           self.updateNowPlayingInfo(progress: self.progress, rate: 1.0)
