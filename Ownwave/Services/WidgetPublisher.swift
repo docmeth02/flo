@@ -30,10 +30,14 @@ import WidgetKit
       .map { index, queue in queue.indices.contains(index) ? queue[index].id : nil }
       .removeDuplicates()
     // A new song may change the albums played last; that list comes back
-    // through recentAlbums.
-    changes = song.combineLatest(app.albums.$recentAlbums, app.auth.$isLoggedIn)
-      .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
-      .sink { [weak self] songId, _, _ in self?.publish(songChanged: songId) }
+    // through recentAlbums. It is read before the first publish, which would
+    // otherwise save an empty list over the widgets' and remove its covers.
+    Task { [weak self] in
+      await app.albums.loadRecentAlbums()
+      self?.changes = song.combineLatest(app.albums.$recentAlbums, app.auth.$isLoggedIn)
+        .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
+        .sink { [weak self] songId, _, _ in self?.publish(songChanged: songId) }
+    }
     // Without waiting for the debounce: a quit right after a logout must not
     // leave the account in the widgets.
     AppModel.onLogout {
