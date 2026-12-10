@@ -9,9 +9,10 @@ enum UserDefaultsManager {
   private static let sharedDefaults =
     UserDefaults(suiteName: "de.m2-entertainment.ownwave.settings") ?? UserDefaults.standard
 
+  /// Removes the key from the suite it is kept in: the server URL from the
+  /// settings suite, everything else from the standard one.
   static func removeObject(key: String) {
-    UserDefaults.standard.removeObject(forKey: key)
-    sharedDefaults.removeObject(forKey: key)
+    (key == UserDefaultsKeys.serverURL ? sharedDefaults : .standard).removeObject(forKey: key)
   }
 
   static var serverBaseURL: String {

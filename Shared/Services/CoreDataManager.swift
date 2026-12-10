@@ -142,19 +142,21 @@ class CoreDataManager {
     }
   }
 
-  func countRecords<T: NSManagedObject>(entity: T.Type) -> Int {
-    let request: NSFetchRequest<T> = NSFetchRequest<T>(entityName: String(describing: T.self))
+  #if DEBUG
+    func countRecords<T: NSManagedObject>(entity: T.Type) -> Int {
+      let request: NSFetchRequest<T> = NSFetchRequest<T>(entityName: String(describing: T.self))
 
-    request.resultType = .countResultType
+      request.resultType = .countResultType
 
-    do {
-      return try self.viewContext.count(for: request)
-    } catch {
-      debugLog("count failed: \(error.localizedDescription)")
+      do {
+        return try self.viewContext.count(for: request)
+      } catch {
+        debugLog("count failed: \(error.localizedDescription)")
 
-      return 0
+        return 0
+      }
     }
-  }
+  #endif
 
   /// Saves the view context; a failed save rolls back its unsaved changes.
   @discardableResult

@@ -68,7 +68,10 @@ actor ListeningHistoryStore {
   static let shared = ListeningHistoryStore()
 
   enum Reason: String, Sendable {
-    case activation, mix, outbox, reconnect, rebuild, debug
+    case activation, mix, outbox, reconnect, rebuild
+    #if DEBUG
+      case debug
+    #endif
   }
 
   /// Half-life of positive affinity. Changing how plays are folded needs a
