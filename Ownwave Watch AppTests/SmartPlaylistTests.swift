@@ -246,6 +246,8 @@ final class SmartRulesTests: XCTestCase {
     /// Playlists with songs still on their way.
     var arriving: Set<String> = []
     var queued: [[String]] = []
+    /// Lists whose missing songs were queued without a target.
+    var added: [[String]] = []
     var removals: [(keeping: Set<String>, order: [String])] = []
     var removalFails = false
 
@@ -269,6 +271,10 @@ final class SmartRulesTests: XCTestCase {
         queue: { playlist, songs in
           self.arriving.insert(playlist.id)
           self.queued.append(songs.map(\.mediaFileId))
+        },
+        add: { playlist, songs in
+          self.arriving.insert(playlist.id)
+          self.added.append(songs.map(\.mediaFileId))
         },
         remove: { id, keeping, order in
           if self.removalFails { throw Failure() }
@@ -793,13 +799,13 @@ final class SmartRulesTests: XCTestCase {
     XCTAssertEqual(asks, 2)
   }
 
-  /// The daily run leaves a download alone when the server's list lost much
-  /// of it, and the day counts; its Update, which the screen then offers,
-  /// takes that list.
-  func testTheDailyRunLeavesADownloadTheListShrankAlone() async {
+  /// Of a list that lost much of the download the daily run takes only the
+  /// new songs, says so in the log, and the day counts; its Update, which
+  /// the screen then offers, takes that list.
+  func testTheDailyRunOnlyAddsFromAListThatShrank() async {
     world.lists = .success([playlist])
-    download("a", "b", "c", "d")
-    world.server["p"] = ["a", "b"]
+    download("a", "b", "c", "d", "e", "f")
+    world.server["p"] = ["a", "b", "x"]
     var asks = 0
     world.whileAsking = { asks += 1 }
     let sync = makeSync()
@@ -808,15 +814,25 @@ final class SmartRulesTests: XCTestCase {
     sync.checkIfDue()
     await until { !sync.isChecking }
     XCTAssertEqual(asks, 1)
+    XCTAssertEqual(world.added, [["a", "b", "x"]])
     XCTAssertTrue(world.queued.isEmpty)
-    XCTAssertTrue(world.removals.isEmpty)
-    XCTAssertEqual(world.stored["p"], ["a", "b", "c", "d"])
     XCTAssertFalse(sync.isPending("p"))
-    let listed = ["a", "b"].map { Song.fixture("row-\($0)", mediaFileId: $0) }
+    await until {
+      RequestLog.shared.entries.contains { $0.text.contains("Smart lists 3 songs, 6 here") }
+    }
+    XCTAssertTrue(
+      RequestLog.shared.entries.contains { $0.text.contains("Smart lists 3 songs, 6 here") })
+
+    // Nothing goes when the new song is here; the screen offers the rest.
+    world.stored["p"]?.insert("x")
+    world.arriving = []
+    sync.settleAll()
+    XCTAssertTrue(world.removals.isEmpty)
+    let here: Set<String> = ["a", "b", "c", "d", "e", "f", "x"]
+    let listed = ["a", "b", "x"].map { Song.fixture("row-\($0)", mediaFileId: $0) }
     XCTAssertEqual(
-      sync.notice(
-        for: "p", isSmart: true, listed: listed, here: ["a", "b", "c", "d"], status: .idle),
-      .differs(.init(server: ["a", "b"], here: ["a", "b", "c", "d"])))
+      sync.notice(for: "p", isSmart: true, listed: listed, here: here, status: .idle),
+      .differs(.init(server: ["a", "b", "x"], here: here)))
 
     // Answered for the day.
     world.now += PlaylistSync.retryInterval
@@ -826,8 +842,30 @@ final class SmartRulesTests: XCTestCase {
 
     let asked = await sync.update(playlist)
     XCTAssertEqual(asked, .updated)
-    XCTAssertEqual(world.removals.map(\.keeping), [["a", "b"]])
-    XCTAssertEqual(world.stored["p"], ["a", "b"])
+    XCTAssertEqual(world.removals.map(\.keeping), [["a", "b", "x"]])
+    XCTAssertEqual(world.stored["p"], ["a", "b", "x"])
+  }
+
+  /// An Update under way goes on through a daily list that lost much of the
+  /// download, and removes only what its own list left out.
+  func testAShrunkDailyListLeavesAnUpdateUnderWay() async {
+    download("a", "b", "c", "d")
+    world.server["p"] = ["a", "b", "c", "d", "e"]
+    let sync = makeSync()
+    await sync.update(playlist)
+    XCTAssertTrue(sync.isPending("p"))
+
+    world.server["p"] = ["a", "f"]
+    let daily = await sync.update(playlist, by: .daily)
+    XCTAssertEqual(daily, .kept)
+    XCTAssertEqual(world.added, [["a", "f"]])
+    XCTAssertTrue(sync.isPending("p"))
+
+    world.stored["p"]?.formUnion(["e", "f"])
+    sync.settle("p")
+    XCTAssertEqual(world.removals.map(\.keeping), [["a", "b", "c", "d", "e"]])
+    XCTAssertEqual(world.removals.map(\.order), [["a", "b", "c", "d", "e"]])
+    XCTAssertFalse(sync.isPending("p"))
   }
 
   /// A day's random pick has as many songs, other ones: the daily run takes

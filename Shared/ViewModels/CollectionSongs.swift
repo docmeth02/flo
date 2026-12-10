@@ -15,9 +15,9 @@ final class CollectionSongs: ObservableObject {
   /// The server gave the songs shown, not only the device: none of them then
   /// means the list is empty, not that it could not be asked for.
   @Published private(set) var isListed = false
-  /// A load is under way, or asked for by `refresh()` or `reload()`, and no
-  /// songs are shown yet.
-  @Published private(set) var isLoading = false
+  /// A load is under way or about to start (the screen's first one, or the
+  /// one `refresh()` or `reload()` asks for), and no songs are shown yet.
+  @Published private(set) var isLoading = true
   /// The last load ended with no songs and no list from the server: the
   /// collection is not on the device and could not be asked for.
   @Published private(set) var isUnavailable = false
@@ -54,8 +54,12 @@ final class CollectionSongs: ObservableObject {
       if !songs.isEmpty { isLoading = false }
     }
     guard load == loads else { return }
-    isLoading = false
-    isUnavailable = !Task.isCancelled && songs.isEmpty && !isListed
+    // Cancelled, as by the push of a screen or a reload, it leaves both to
+    // the load that follows.
+    if !Task.isCancelled {
+      isLoading = false
+      isUnavailable = songs.isEmpty && !isListed
+    }
     // Cut short before the server's list, the next load is a refresh still.
     if refreshes, lists < 2, Task.isCancelled { isRefresh = true }
     isLoaded = !Task.isCancelled && !songs.isEmpty
