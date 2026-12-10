@@ -169,7 +169,8 @@ import Combine
   /// Shows each list `stream` yields under a Shuffle row; `playable` makes
   /// the album the player takes of the songs. A song loader's stream gives
   /// the device's songs, then the server's: `empty` is what an empty list
-  /// from the server says, while without it an empty list changes nothing.
+  /// from the server says, while without it an empty list counts as songs
+  /// that could not be loaded.
   /// `refreshing` skips the device's list, so the rows shown stay until the
   /// server answers, and stay when it cannot be asked.
   private func load(
@@ -193,10 +194,14 @@ import Combine
       }
       guard let self, !Task.isCancelled else { return }
       template.showsSpinnerWhileEmpty = false
-      // Nothing to show and no server to ask, also after a refresh that cut
-      // the first load short.
-      if rows.isEmpty, !ConnectivityMonitor.shared.canReachServer {
-        template.emptyViewTitleVariants = [.notAvailableOffline]
+      // Nothing to show and no list from the server, or one without songs
+      // and nothing to say of it: there was no server to ask, also after a
+      // refresh that cut the first load short, or the songs could not be had.
+      if rows.isEmpty, lists < 2 || empty == nil {
+        template.emptyViewTitleVariants = [
+          ConnectivityMonitor.shared.canReachServer
+            ? "Could not load the songs" : .notAvailableOffline
+        ]
       }
     }
     loading = AnyCancellable(task.cancel)
