@@ -28,6 +28,70 @@ final class ModelTests: XCTestCase {
     XCTAssertNil(SubsonicError(status: "ok", error: nil))
   }
 
+  /// A song keeps the server's track gain through the library cache; a file
+  /// without the tag has none.
+  func testSongKeepsItsTrackGain() throws {
+    func song(_ gain: String) throws -> Song {
+      let json =
+        #"{"id":"m1","title":"T","artist":"A","albumId":"al","trackNumber":1,"discNumber":1,"#
+        + #""bitRate":320,"sampleRate":44100,"suffix":"mp3","duration":200\#(gain)}"#
+      return try JSONDecoder().decode(Song.self, from: Data(json.utf8))
+    }
+    let tagged = try song(#","rgTrackGain":-10.43"#)
+    XCTAssertEqual(tagged.trackGain, -10.43)
+    let cached = try JSONDecoder().decode(Song.self, from: JSONEncoder().encode(tagged))
+    XCTAssertEqual(cached.trackGain, -10.43)
+    // The server sends a whole number without a fraction.
+    XCTAssertEqual(try song(#","rgTrackGain":-13"#).trackGain, -13)
+    XCTAssertNil(try song(#","rgTrackGain":null"#).trackGain)
+    XCTAssertNil(try song("").trackGain)
+  }
+
+  /// A song is turned down to the reference level and never amplified; one
+  /// without a gain plays at the library's median, and a library without
+  /// tags is left alone.
+  func testLoudnessLevels() {
+    XCTAssertEqual(Loudness.volume(gain: 0), 1)
+    XCTAssertEqual(Loudness.volume(gain: -20), 0.1, accuracy: 1e-6)
+    XCTAssertEqual(Loudness.volume(gain: -6), 0.501, accuracy: 1e-3)
+    XCTAssertEqual(Loudness.volume(gain: 2.5), 1)
+    // A broken tag does not mute its song.
+    XCTAssertEqual(Loudness.volume(gain: -60), Loudness.volume(gain: Loudness.lowestGain))
+
+    func song(_ id: String, _ gain: Double?) -> Song {
+      var song = Song(
+        id: id, title: id, albumId: "al", albumName: "", artist: "A", trackNumber: 1,
+        discNumber: 1, bitRate: 320, sampleRate: 44100, suffix: "mp3", duration: 200,
+        mediaFileId: "")
+      song.trackGain = gain
+      return song
+    }
+    let table = Loudness.Table([song("a", -12), song("b", -10), song("c", 2), song("d", nil)])
+    XCTAssertEqual(table.gains, ["a": -12, "b": -10, "c": 2])
+    XCTAssertEqual(table.typical, -10)
+    XCTAssertEqual(table.gain(for: "a"), -12)
+    XCTAssertEqual(table.gain(for: "d"), -10)
+    XCTAssertEqual(table.gain(for: "unknown"), -10)
+
+    let untagged = Loudness.Table([song("d", nil)])
+    XCTAssertNil(untagged.typical)
+    XCTAssertNil(untagged.gain(for: "d"))
+  }
+
+  /// A song cache one format behind still builds the library index; one from
+  /// before the metadata, or without a format, does not.
+  func testOlderSongCacheStillHoldsTheIndexFields() {
+    XCTAssertTrue(LibraryStamp(total: 1, newestUpdatedAt: nil).holdsIndexFields)
+    XCTAssertTrue(LibraryStamp(total: 1, newestUpdatedAt: nil, format: 2).holdsIndexFields)
+    XCTAssertFalse(LibraryStamp(total: 1, newestUpdatedAt: nil, format: 1).holdsIndexFields)
+    XCTAssertFalse(LibraryStamp(total: 1, newestUpdatedAt: nil, format: nil).holdsIndexFields)
+    // A stamp behind the current format never equals the server's, which is
+    // what the sync takes for an unchanged library.
+    XCTAssertNotEqual(
+      LibraryStamp(total: 1, newestUpdatedAt: nil, format: 2),
+      LibraryStamp(total: 1, newestUpdatedAt: nil))
+  }
+
   /// A song downloaded with a playlist keeps its own album; a record from
   /// before model 6 only knows the collection.
   func testDownloadedSongKeepsItsAlbum() {

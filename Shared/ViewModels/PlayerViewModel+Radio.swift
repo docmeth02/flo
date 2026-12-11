@@ -46,6 +46,8 @@ extension PlayerViewModel {
     // A queued end notification from the previous track must not advance the
     // radio queue; live streams have no track end.
     detachItem()
+    // A station plays at full volume, whatever the song before it played at.
+    applyLoudness()
 
     self.radioURL = radioUrl
     attachRadioItem(radioUrl)

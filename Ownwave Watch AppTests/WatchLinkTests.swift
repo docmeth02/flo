@@ -67,10 +67,12 @@ final class WatchLinkTests: XCTestCase {
       Link.decode(Link.PhoneState.self, from: ["payload": Data(older.utf8)]))
     XCTAssertNil(phone.showMixReasons)
     XCTAssertNil(phone.mixVariety)
+    XCTAssertNil(phone.normalizeVolume)
     XCTAssertEqual(phone.sending, ["a1": 3])
 
     var newer = phone
     newer.showMixReasons = false
+    newer.normalizeVolume = true
     XCTAssertEqual(Link.decode(Link.PhoneState.self, from: Link.encode(newer)), newer)
   }
 }

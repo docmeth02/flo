@@ -147,6 +147,7 @@ import WatchConnectivity
       handoff: true,
       syncQueue: UserDefaultsManager.syncQueue,
       syncSmartPlaylists: UserDefaultsManager.syncPlaylists,
+      normalizeVolume: UserDefaultsManager.normalizeVolume,
       sending: Self.songs(of: sends))
     do {
       try session.updateApplicationContext(Link.encode(phone))

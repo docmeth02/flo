@@ -13,6 +13,8 @@ class LibraryCacheManager {
     case albums, artists, playlists, starredSongs, starredCollections, songs, ratedSongs,
       ratedAlbums, ratedArtists
     case songsStamp = "songs.stamp"
+    /// The songs' track gains by id (Loudness).
+    case songGains = "songs.gains"
   }
 
   private let fileManager = FileManager.default

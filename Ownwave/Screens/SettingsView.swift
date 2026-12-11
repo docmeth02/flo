@@ -21,6 +21,8 @@ struct SettingsView: View {
   private var keepPlaying = UserDefaultsManager.keepPlaying
   @AppStorage(UserDefaultsKeys.showMixReasons)
   private var showMixReasons = UserDefaultsManager.showMixReasons
+  @AppStorage(UserDefaultsKeys.normalizeVolume)
+  private var normalizeVolume = UserDefaultsManager.normalizeVolume
   @AppStorage(UserDefaultsKeys.streamOnCellular)
   private var streamOnCellular = UserDefaultsManager.streamOnCellular
   @AppStorage(UserDefaultsKeys.downloadOverCellular)
@@ -67,12 +69,16 @@ struct SettingsView: View {
           SettingsRow("Why this song", systemImage: "questionmark.circle") {
             Toggle("Why this song", isOn: $showMixReasons)
           }
+          SettingsRow("Normalize volume", systemImage: "speaker.wave.2") {
+            Toggle("Normalize volume", isOn: $normalizeVolume)
+          }
           SettingsRow("Sync queue", systemImage: "arrow.triangle.2.circlepath") {
             Toggle("Sync queue", isOn: $queueSync.isEnabled)
           }
         }
         Text(
           "A Smart Mix continues when the queue ends. Show the reason in Now Playing and Up Next. "
+            + "Play songs equally loud, from the ReplayGain tags of your files. "
             + "Save your queue on the server so your other device can continue it."
         )
         .font(.meta)
@@ -149,10 +155,11 @@ struct SettingsView: View {
       .defaultScrollAnchor(Self.debugScrollAnchor)
     #endif
     .navigationBarTitleDisplayMode(.inline)
-    // Keep Playing, Why this song, Sync queue, the cellular and download
-    // bitrates and playlist sync are what the watch follows.
+    // Keep Playing, Why this song, Normalize volume, Sync queue, the cellular
+    // and download bitrates and playlist sync are what the watch follows.
     .onChange(of: keepPlaying) { WatchLink.shared.updateWatch() }
     .onChange(of: showMixReasons) { WatchLink.shared.updateWatch() }
+    .onChange(of: normalizeVolume) { WatchLink.shared.updateWatch() }
     .onChange(of: queueSync.isEnabled) { WatchLink.shared.updateWatch() }
     .onChange(of: cellularBitRate) { WatchLink.shared.updateWatch() }
     .onChange(of: downloadBitRate) { WatchLink.shared.updateWatch() }
