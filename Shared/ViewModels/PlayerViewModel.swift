@@ -476,11 +476,6 @@ class PlayerViewModel: ObservableObject {
     if let gain = applyLoudness() {
       RequestLog.shared.trace(String(format: "player gain %.1f dB", gain))
     }
-    // Mixes keep the song library, and so the gains, fresh; this does for a
-    // listener without them.
-    if playAudio, UserDefaultsManager.normalizeVolume, ConnectivityMonitor.shared.canReachServer {
-      SmartPlaybackService.shared.refreshStaleSongLibrary()
-    }
 
     self.totalDuration = song.duration
 
@@ -697,6 +692,11 @@ class PlayerViewModel: ObservableObject {
     pendingStart = PendingStart()
     let wasPlaying = isPlaying
     MainActor.assumeIsolated { publishSiriTarget() }
+    // Mixes keep the song library, and so the gains, fresh; this does for a
+    // listener without them, for a restored or handed-over queue as well.
+    if UserDefaultsManager.normalizeVolume, ConnectivityMonitor.shared.canReachServer {
+      SmartPlaybackService.shared.refreshStaleSongLibrary()
+    }
     RequestLog.shared.note(
       "audio activate \(gen) playing=\(isPlaying) item=\(playerItem != nil)")
     AppPlatform.activateAudio { [weak self] success, error in

@@ -85,7 +85,8 @@ final class ModelTests: XCTestCase {
     XCTAssertTrue(LibraryStamp(total: 1, newestUpdatedAt: nil, format: 2).holdsIndexFields)
     XCTAssertFalse(LibraryStamp(total: 1, newestUpdatedAt: nil, format: 1).holdsIndexFields)
     XCTAssertFalse(LibraryStamp(total: 1, newestUpdatedAt: nil, format: nil).holdsIndexFields)
-    // The sync still refetches a cache that is behind the current format.
+    // A stamp behind the current format never equals the server's, which is
+    // what the sync takes for an unchanged library.
     XCTAssertNotEqual(
       LibraryStamp(total: 1, newestUpdatedAt: nil, format: 2),
       LibraryStamp(total: 1, newestUpdatedAt: nil))
