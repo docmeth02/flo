@@ -31,6 +31,8 @@ struct Song: Codable, Identifiable, Hashable {
   var starredAt: String?
   var artistId: String?
   var albumArtistId: String?
+  /// The ReplayGain track gain in dB (Loudness); nil for a file without the tag.
+  var trackGain: Double?
 
   var isExplicit: Bool {
     explicitStatus.isExplicit
@@ -59,6 +61,7 @@ struct Song: Codable, Identifiable, Hashable {
     case starredAt
     case artistId
     case albumArtistId
+    case trackGain = "rgTrackGain"
   }
 
   /// The shape of an entry in the server's `genres` list; only the name is kept.
@@ -94,6 +97,7 @@ struct Song: Codable, Identifiable, Hashable {
     self.starredAt = try? container.decodeIfPresent(String.self, forKey: .starredAt)
     self.artistId = try? container.decodeIfPresent(String.self, forKey: .artistId)
     self.albumArtistId = try? container.decodeIfPresent(String.self, forKey: .albumArtistId)
+    self.trackGain = try? container.decodeIfPresent(Double.self, forKey: .trackGain)
   }
 
   func encode(to encoder: any Encoder) throws {
@@ -121,6 +125,7 @@ struct Song: Codable, Identifiable, Hashable {
     try container.encodeIfPresent(starredAt, forKey: .starredAt)
     try container.encodeIfPresent(artistId, forKey: .artistId)
     try container.encodeIfPresent(albumArtistId, forKey: .albumArtistId)
+    try container.encodeIfPresent(trackGain, forKey: .trackGain)
   }
 
   init(

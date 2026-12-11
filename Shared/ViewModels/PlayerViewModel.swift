@@ -17,7 +17,10 @@ final class PlayerClock: ObservableObject {
 
 class PlayerViewModel: ObservableObject {
   var player: AVPlayer? {
-    didSet { observeBuffering() }
+    didSet {
+      observeBuffering()
+      applyLoudness()
+    }
   }
   var playerItem: AVPlayerItem?
   var timeObserverToken: Any?
@@ -102,6 +105,7 @@ class PlayerViewModel: ObservableObject {
   var interruptionObservation = Set<AnyCancellable>()
   private var logoutObservation: AnyCancellable?
   private var reachabilityObservation: AnyCancellable?
+  private var loudnessObservation = Set<AnyCancellable>()
   var modeObservation: AnyCancellable?
   // The stored order while shuffling (`queue` is the play order), else empty.
   var unshuffledQueue: [QueueEntity] = []
@@ -248,6 +252,24 @@ class PlayerViewModel: ObservableObject {
         self.reloadAfterConnectionWait()
         self.precacheUpcoming()
       }
+
+    // "Normalize volume" changes the song in the player at once, as do gains
+    // that arrive for it. Turned on, it gets the gains as the server has
+    // them now.
+    Loudness.shared.changes
+      .receive(on: DispatchQueue.main)
+      .sink { [weak self] in self?.applyLoudness() }
+      .store(in: &loudnessObservation)
+    UserDefaults.standard.publisher(for: \.normalizeVolume)
+      .removeDuplicates()
+      .dropFirst()
+      .receive(on: DispatchQueue.main)
+      .sink { [weak self] isOn in
+        self?.applyLoudness()
+        guard isOn else { return }
+        Task(priority: .utility) { _ = await SmartPlaybackService.shared.syncSongLibrary() }
+      }
+      .store(in: &loudnessObservation)
 
     let storedRows: [QueueEntity]?
     do {
@@ -450,6 +472,15 @@ class PlayerViewModel: ObservableObject {
     self.isMediaLoading = false
     // The song before may have failed; this one has not yet.
     self.isMediaFailed = false
+    // Between the two songs, so neither is heard at the other's level.
+    if let gain = applyLoudness() {
+      RequestLog.shared.trace(String(format: "player gain %.1f dB", gain))
+    }
+    // Mixes keep the song library, and so the gains, fresh; this does for a
+    // listener without them.
+    if playAudio, UserDefaultsManager.normalizeVolume, ConnectivityMonitor.shared.canReachServer {
+      SmartPlaybackService.shared.refreshStaleSongLibrary()
+    }
 
     self.totalDuration = song.duration
 
@@ -487,6 +518,18 @@ class PlayerViewModel: ObservableObject {
     // Also for a restored queue, so the first tap on the heart is the right way.
     MainActor.assumeIsolated { loadStarred() }
     queueEvents.send(.changed)
+  }
+
+  /// Sets the player's volume for the song in place and returns its gain in
+  /// dB: under "Normalize volume" the level `Loudness` has for it, else, and
+  /// for a station, the full volume and nil.
+  @discardableResult
+  func applyLoudness() -> Double? {
+    let gain =
+      UserDefaultsManager.normalizeVolume && !isLiveRadio
+      ? nowPlayingId.flatMap(Loudness.shared.gain) : nil
+    player?.volume = gain.map(Loudness.volume) ?? 1
+    return gain
   }
 
   /// Takes over the listening a song had elsewhere: what was heard there

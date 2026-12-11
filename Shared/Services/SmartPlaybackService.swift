@@ -135,10 +135,10 @@ final class SmartPlaybackService {
       if songs.isEmpty {
         songs = await syncSongLibrary()
         starredIds = await loadCachedLibrary().starredIds
-      } else if Self.isSongCacheStale() {
+      } else {
         // Use the cached library now and refresh it for the next mix, so new
         // songs show up and deleted ones drop out.
-        Task(priority: .utility) { _ = await self.syncSongLibrary() }
+        refreshStaleSongLibrary()
       }
     }
     // Streaming switched off on this network (the phone on cellular) leaves
@@ -251,6 +251,13 @@ final class SmartPlaybackService {
     Task(priority: .utility) { _ = await syncSongLibrary(force: true) }
   }
 
+  /// Brings the cached song library up to date in the background once it is
+  /// a day old.
+  func refreshStaleSongLibrary() {
+    guard Self.isSongCacheStale() else { return }
+    Task(priority: .utility) { _ = await syncSongLibrary() }
+  }
+
   /// Brings the cached song library up to date with as little traffic as the
   /// server's answers allow and returns it. Concurrent callers share one run;
   /// `force` refetches everything (the server may have rebuilt its ids).
@@ -277,9 +284,11 @@ final class SmartPlaybackService {
   // MARK: - Data loading
 
   private static func isSongCacheStale() -> Bool {
-    guard let written = LibraryCacheManager.shared.modificationDate(forKey: .songsStamp) else {
-      return true
-    }
+    let cache = LibraryCacheManager.shared
+    guard let written = cache.modificationDate(forKey: .songsStamp),
+      // Songs cached in an older format lack fields, however new the cache.
+      cache.load(LibraryStamp.self, forKey: .songsStamp)?.format == LibraryStamp.currentFormat
+    else { return true }
     return Date().timeIntervalSince(written) > songCacheMaxAge
   }
 
@@ -313,17 +322,17 @@ final class SmartPlaybackService {
     {
       return cached.index
     }
-    let (cached, format, artistKeys) = await LibraryCacheManager.read(qos: .utility) { cache in
+    let (cached, isComplete, artistKeys) = await LibraryCacheManager.read(qos: .utility) { cache in
       let songs = cache.load([Song].self, forKey: .songs) ?? []
       let stamp = cache.load(LibraryStamp.self, forKey: .songsStamp)
       let artists = cache.load([Artist].self, forKey: .artists) ?? []
-      return (songs, stamp?.format, ArtistIdentity.keys(of: artists))
+      return (songs, stamp?.holdsIndexFields ?? false, ArtistIdentity.keys(of: artists))
     }
     // Remembered as of before the songs were read: a sync landing meanwhile
     // leaves a newer stamp, so the next call builds the index again.
     var builtFrom = stampDate
     var songs = cached
-    if cached.isEmpty || format != LibraryStamp.currentFormat {
+    if cached.isEmpty || !isComplete {
       // Offline, a sync would only wait out its timeouts.
       guard allowSync else { return LibraryIndex(songs: [:]) }
       builtFrom = nil
@@ -331,7 +340,7 @@ final class SmartPlaybackService {
       // A failed sync hands back the old cache; plays folded from it would
       // keep missing genres and artist ids for good, so the import waits.
       let synced = await LibraryCacheManager.read(qos: .utility) {
-        $0.load(LibraryStamp.self, forKey: .songsStamp)?.format == LibraryStamp.currentFormat
+        $0.load(LibraryStamp.self, forKey: .songsStamp)?.holdsIndexFields ?? false
       }
       // A stamp can outlive an evicted song cache; an empty library is never
       // remembered as the index.
@@ -459,6 +468,8 @@ final class SmartPlaybackService {
           LibraryCacheManager.shared.save(library, forKey: .songs, generation: generation)
         }
         LibraryCacheManager.shared.save(stamp, forKey: .songsStamp, generation: generation)
+        // Also for an unchanged library, whose gains may not be on disk.
+        Loudness.shared.adopt(songs, generation: generation)
         continuation.resume()
       }
     }

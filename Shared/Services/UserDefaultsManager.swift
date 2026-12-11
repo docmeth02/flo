@@ -205,6 +205,13 @@ enum UserDefaultsManager {
     set { UserDefaults.standard.set(newValue, forKey: UserDefaultsKeys.handledQueueChanges) }
   }
 
+  /// Whether songs play at the level their ReplayGain tag gives (`Loudness`).
+  /// Off by default.
+  static var normalizeVolume: Bool {
+    get { UserDefaults.standard.normalizeVolume }
+    set { UserDefaults.standard.set(newValue, forKey: UserDefaultsKeys.normalizeVolume) }
+  }
+
   /// How far smart mixes reach past the favourites (Taste's Mix variety).
   static var mixVariety: MixRanker.Variety {
     get {
@@ -213,4 +220,10 @@ enum UserDefaultsManager {
     }
     set { UserDefaults.standard.set(newValue.rawValue, forKey: UserDefaultsKeys.mixVariety) }
   }
+}
+
+extension UserDefaults {
+  /// "Normalize volume" under its key, as a property the player can observe:
+  /// the Settings screens and the watch link write the key itself.
+  @objc dynamic var normalizeVolume: Bool { bool(forKey: UserDefaultsKeys.normalizeVolume) }
 }

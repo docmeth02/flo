@@ -37,6 +37,8 @@ enum AppLaunch {
     _ = RecommendationLog.shared
     // A relaunch for finished downloads delivers them to this session.
     _ = DownloadSession.shared
+    // The songs' levels for "Normalize volume", before the first one plays.
+    Loudness.shared.load()
     // Finishes the playlist updates a relaunch interrupted.
     PlaylistSync.shared.start()
 

@@ -125,6 +125,8 @@ enum Link {
     /// "Sync playlists", under the name it was first sent with; nil from a
     /// phone before smart playlists.
     var syncSmartPlaylists: Bool? = nil
+    /// "Normalize volume"; nil from a phone before build 59.
+    var normalizeVolume: Bool? = nil
     /// The songs of each album the phone is sending; an album it gave up on
     /// drops out.
     var sending: [String: Int] = [:]
