@@ -84,6 +84,7 @@ struct WatchSettingsView: View {
         .joined(.middle)
         .tint(Dusk.fill)
         .disabled(phone.normalizeVolumeFollowsPhone)
+        .debugAnchor("normalizeVolume")
         Toggle(isOn: $syncPlaylists) {
           IconRowLabel(title: "Sync playlists", systemImage: Glyph.playlist)
         }

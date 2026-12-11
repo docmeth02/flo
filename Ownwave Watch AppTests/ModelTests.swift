@@ -55,6 +55,8 @@ final class ModelTests: XCTestCase {
     XCTAssertEqual(Loudness.volume(gain: -20), 0.1, accuracy: 1e-6)
     XCTAssertEqual(Loudness.volume(gain: -6), 0.501, accuracy: 1e-3)
     XCTAssertEqual(Loudness.volume(gain: 2.5), 1)
+    // A broken tag does not mute its song.
+    XCTAssertEqual(Loudness.volume(gain: -60), Loudness.volume(gain: Loudness.lowestGain))
 
     func song(_ id: String, _ gain: Double?) -> Song {
       var song = Song(

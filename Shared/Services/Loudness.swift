@@ -38,11 +38,15 @@ final class Loudness: @unchecked Sendable {
     }
   }
 
+  /// No song is this far above the reference level; a tag that says more is
+  /// broken and would all but mute its song.
+  static let lowestGain = -24.0
+
   /// The player volume for a gain. A song louder than the reference level is
   /// turned down to it; the player cannot amplify, so a quieter one (a
   /// positive gain) plays as it is.
   static func volume(gain: Double) -> Float {
-    Float(min(1, pow(10, gain / 20)))
+    Float(min(1, pow(10, max(gain, lowestGain) / 20)))
   }
 
   /// Sent when the gains changed.

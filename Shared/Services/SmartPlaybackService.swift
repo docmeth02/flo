@@ -86,6 +86,9 @@ final class SmartPlaybackService {
   }
 
   private static let songCacheMaxAge: TimeInterval = 24 * 60 * 60
+  // Every mix and, under "Normalize volume", every song start asks whether
+  // the cache is stale; a sync that keeps failing is tried this often.
+  private static let staleCheckInterval: TimeInterval = 15 * 60
   /// The plays a reason counts, and Taste's: those of the last 60 days.
   static let reasonWindow: TimeInterval = 60 * 86400
   // A reachable server answers the probe within a second or two.
@@ -103,6 +106,7 @@ final class SmartPlaybackService {
   private var starredRefresh: Task<Void, Never>?
   private var indexCache: (stampDate: Date?, artistsDate: Date?, index: LibraryIndex)?
   private var syncRun: (id: UUID, task: Task<[Song], Never>, forced: Bool)?
+  private var staleCheckAt: Date?
 
   private init() {}
 
@@ -252,10 +256,21 @@ final class SmartPlaybackService {
   }
 
   /// Brings the cached song library up to date in the background once it is
-  /// a day old.
+  /// a day old or was cached in an older format. It looks at most every
+  /// `staleCheckInterval`, off the caller's thread.
   func refreshStaleSongLibrary() {
-    guard Self.isSongCacheStale() else { return }
-    Task(priority: .utility) { _ = await syncSongLibrary() }
+    let now = Date()
+    let isDue = syncLock.withLock {
+      if let staleCheckAt, now.timeIntervalSince(staleCheckAt) < Self.staleCheckInterval {
+        return false
+      }
+      staleCheckAt = now
+      return true
+    }
+    guard isDue else { return }
+    Task(priority: .utility) {
+      if Self.isSongCacheStale() { _ = await syncSongLibrary() }
+    }
   }
 
   /// Brings the cached song library up to date with as little traffic as the
@@ -467,9 +482,10 @@ final class SmartPlaybackService {
         if let library {
           LibraryCacheManager.shared.save(library, forKey: .songs, generation: generation)
         }
-        LibraryCacheManager.shared.save(stamp, forKey: .songsStamp, generation: generation)
-        // Also for an unchanged library, whose gains may not be on disk.
+        // Also for an unchanged library, whose gains may not be on disk, and
+        // before the stamp: a run cut short here is made again.
         Loudness.shared.adopt(songs, generation: generation)
+        LibraryCacheManager.shared.save(stamp, forKey: .songsStamp, generation: generation)
         continuation.resume()
       }
     }

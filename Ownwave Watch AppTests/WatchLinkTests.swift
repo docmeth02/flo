@@ -72,6 +72,7 @@ final class WatchLinkTests: XCTestCase {
 
     var newer = phone
     newer.showMixReasons = false
+    newer.normalizeVolume = true
     XCTAssertEqual(Link.decode(Link.PhoneState.self, from: Link.encode(newer)), newer)
   }
 }
