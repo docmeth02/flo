@@ -40,9 +40,9 @@ extension PlayerViewModel {
 
   /// Something the user started, a logout or a long break ends the session.
   func resetSession() {
-    sessionStartedAt = nil
-    lastAcceptedSong = nil
-    anchorGenres = []
+    // The last tick's time stays: only a tick reads it, and only after it
+    // found a session begun.
+    session = ListeningSession(lastPlaybackAt: session.lastPlaybackAt)
   }
 
   /// Counts the song once it `qualifies`; seeking ahead does not count. Runs
@@ -66,13 +66,15 @@ extension PlayerViewModel {
   /// session also anchors its genres.
   func acceptNowPlaying() {
     guard let song = nowPlaying, let id = song.id, !id.isEmpty else { return }
-    lastAcceptedSong = (id, song.artistName ?? "", song.albumId ?? "")
-    guard anchorGenres.isEmpty else { return }
-    let session = sessionStartedAt
+    session.lastAccepted = (id, song.artistName ?? "", song.albumId ?? "")
+    guard session.anchorGenres.isEmpty else { return }
+    let started = session.startedAt
     Task { @MainActor [weak self, environment] in
       let genres = await environment.genres(id)
-      guard let self, self.sessionStartedAt == session, self.anchorGenres.isEmpty else { return }
-      self.anchorGenres = Set(genres)
+      guard let self, self.session.startedAt == started, self.session.anchorGenres.isEmpty else {
+        return
+      }
+      self.session.anchorGenres = Set(genres)
     }
   }
 
@@ -139,13 +141,13 @@ extension PlayerViewModel {
     // Capture the playback context before the queue is replaced. Until a song
     // was heard out, the session continues from the one that just ended.
     let lastPlayedId = lastPlayed.id
-    let accepted = self.lastAcceptedSong
+    let accepted = self.session.lastAccepted
     let seedId = accepted?.id ?? lastPlayedId ?? ""
     let seed = SmartPlaybackService.Seed(
       artist: accepted?.artist ?? lastPlayed.artistName ?? "",
       albumId: accepted?.albumId ?? lastPlayed.albumId ?? "")
-    let sessionGenres = self.anchorGenres
-    let sessionMinutes = self.sessionStartedAt.map { Date().timeIntervalSince($0) / 60 } ?? 0
+    let sessionGenres = self.session.anchorGenres
+    let sessionMinutes = self.session.startedAt.map { Date().timeIntervalSince($0) / 60 } ?? 0
     let queueIdList = self.queue.compactMap { $0.id }
     let queueIds = Set(queueIdList)
     // The mix must not start playing behind the user's back.

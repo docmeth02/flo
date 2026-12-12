@@ -158,7 +158,7 @@
         debugLog(
           "queue=\(self.queue.count) idx=\(self.activeQueueIdx) playing=\(self.isPlaying) "
             + "song=\(song.id ?? "") progress=\(String(format: "%.2f", self.progress)) "
-            + "session=\(self.sessionStartedAt.map { "\(Int(-$0.timeIntervalSinceNow))s" } ?? "none")"
+            + "session=\(self.session.startedAt.map { "\(Int(-$0.timeIntervalSinceNow))s" } ?? "none")"
         )
       }
     }

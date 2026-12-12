@@ -63,22 +63,6 @@ class PlayerViewModel: ObservableObject {
   var starLookup = 0
   private var starObservation: AnyCancellable?
   var resumeAfterInterruption = false
-  // A start the system may still interrupt while it sets up the output. On
-  // watchOS 26 the activation succeeds without an output; the speaker or the
-  // headphones are only brought up once the player renders, and bringing them
-  // up interrupts the session (reason default) without ever ending the
-  // interruption. Those interruptions keep the start, which resumes once the
-  // route has settled, at most `maxSettleResumes` times. Over once the player
-  // has played `startHeardAfter` seconds into an output, or by a pause.
-  // The setup can also interrupt before the activation has answered, while
-  // isPlaying is not set yet; that start is kept too.
-  struct PendingStart {
-    var resumes = 0
-    var played: Double = 0
-    // From play() until its activation answers, or a stop drops it.
-    var isActivating = true
-    var interruptedWhileActivating = false
-  }
   var pendingStart: PendingStart?
   var settleWork: DispatchWorkItem?
   static let settleDelay: TimeInterval = 1.5
@@ -141,16 +125,6 @@ class PlayerViewModel: ObservableObject {
   var noProgressCheck = 0
   // The current item has played; before that the load watchdog guards it.
   var itemHasPlayed = false
-  // Behind isWaitingForConnection: when the wait began, its probe timer and
-  // whether a load is under way.
-  struct ConnectionWait {
-    let since: Date
-    let timer: Timer
-    var isReloading = false
-    /// The load a reachable probe started; it failing too means the server
-    /// answers but not for this song.
-    var probedLoad: Int?
-  }
   var connectionWait: ConnectionWait? {
     didSet {
       let waiting = connectionWait != nil
@@ -196,12 +170,7 @@ class PlayerViewModel: ObservableObject {
   // older load is dropped. playGeneration moves with play/pause and cannot
   // tell.
   var loadGeneration = 0
-  // The listening session Keep Playing continues: when it began, the last
-  // song heard out (never a skip) and the genres the first such song set.
-  var sessionStartedAt: Date?
-  private var lastPlaybackAt: Date?
-  var lastAcceptedSong: (id: String, artist: String, albumId: String)?
-  var anchorGenres: Set<String> = []
+  var session = ListeningSession()
   private static let sessionTimeout: TimeInterval = 30 * 60
   private var ratingObservation: AnyCancellable?
   private var avoidObservation: AnyCancellable?
@@ -674,13 +643,14 @@ class PlayerViewModel: ObservableObject {
     // Half an hour without playback ends the listening session.
     if isRunning {
       let now = Date()
-      if self.sessionStartedAt == nil
-        || now.timeIntervalSince(self.lastPlaybackAt ?? .distantPast) > Self.sessionTimeout
+      if self.session.startedAt == nil
+        || now.timeIntervalSince(self.session.lastPlaybackAt ?? .distantPast)
+          > Self.sessionTimeout
       {
         self.resetSession()
-        self.sessionStartedAt = now
+        self.session.startedAt = now
       }
-      self.lastPlaybackAt = now
+      self.session.lastPlaybackAt = now
     }
 
     environment.defaults.nowPlayingProgress = self.progress
@@ -1521,11 +1491,11 @@ extension QueueEntity {
         "keep.after": item(continuationAfter),
         "keep.generation": "\(continuationGeneration)",
 
-        "session.started": held(sessionStartedAt),
-        "session.lastPlayback": held(lastPlaybackAt),
-        "session.accepted": lastAcceptedSong.map { "\($0.id),\($0.artist),\($0.albumId)" }
+        "session.started": held(session.startedAt),
+        "session.lastPlayback": held(session.lastPlaybackAt),
+        "session.accepted": session.lastAccepted.map { "\($0.id),\($0.artist),\($0.albumId)" }
           ?? "none",
-        "session.genres": anchorGenres.sorted().joined(separator: ","),
+        "session.genres": session.anchorGenres.sorted().joined(separator: ","),
 
         "counter.play": "\(playGeneration)",
         "counter.start": "\(startGeneration)",
@@ -1622,10 +1592,9 @@ extension QueueEntity {
       radioURL = URL(string: "https://dirty.example/stream")
       isFinished = true
 
-      sessionStartedAt = Date(timeIntervalSince1970: 1)
-      lastPlaybackAt = Date(timeIntervalSince1970: 1)
-      lastAcceptedSong = ("accepted", "artist", "album")
-      anchorGenres = ["dirty"]
+      session = ListeningSession(
+        startedAt: Date(timeIntervalSince1970: 1), lastPlaybackAt: Date(timeIntervalSince1970: 1),
+        lastAccepted: ("accepted", "artist", "album"), anchorGenres: ["dirty"])
 
       playGeneration = 10
       startGeneration = 20
