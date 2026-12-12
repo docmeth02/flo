@@ -35,15 +35,19 @@ class AuthService {
   /// What the read of the stored login at launch found.
   private(set) var launchLogin: KeychainRead<UserAuth> = .missing
 
-  private init() {
-    launchLogin = loadStoredLogin()
+  /// `loadAuth` is for tests; the app reads the Keychain.
+  init(loadAuth: () -> KeychainRead<UserAuth> = KeychainManager.loadAuth) {
+    launchLogin = adopt(loadAuth())
   }
 
   /// Reads the stored login and uses it when found. Anything else leaves the
   /// session as it is, so an unreadable Keychain never ends one.
   @discardableResult
   func loadStoredLogin() -> KeychainRead<UserAuth> {
-    let read = KeychainManager.loadAuth()
+    adopt(KeychainManager.loadAuth())
+  }
+
+  private func adopt(_ read: KeychainRead<UserAuth>) -> KeychainRead<UserAuth> {
     if case .found(let data) = read {
       setCreds(data)
     }

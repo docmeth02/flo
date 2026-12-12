@@ -93,24 +93,86 @@ import Foundation
   /// going nowhere: they are removed and the result is false. An unreadable
   /// Keychain URL leaves everything as it is.
   private static func restoreServerURL() -> Bool {
-    let keychainURL: String
-    do {
-      keychainURL = try KeychainManager.getServerURL() ?? ""
-    } catch {
-      return true
-    }
-    if !UserDefaultsManager.serverBaseURL.isEmpty {
-      if keychainURL.isEmpty {
-        try? KeychainManager.setServerURL(newValue: UserDefaultsManager.serverBaseURL)
-      }
-    } else if !keychainURL.isEmpty {
-      UserDefaultsManager.serverBaseURL = keychainURL
-    } else {
+    let step = serverURLStep(
+      defaults: UserDefaultsManager.serverBaseURL,
+      keychain: Result { try KeychainManager.getServerURL() })
+    switch step {
+    case .keep:
+      break
+    case .copyToKeychain:
+      try? KeychainManager.setServerURL(newValue: UserDefaultsManager.serverBaseURL)
+    case .restore(let url):
+      UserDefaultsManager.serverBaseURL = url
+    case .removeLogin:
       try? KeychainManager.removeAuthCreds()
       try? KeychainManager.removeAuthPassword()
       return false
     }
     return true
+  }
+
+  enum ServerURLStep: Equatable {
+    case keep
+    /// The Keychain has no copy yet.
+    case copyToKeychain
+    /// The stored URL is gone and the Keychain's copy takes its place.
+    case restore(String)
+    /// No server anywhere: the stored login is unusable.
+    case removeLogin
+  }
+
+  /// What `restoreServerURL` does with the stored URL (`defaults`) and the
+  /// Keychain's copy, a failure when that could not be read.
+  static func serverURLStep(
+    defaults: String, keychain: Result<String?, Error>
+  ) -> ServerURLStep {
+    guard case .success(let copy) = keychain else { return .keep }
+    let keychainURL = copy ?? ""
+    if !defaults.isEmpty { return keychainURL.isEmpty ? .copyToKeychain : .keep }
+    return keychainURL.isEmpty ? .removeLogin : .restore(keychainURL)
+  }
+
+  /// What a session that cannot go on as it is leads to.
+  enum SessionStep: Equatable {
+    /// A silent re-login with the saved password.
+    case renew
+    /// The session stays and is renewed when the network is back.
+    case retryLater
+    /// The same account usually signs in again and still has to deliver what
+    /// it queued.
+    case logOutKeepingPendingWork
+  }
+
+  private func carryOut(_ step: SessionStep) {
+    switch step {
+    case .renew:
+      reauthenticate()
+    case .retryLater:
+      needsReauthentication = true
+      AuthService.shared.abandonRenewal()
+    case .logOutKeepingPendingWork:
+      logout(keepingPendingWork: true)
+    }
+  }
+
+  /// The server refused the session: without a saved password it cannot be
+  /// renewed. An unreadable password may be readable at the re-login.
+  static func afterExpiry(savedPassword: KeychainRead<String>) -> SessionStep {
+    if case .missing = savedPassword { return .logOutKeepingPendingWork }
+    return .renew
+  }
+
+  /// The silent re-login failed: only a rejected password ends the session,
+  /// since it changed on the server.
+  static func afterRelogin(_ error: AuthError) -> SessionStep {
+    if case .invalidCredentials = error { return .logOutKeepingPendingWork }
+    return .retryLater
+  }
+
+  /// Whether the plays and edits `waiting` kept at its logout must go: only
+  /// the account that queued them may send them. Nil: none were kept.
+  static func dropsPendingWork(waiting: String?, signingInAs account: String?) -> Bool {
+    waiting != nil && waiting != account
   }
 
   /// Silent re-login with the stored server, username and saved password. Only
@@ -128,8 +190,7 @@ import Foundation
       password = found
     case (.unreadable(let error), _), (_, .unreadable(let error)):
       debugLog("error reading the stored login from Keychain: \(error)")
-      needsReauthentication = true
-      AuthService.shared.abandonRenewal()
+      carryOut(.retryLater)
       return
     default:
       return
@@ -158,13 +219,8 @@ import Foundation
       case .success(let data):
         self.needsReauthentication = false
         self.persistAuthData(data, serverUrl: serverUrl)
-      case .failure(.invalidCredentials):
-        // The password changed on the server; the same account usually signs
-        // in again and still has to deliver what it queued.
-        self.logout(keepingPendingWork: true)
-      case .failure:
-        self.needsReauthentication = true
-        AuthService.shared.abandonRenewal()
+      case .failure(let error):
+        self.carryOut(Self.afterRelogin(error))
       }
     }
   }
@@ -175,13 +231,7 @@ import Foundation
       AuthService.shared.isCurrentSession(requestSession)
     else { return }
 
-    // Without a saved password the session cannot be renewed. The same
-    // account usually signs in again and still has to deliver what it queued.
-    if case .missing = KeychainManager.loadPassword() {
-      logout(keepingPendingWork: true)
-    } else {
-      reauthenticate()
-    }
+    carryOut(Self.afterExpiry(savedPassword: KeychainManager.loadPassword()))
   }
 
   /// An unreadable login is read again; a renewal that could not read the
@@ -261,7 +311,7 @@ import Foundation
   private static func settlePendingWork(signingInAs account: String?) {
     guard let waiting = UserDefaultsManager.pendingWorkAccount else { return }
     UserDefaultsManager.pendingWorkAccount = nil
-    guard waiting != account else { return }
+    guard dropsPendingWork(waiting: waiting, signingInAs: account) else { return }
     ScrobbleQueueManager.shared.clearAll()
     RatingStore.shared.forgetPendingEdits()
     StarStore.shared.forgetPendingEdits()

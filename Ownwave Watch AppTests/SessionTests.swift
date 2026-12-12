@@ -56,4 +56,173 @@ final class SessionTests: XCTestCase {
     XCTAssertNil(gone)
     SessionEvents.loggedOut(in: center)
   }
+
+  // MARK: - AuthService
+
+  private struct Locked: Error {}
+
+  private func login(_ user: String = "anna", token: String = "first") -> UserAuth {
+    UserAuth(
+      id: user, username: user, name: user, isAdmin: false, subsonicSalt: "salt",
+      subsonicToken: "subsonic", token: token)
+  }
+
+  private func signedIn(_ user: String = "anna") -> AuthService {
+    AuthService(loadAuth: { .found(login(user)) })
+  }
+
+  func testOnlyAStoredLoginThatWasFoundIsInUse() {
+    XCTAssertEqual(signedIn().sessionSnapshot().ndToken, "first")
+    XCTAssertEqual(signedIn().signedInUserId, "anna")
+    XCTAssertEqual(AuthService(loadAuth: { .missing }).sessionSnapshot().ndToken, "")
+    XCTAssertEqual(AuthService(loadAuth: { .unreadable(Locked()) }).sessionSnapshot().ndToken, "")
+  }
+
+  /// An answer to a request of the login before must not replace the token
+  /// of the one after it.
+  func testATokenForAnEarlierLoginIsNotAdopted() {
+    let service = signedIn()
+    let earlier = service.sessionSnapshot()
+    service.setCreds(login("ben", token: "bens"))
+
+    service.adoptRefreshedToken("late", from: earlier)
+    XCTAssertEqual(service.sessionSnapshot().ndToken, "bens")
+
+    service.adoptRefreshedToken("renewed", from: service.sessionSnapshot())
+    XCTAssertEqual(service.sessionSnapshot().ndToken, "renewed")
+    XCTAssertEqual(service.signedInUserId, "ben")
+  }
+
+  func testARenewedTokenLosesItsBearerPrefix() {
+    let service = signedIn()
+    service.adoptRefreshedToken(" Bearer  renewed ", from: service.sessionSnapshot())
+    XCTAssertEqual(service.sessionSnapshot().ndToken, "renewed")
+
+    service.adoptRefreshedToken(" ", from: service.sessionSnapshot())
+    XCTAssertEqual(service.sessionSnapshot().ndToken, "renewed")
+  }
+
+  /// A renewal in place leaves the session what it was: requests sent with
+  /// the token before still belong to it.
+  func testARenewedTokenKeepsTheSession() {
+    let service = signedIn()
+    let before = service.sessionSnapshot()
+    service.adoptRefreshedToken("renewed", from: before)
+    XCTAssertTrue(service.isCurrentSession(before))
+
+    service.setCreds(login())
+    XCTAssertFalse(service.isCurrentSession(before))
+  }
+
+  func testAWaiterEndsWithTheNewTokenOrFalseOnLogoutAndAbandon() {
+    let service = signedIn()
+    var answers: [Bool] = []
+
+    service.waitForRenewedSession(after: service.sessionSnapshot(), timeout: 60) {
+      answers.append($0)
+    }
+    XCTAssertEqual(answers, [])
+    service.adoptRefreshedToken("renewed", from: service.sessionSnapshot())
+    XCTAssertEqual(answers, [true])
+
+    service.waitForRenewedSession(after: service.sessionSnapshot(), timeout: 60) {
+      answers.append($0)
+    }
+    service.abandonRenewal()
+    XCTAssertEqual(answers, [true, false])
+    XCTAssertEqual(service.sessionSnapshot().ndToken, "renewed")
+
+    service.waitForRenewedSession(after: service.sessionSnapshot(), timeout: 60) {
+      answers.append($0)
+    }
+    service.clearCreds()
+    XCTAssertEqual(answers, [true, false, false])
+
+    // Each waiter is answered once.
+    service.setCreds(login())
+    service.abandonRenewal()
+    XCTAssertEqual(answers, [true, false, false])
+  }
+
+  func testAWaiterAfterTheSessionMovedIsAnsweredAtOnce() {
+    let service = signedIn()
+    var answers: [Bool] = []
+
+    let first = service.sessionSnapshot()
+    service.adoptRefreshedToken("renewed", from: first)
+    service.waitForRenewedSession(after: first, timeout: 60) { answers.append($0) }
+    XCTAssertEqual(answers, [true])
+
+    let second = service.sessionSnapshot()
+    service.setCreds(login(token: "renewed"))
+    service.waitForRenewedSession(after: second, timeout: 60) { answers.append($0) }
+    XCTAssertEqual(answers, [true, true])
+
+    service.clearCreds()
+    service.waitForRenewedSession(after: second, timeout: 60) { answers.append($0) }
+    XCTAssertEqual(answers, [true, true, false])
+  }
+
+  /// A server reads a bare "+" in a query as a space.
+  func testAPlusInAUserNameReachesTheServer() {
+    let credentials = signedIn("a+b c&d").sessionSnapshot().subsonicCredentials
+    XCTAssertTrue(credentials.hasPrefix("?u=a%2Bb%20c%26d&t=subsonic&s=salt&"), credentials)
+  }
+
+  // MARK: - AuthViewModel
+
+  func testAnEmptyStoredURLIsRestoredFromTheKeychain() {
+    XCTAssertEqual(
+      AuthViewModel.serverURLStep(defaults: "", keychain: .success("https://music.example.com")),
+      .restore("https://music.example.com"))
+  }
+
+  func testAStoredURLIsCopiedToAKeychainWithoutOne() {
+    let stored = "https://music.example.com"
+    XCTAssertEqual(
+      AuthViewModel.serverURLStep(defaults: stored, keychain: .success(nil)), .copyToKeychain)
+    XCTAssertEqual(
+      AuthViewModel.serverURLStep(defaults: stored, keychain: .success("")), .copyToKeychain)
+    XCTAssertEqual(
+      AuthViewModel.serverURLStep(
+        defaults: stored, keychain: .success("https://other.example.com")),
+      .keep)
+  }
+
+  /// The wipe is for credentials no server belongs to; a Keychain that
+  /// cannot be read may well hold the server.
+  func testTheLoginIsRemovedOnlyWithoutAnyStoredURL() {
+    XCTAssertEqual(AuthViewModel.serverURLStep(defaults: "", keychain: .success(nil)), .removeLogin)
+    XCTAssertEqual(AuthViewModel.serverURLStep(defaults: "", keychain: .success("")), .removeLogin)
+    XCTAssertEqual(
+      AuthViewModel.serverURLStep(defaults: "", keychain: .failure(Locked())), .keep)
+    XCTAssertEqual(
+      AuthViewModel.serverURLStep(
+        defaults: "https://music.example.com", keychain: .failure(Locked())), .keep)
+  }
+
+  func testPendingWorkIsKeptForTheSameAccountAndDroppedForAnother() {
+    let anna = "music.example.com|anna"
+    XCTAssertFalse(AuthViewModel.dropsPendingWork(waiting: anna, signingInAs: anna))
+    XCTAssertTrue(
+      AuthViewModel.dropsPendingWork(waiting: anna, signingInAs: "music.example.com|ben"))
+    XCTAssertTrue(AuthViewModel.dropsPendingWork(waiting: anna, signingInAs: nil))
+    XCTAssertFalse(AuthViewModel.dropsPendingWork(waiting: nil, signingInAs: anna))
+  }
+
+  /// The password changed on the server: the account's plays and edits wait
+  /// for its next sign-in. Any other failure keeps the session.
+  func testOnlyARejectedPasswordAtTheSilentReloginLogsOutAndKeepsPendingWork() {
+    XCTAssertEqual(
+      AuthViewModel.afterRelogin(.invalidCredentials(message: "")), .logOutKeepingPendingWork)
+    XCTAssertEqual(AuthViewModel.afterRelogin(.sessionExpired), .retryLater)
+    XCTAssertEqual(AuthViewModel.afterRelogin(.server(message: "")), .retryLater)
+    XCTAssertEqual(AuthViewModel.afterRelogin(.unknown), .retryLater)
+  }
+
+  func testAnExpiryWithoutASavedPasswordLogsOutAndKeepsPendingWork() {
+    XCTAssertEqual(AuthViewModel.afterExpiry(savedPassword: .missing), .logOutKeepingPendingWork)
+    XCTAssertEqual(AuthViewModel.afterExpiry(savedPassword: .found("secret")), .renew)
+    XCTAssertEqual(AuthViewModel.afterExpiry(savedPassword: .unreadable(Locked())), .renew)
+  }
 }
