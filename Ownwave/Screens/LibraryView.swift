@@ -25,6 +25,13 @@ enum LibraryChip: String, CaseIterable, Identifiable {
   }
 }
 
+/// How the Library shows its albums, kept as their order is.
+enum AlbumLayout: String {
+  case grid, list
+
+  static let storageKey = "albumLayout"
+}
+
 struct LibraryView: View {
   @EnvironmentObject private var app: AppModel
   @EnvironmentObject private var scene: SceneModel
@@ -52,6 +59,7 @@ struct LibraryView: View {
   /// The downloads folder, measured as Settings measures it.
   @State private var downloadsBytes: Int64 = 0
   @AppStorage(AlbumOrder.storageKey) private var albumOrder = AlbumOrder.initial
+  @AppStorage(AlbumLayout.storageKey) private var albumLayout = AlbumLayout.grid
   @AppStorage(ArtistOrder.storageKey) private var artistOrder = ArtistOrder.initial
   @AppStorage(PlaylistOrder.storageKey) private var playlistOrder = PlaylistOrder.initial
   @AppStorage(ArtistFilter.storageKey) private var artistFilter = ArtistFilter.albumArtists
@@ -121,11 +129,17 @@ struct LibraryView: View {
         albumViewModel.state(.albums), isEmpty: albumViewModel.albums.isEmpty,
         empty: AlbumViewModel.Library.albums.emptyText
       ) {
-        ListHeader(
-          count: counted(albumViewModel.albums.count, "album"),
-          orders: AlbumOrder.allCases.map { ($0, $0.label) }, order: $albumOrder)
-        AlbumGrid(
-          albums: sortedAlbums, downloaded: Set(albumViewModel.downloadedAlbums.map(\.id)))
+        HStack(spacing: 14) {
+          ListHeader(
+            count: counted(albumViewModel.albums.count, "album"),
+            orders: AlbumOrder.allCases.map { ($0, $0.label) }, order: $albumOrder)
+          albumLayoutButton
+        }
+        let downloaded = Set(albumViewModel.downloadedAlbums.map(\.id))
+        switch albumLayout {
+        case .grid: AlbumGrid(albums: sortedAlbums, downloaded: downloaded)
+        case .list: albumRows(sortedAlbums, downloaded: downloaded)
+        }
       }
     case .artists:
       listed(
@@ -199,6 +213,40 @@ struct LibraryView: View {
       liked
     case .downloads:
       downloads
+    }
+  }
+
+  /// Shows the other layout.
+  private var albumLayoutButton: some View {
+    let next: AlbumLayout = albumLayout == .grid ? .list : .grid
+    return Button {
+      albumLayout = next
+    } label: {
+      Image(systemName: next == .list ? "list.bullet" : "square.grid.2x2")
+    }
+    .font(.rowSubtitle.weight(.medium))
+    .foregroundStyle(palette.accent)
+    .padding(.trailing, 4)
+    .accessibilityLabel(next == .list ? "Show as List" : "Show as Grid")
+  }
+
+  /// Albums as rows with the facts and mark of their tile, made as they
+  /// scroll into view.
+  private func albumRows(_ albums: [Album], downloaded: Set<String>) -> some View {
+    LazyPlatter(count: albums.count) {
+      ForEach(Array(albums.enumerated()), id: \.element.id) { index, album in
+        NavigationLink(value: Route.album(album)) {
+          ItemRow(art: .cover(albumId: album.id), title: album.name, artSize: 46) {
+            AlbumLine(
+              text: album.albumArtist, mark: downloaded.contains(album.id) ? .downloaded : nil)
+          } trailing: {
+            Chevron()
+          }
+        }
+        .buttonStyle(.plain)
+        .itemMenu(.album(album))
+        .platterRow(index)
+      }
     }
   }
 
