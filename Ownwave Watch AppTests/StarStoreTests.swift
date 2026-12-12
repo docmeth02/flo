@@ -135,6 +135,42 @@ final class StarStoreTests: XCTestCase {
     XCTAssertTrue(store.isStarred("al1", listed: true))
   }
 
+  /// A downloaded song is listed without a like. Offline after a launch the
+  /// cached Liked list says whether it is liked, a waiting unlike made here
+  /// stays on top, and a song that list lacks is not liked.
+  func testTheCachedLikedListAnswersForASongListedWithoutALike() {
+    reachable = false
+    let store = makeStore()
+    let downloaded = AlbumViewModel.mergeAlbumSongs(
+      local: [.fixture("s1"), .fixture("s2"), .fixture("s3")], remote: [])
+    store.adoptCachedStars(["s1", "s2"])
+    store.setSong(false, id: "s2")
+    XCTAssertEqual(
+      downloaded.map { store.isStarred($0.playbackID, listed: $0.isListedLiked) },
+      [true, false, false])
+    XCTAssertFalse(store.isStarred("s2", listed: true))
+    XCTAssertEqual(store.starred(listed: ["s1", "s2"]), ["s1"])
+  }
+
+  /// The cached list is older than anything the server said this session:
+  /// a lookup stays, the server's full list unstars the cached songs it
+  /// lacks, and a cached list read after that one changes nothing.
+  func testTheServersAnswersWinOverTheCachedLikedList() {
+    let store = makeStore()
+    store.adoptServerState(false, id: "s1")
+    store.adoptCachedStars(["s1", "s2", "s3"])
+    XCTAssertFalse(store.isStarred("s1", listed: false))
+    XCTAssertTrue(store.isStarred("s2", listed: false))
+
+    store.adoptServerStars(["s3"], since: store.listRevision)
+    XCTAssertFalse(store.isStarred("s2", listed: true))
+    XCTAssertTrue(store.isStarred("s3", listed: false))
+
+    store.adoptCachedStars(["s2", "s4"])
+    XCTAssertFalse(store.isStarred("s2", listed: false))
+    XCTAssertFalse(store.isStarred("s4", listed: false))
+  }
+
   /// An album liked here and unliked elsewhere shows unliked once a fresh
   /// full list says so; an artist liked elsewhere shows liked.
   func testAFreshAlbumOrArtistListReplacesEarlierConfirmations() async {

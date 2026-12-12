@@ -133,6 +133,40 @@ final class ModelTests: XCTestCase {
       ["m1", "pl:p:m2", "m2"])
   }
 
+  /// A downloaded copy keeps no like of its own: beside the server's list it
+  /// shows the like its copy there has, by the song's id in an album and by
+  /// its media file in a playlist, and a song the server lists unliked none.
+  func testADownloadedSongTakesTheLikeOfTheServersCopy() {
+    func liked(_ song: Song, since date: String? = nil) -> Song {
+      var song = song
+      song.starred = date == nil
+      song.starredAt = date
+      return song
+    }
+    let album = AlbumViewModel.mergeAlbumSongs(
+      local: [.fixture("a", track: 1), .fixture("b", track: 2), .fixture("c", track: 3)],
+      remote: [
+        liked(.fixture("a", track: 1)), .fixture("b", track: 2),
+        liked(.fixture("c", track: 3), since: "2026-12-01T10:00:00Z"),
+        liked(.fixture("d", track: 4)),
+      ])
+    XCTAssertEqual(album.map(\.isListedLiked), [true, false, true, true])
+    XCTAssertEqual(album[2].starredAt, "2026-12-01T10:00:00Z")
+    // Without the server's list the copies say nothing.
+    XCTAssertEqual(
+      AlbumViewModel.mergeAlbumSongs(local: [.fixture("a")], remote: []).map(\.isListedLiked),
+      [false])
+
+    let playlist = AlbumViewModel.mergePlaylistSongs(
+      local: [.fixture("pl:p:m1", mediaFileId: "m1"), .fixture("pl:p:m2", mediaFileId: "m2")],
+      remote: [
+        liked(.fixture("1", mediaFileId: "m1")), .fixture("2", mediaFileId: "m2"),
+        liked(.fixture("3", mediaFileId: "m1")),
+      ])
+    XCTAssertEqual(playlist.map(\.id), ["pl:p:m1", "pl:p:m2", "3"])
+    XCTAssertEqual(playlist.map(\.isListedLiked), [true, false, true])
+  }
+
   /// Off first, then rising to the most the device has room for, with the
   /// default among them.
   func testStreamCacheLimits() {

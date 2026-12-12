@@ -159,10 +159,13 @@ class AlbumViewModel: ObservableObject {
     }
   }
 
-  /// The downloaded songs with the server's others, in disc and track order.
+  /// The downloaded songs with the server's others, in disc and track
+  /// order. A download is shown with the like its server copy lists.
   static func mergeAlbumSongs(local: [Song], remote: [Song]) -> [Song] {
+    let listed = Dictionary(remote.map { ($0.id, $0) }) { first, _ in first }
+    let downloads = local.map { song in listed[song.id].map(song.liked(as:)) ?? song }
     let localIds = Set(local.map(\.id))
-    return (local + remote.filter { !localIds.contains($0.id) }).sorted(by: Song.albumOrder)
+    return (downloads + remote.filter { !localIds.contains($0.id) }).sorted(by: Song.albumOrder)
   }
 
   // MARK: - Library lists
@@ -512,11 +515,11 @@ class AlbumViewModel: ObservableObject {
   }
 
   /// The server's list of a playlist, with the downloaded songs in place of
-  /// theirs so the rows show as downloaded. A song the list holds twice has
-  /// its download once.
+  /// theirs so the rows show as downloaded, each with the like the list
+  /// gives it. A song the list holds twice has its download once.
   static func mergePlaylistSongs(local: [Song], remote: [Song]) -> [Song] {
     var downloads = Dictionary(local.map { ($0.mediaFileId, $0) }) { first, _ in first }
-    return remote.map { downloads.removeValue(forKey: $0.mediaFileId) ?? $0 }
+    return remote.map { downloads.removeValue(forKey: $0.mediaFileId)?.liked(as: $0) ?? $0 }
   }
 
   /// `list` as loaded, or while it is empty its cached copy, read off the

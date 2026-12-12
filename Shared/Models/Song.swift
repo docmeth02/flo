@@ -207,6 +207,18 @@ extension Song {
     mediaFileId.isEmpty ? id : mediaFileId
   }
 
+  /// Whether the list the song came in says it is liked. A downloaded copy
+  /// and a queue row never do: StarStore knows of those.
+  var isListedLiked: Bool { starred || starredAt != nil }
+
+  /// The song with the like `listed`, the server's copy of it, has.
+  func liked(as listed: Song) -> Song {
+    var song = self
+    song.starred = listed.starred
+    song.starredAt = listed.starredAt
+    return song
+  }
+
   /// An album's track order: by disc, then by track.
   static func albumOrder(_ lhs: Song, _ rhs: Song) -> Bool {
     (lhs.discNumber, lhs.trackNumber) < (rhs.discNumber, rhs.trackNumber)
