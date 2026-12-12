@@ -74,10 +74,12 @@ enum LibraryAPI {
     return (starred.songs, starred.collections)
   }
 
+  /// An album's songs in its track order.
   static func getSongFromAlbum(id: String) async throws -> [Song] {
-    try await ndList(
+    let songs: [Song] = try await ndList(
       API.NDEndpoint.getSong,
       ["_start": 0, "_end": 0, "_order": "ASC", "_sort": "album", "album_id": id])
+    return songs.sorted(by: Song.albumOrder)
   }
 
   static func getAlbum() async throws -> [Album] {

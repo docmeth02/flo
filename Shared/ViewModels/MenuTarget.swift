@@ -141,8 +141,8 @@ enum MenuTarget: Identifiable {
       ?? Artist(id: id, name: carriedArtistName, albumCount: 0, mbzArtistID: nil)
   }
 
-  /// The songs an album or artist is queued from: offline only those that
-  /// play without the server, as the album screen and `playArtist` take.
+  /// The songs an album is queued from: offline only those that play
+  /// without the server, as the album screen takes.
   private static func library(serverReachable: Bool) async -> [Song] {
     let service = SmartPlaybackService.shared
     if serverReachable { return await service.loadCachedLibrary().songs }
@@ -151,8 +151,8 @@ enum MenuTarget: Identifiable {
 
   /// What Play Next and Add to Queue put in the queue, in play order, and
   /// the collection the queue names as their origin. Albums and artists come
-  /// from the cached library (synced first for an artist when it is empty;
-  /// offline only what plays here);
+  /// from the cached library (synced first for an artist it does not know,
+  /// as `playArtist` does; offline only what plays here);
   /// an album or playlist missing there from the server, or offline from its
   /// download. A downloaded playlist shown as an album queues as the
   /// playlist it is.
@@ -187,12 +187,8 @@ enum MenuTarget: Identifiable {
         album.name, false
       )
     case .artist(let artist):
-      var library = await Self.library(serverReachable: serverReachable)
-      if library.isEmpty, serverReachable {
-        library = await SmartPlaybackService.shared.syncSongLibrary()
-      }
-      let keys = await SmartPlaybackService.shared.libraryIndex(allowSync: false).artistKeys
-      let songs = library.filter { $0.isBy(artistId: artist.id, name: artist.name, keys: keys) }
+      let songs = await SmartPlaybackService.shared.songs(
+        byArtist: artist.id, name: artist.name, online: serverReachable)
       return (
         songs.sorted {
           ($0.year ?? 0, $0.albumName, $0.discNumber, $0.trackNumber)
