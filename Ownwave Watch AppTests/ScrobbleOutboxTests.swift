@@ -292,6 +292,28 @@ final class ScrobbleOutboxTests: XCTestCase {
     work.settle(event, account: account) { outbox.clearAll() }
   }
 
+  /// A launch that could not read the rows lists none, and a sign-in of
+  /// another account then has nothing to delete: the rows are not gone, so
+  /// they stay nobody's until a delete has read and removed them.
+  func testRowsALaunchCouldNotReadAreNotClearedUnseen() async {
+    reachable = false
+    outbox.enqueue(payload("a"))
+    store.failFetches = true
+    makeOutbox()
+    account = "server|b"
+    settleWork(.signIn)
+    store.failFetches = false
+    XCTAssertEqual(work.owner, PendingWork.nobody)
+    XCTAssertEqual(storedRows.count, 1)
+
+    reachable = true
+    triggers.send()
+    await settle()
+    XCTAssertTrue(sends.isEmpty)
+    XCTAssertTrue(storedRows.isEmpty)
+    XCTAssertEqual(work.owner, "server|b")
+  }
+
   func testAPlayIsItsAccountsFromTheMomentItIsQueued() {
     reachable = false
     XCTAssertNil(work.owner)

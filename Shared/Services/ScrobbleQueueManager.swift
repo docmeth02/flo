@@ -173,14 +173,16 @@ struct ScrobblePayload {
     return deleteRows()
   }
 
-  /// Whether the delete saved.
+  /// Whether the rows are gone: the delete saved and the store, read
+  /// again, lists none. Read first as well, so rows that a failed fetch
+  /// left out of the list go with it.
   private func deleteRows() -> Bool {
+    reload()
     scrobbles.forEach { store.viewContext.delete($0) }
     // Rows a failed delete brings back keep their receipts.
     let saved = store.saveRecord()
     if saved { receipts.removeAll() }
-    reload()
-    return saved
+    return reload() && saved && scrobbles.isEmpty
   }
 
   /// What the account signed in may do with the rows; it is recorded as
@@ -216,7 +218,9 @@ struct ScrobblePayload {
       return
     }
 
-    guard !scrobbles.isEmpty else {
+    // Rows that had to go may be in the store without being listed, after
+    // a fetch that failed: nobody's work is settled even with none listed.
+    guard !scrobbles.isEmpty || work.owner == PendingWork.nobody else {
       cancelRetry()
       return
     }
