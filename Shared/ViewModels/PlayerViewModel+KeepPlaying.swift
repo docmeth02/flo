@@ -138,6 +138,7 @@ extension PlayerViewModel {
       await MainActor.run { [weak self] in
         guard let self = self else { return }
         self.isAutoContinuing = false
+        defer { self.noteIfStranded(after: "keep playing") }
 
         // Discard the mix if the user started something else while it was
         // being generated — the ordered queue contents are compared too, so a

@@ -738,6 +738,7 @@ class PlayerViewModel: ObservableObject {
             + " outputs=\(Self.routeOutputs)"
             + (error.map { " error=\(($0 as NSError).domain) \(($0 as NSError).code)" } ?? ""))
         guard gen == self.playGeneration else { return }
+        defer { self.noteIfStranded(after: "activation") }
         self.pendingStart?.isActivating = false
         // A dismissed device list completes without an error: the user said
         // no, so nothing tries again.
@@ -989,6 +990,40 @@ class PlayerViewModel: ObservableObject {
     playGeneration += 1
     startGeneration += 1
     endStart()
+  }
+
+  /// Notes in Diagnostics a player left saying it plays with nothing in
+  /// place and nothing under way, where a start's activation was answered
+  /// and where a Keep Playing build ended. It changes nothing.
+  func noteIfStranded(after event: String) {
+    guard
+      Self.isStranded(
+        isPlaying: isPlaying, hasItem: playerItem != nil, isLoading: isMediaLoading,
+        isFailed: isMediaFailed, isWaitingForServer: connectionWait != nil,
+        isContinuing: isAutoContinuing, start: pendingStart, isSettling: settleWork != nil,
+        isHandedOff: isHandedOff)
+    else { return }
+    RequestLog.shared.trace("player stranded after \(event): \(nowPlayingId ?? "no song")")
+  }
+
+  /// Whether a player that says it plays has nothing left that makes a
+  /// sound or takes the claim back. Each of these does, so none of them is
+  /// stranded: an item, which plays, loads, stalls into its deadline or
+  /// fails into a skip; a stream source being asked for; a failed song,
+  /// which its skip a second later or the next Play moves on from; the wait
+  /// for the server, which probes and gives up; a Keep Playing build, whose
+  /// end starts a song or stops; a start whose activation has not answered
+  /// or which the output's settle resumes or pauses, and on the watch any
+  /// start not heard yet, kept for the interruption that may follow; a song
+  /// handed over, which the other device's answer pauses or gives back.
+  static func isStranded(
+    isPlaying: Bool, hasItem: Bool, isLoading: Bool, isFailed: Bool, isWaitingForServer: Bool,
+    isContinuing: Bool, start: PendingStart?, isSettling: Bool, isHandedOff: Bool,
+    platformKeeps: Bool = AppPlatform.keepsStartThroughInterruptions
+  ) -> Bool {
+    let isStarting = isSettling || start?.isActivating == true || (platformKeeps && start != nil)
+    return isPlaying && !hasItem && !isLoading && !isFailed && !isWaitingForServer
+      && !isContinuing && !isStarting && !isHandedOff
   }
 
   /// Builds a smart mix and plays it, for Home's button and the intent. False

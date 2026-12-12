@@ -38,4 +38,39 @@ final class PlayerStateTests: XCTestCase {
         row.spins, "\(row)")
     }
   }
+
+  func testOnlyAPlayerWithNothingInPlaceAndNothingUnderWayIsStranded() {
+    typealias Start = Player.PendingStart
+    func stranded(
+      isPlaying: Bool = true, hasItem: Bool = false, isLoading: Bool = false,
+      isFailed: Bool = false, isWaitingForServer: Bool = false, isContinuing: Bool = false,
+      start: Start? = nil, isSettling: Bool = false, isHandedOff: Bool = false,
+      platformKeeps: Bool = false
+    ) -> Bool {
+      Player.isStranded(
+        isPlaying: isPlaying, hasItem: hasItem, isLoading: isLoading, isFailed: isFailed,
+        isWaitingForServer: isWaitingForServer, isContinuing: isContinuing, start: start,
+        isSettling: isSettling, isHandedOff: isHandedOff, platformKeeps: platformKeeps)
+    }
+    let answered = Start(isActivating: false)
+
+    XCTAssertTrue(stranded())
+    // The phone keeps no start whose activation has answered.
+    XCTAssertTrue(stranded(start: answered))
+
+    XCTAssertFalse(stranded(isPlaying: false))
+    XCTAssertFalse(stranded(hasItem: true))
+    XCTAssertFalse(stranded(isLoading: true))
+    XCTAssertFalse(stranded(isFailed: true))
+    XCTAssertFalse(stranded(isWaitingForServer: true))
+    XCTAssertFalse(stranded(isContinuing: true))
+    XCTAssertFalse(stranded(start: Start()))
+    XCTAssertFalse(stranded(start: answered, isSettling: true))
+    XCTAssertFalse(stranded(isSettling: true))
+    XCTAssertFalse(stranded(isHandedOff: true))
+    // The watch keeps a start until it was heard, for the interruption its
+    // output may still bring.
+    XCTAssertFalse(stranded(start: answered, platformKeeps: true))
+    XCTAssertTrue(stranded(platformKeeps: true))
+  }
 }
