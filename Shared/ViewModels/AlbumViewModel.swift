@@ -49,10 +49,7 @@ class AlbumViewModel: ObservableObject {
   private var downloadRemovals: AnyCancellable?
 
   init() {
-    NotificationCenter.default.addObserver(forName: .didLogout, object: nil, queue: nil) {
-      [weak self] _ in
-      self?.handleLogout()
-    }
+    SessionEvents.onLogout { [weak self] in self?.handleLogout() }
     // Also sent when songs left a playlist's download. Not on each finished
     // song: the screens that list downloads read them again when they need.
     downloadRemovals = DownloadSession.shared.downloadsRemoved
@@ -200,15 +197,16 @@ class AlbumViewModel: ObservableObject {
         self[keyPath: list] = cached
       }
     }
+    let epoch = AuthService.shared.sessionEpoch
     let cacheGeneration = LibraryCacheManager.shared.generation
     let playlistRevision = playlistRevision
     // A new attempt takes the list out of its error state.
     listStates[library] = ListState(isLoading: true)
     return Task { @MainActor in
       let result = await Result { try await request() }
-      // Logout clears the cache and bumps its generation; an answer for the
-      // previous account must not refill the lists either.
-      guard LibraryCacheManager.shared.generation == cacheGeneration else { return }
+      // A logout meanwhile: an answer for the previous account must not
+      // refill the lists.
+      guard AuthService.shared.sessionEpoch == epoch else { return }
       // Asked before a playlist was changed here: the request that change
       // started brings the list.
       guard library != .playlists || self.playlistRevision == playlistRevision else { return }
@@ -269,16 +267,15 @@ class AlbumViewModel: ObservableObject {
   /// Runs `change` after the playlist write before it, so a Save never lands
   /// between another's request and its refresh. A logout while it waited
   /// ends it: the playlist is the previous account's. `change` gets the
-  /// session it was asked in, the library cache's generation, which a logout
-  /// bumps.
+  /// session it was asked in, `AuthService.sessionEpoch`.
   @MainActor private func write<Value: Sendable>(
     _ change: @escaping @MainActor (_ session: Int) async throws -> Value
   ) async throws -> Value {
     let previous = lastPlaylistWrite
-    let session = LibraryCacheManager.shared.generation
+    let session = AuthService.shared.sessionEpoch
     let task = Task { @MainActor in
       await previous?.value
-      guard LibraryCacheManager.shared.generation == session else { throw CancellationError() }
+      guard AuthService.shared.sessionEpoch == session else { throw CancellationError() }
       return try await change(session)
     }
     lastPlaylistWrite = Task { _ = await task.result }
@@ -383,7 +380,7 @@ class AlbumViewModel: ObservableObject {
   @MainActor func delete(_ playlist: Playlist) async throws {
     try await write { session in
       try await LibraryAPI.deletePlaylist(id: playlist.id)
-      guard LibraryCacheManager.shared.generation == session else { throw CancellationError() }
+      guard AuthService.shared.sessionEpoch == session else { throw CancellationError() }
       self.playlistRevision += 1
       self.playlists.removeAll { $0.id == playlist.id }
       PinStore.shared.remove(playlist.id, .playlist)
@@ -404,7 +401,7 @@ class AlbumViewModel: ObservableObject {
   @MainActor private func listed(
     _ changed: Playlist, session: Int, evaluates: Bool = false, songsChanged: Bool = false
   ) async throws -> Playlist {
-    guard LibraryCacheManager.shared.generation == session else { throw CancellationError() }
+    guard AuthService.shared.sessionEpoch == session else { throw CancellationError() }
     playlistRevision += 1
     if let index = playlists.firstIndex(where: { $0.id == changed.id }) {
       playlists[index] = changed
@@ -412,7 +409,7 @@ class AlbumViewModel: ObservableObject {
       playlists.append(changed)
     }
     if evaluates { _ = try? await LibraryAPI.getSongsByPlaylist(id: changed.id) }
-    guard LibraryCacheManager.shared.generation == session else { throw CancellationError() }
+    guard AuthService.shared.sessionEpoch == session else { throw CancellationError() }
     await refresh(.playlists)
     // Its screen reloads on a new date; the list not read again has none.
     if songsChanged, let index = playlists.firstIndex(where: { $0.id == changed.id }),
@@ -422,7 +419,7 @@ class AlbumViewModel: ObservableObject {
     }
     let current = playlists.first { $0.id == changed.id } ?? changed
     // A logout meanwhile: the download is not the next account's to change.
-    guard LibraryCacheManager.shared.generation == session else { return current }
+    guard AuthService.shared.sessionEpoch == session else { return current }
     await followDownload(of: current, songsChanged: songsChanged)
     return current
   }
@@ -463,11 +460,11 @@ class AlbumViewModel: ObservableObject {
     {
       return
     }
-    let cacheGeneration = LibraryCacheManager.shared.generation
+    let epoch = AuthService.shared.sessionEpoch
     Task { @MainActor in
       let result = await Result { try await LibraryAPI.getAlbumsByArtist(id: id) }
       // A logout meanwhile: the previous account's albums.
-      guard LibraryCacheManager.shared.generation == cacheGeneration else { return }
+      guard AuthService.shared.sessionEpoch == epoch else { return }
       switch result {
       case .success(let albums):
         self.artistAlbums[id] = (albums, Date())
@@ -499,12 +496,12 @@ class AlbumViewModel: ObservableObject {
   @MainActor func loadHomeLists() async -> (
     albums: [Album], artists: [Artist], playlists: [Playlist]
   )? {
-    let cacheGeneration = LibraryCacheManager.shared.generation
+    let epoch = AuthService.shared.sessionEpoch
     await loadRecentAlbums()
     let albums = await loadedOrCached(self.albums, .albums)
     let artists = await loadedOrCached(self.artists, .artists)
     let playlists = await loadedOrCached(self.playlists, .playlists)
-    guard LibraryCacheManager.shared.generation == cacheGeneration else { return nil }
+    guard AuthService.shared.sessionEpoch == epoch else { return nil }
     // Kept, so the next return to Home does not read the cache again.
     if self.artists.isEmpty, !artists.isEmpty { self.artists = artists }
     // Not offline: a failed load would be asked again on every return.
@@ -533,7 +530,7 @@ class AlbumViewModel: ObservableObject {
   /// The albums played last, as many as the platform shows, from the server's mirrored plays and the
   /// local ones not mirrored yet. Never asks the server.
   @MainActor func loadRecentAlbums() async {
-    let cacheGeneration = LibraryCacheManager.shared.generation
+    let epoch = AuthService.shared.sessionEpoch
     async let mirrored = ListeningHistoryStore.shared.recentSongIds(limit: 100)
     async let journal = PlaybackJournal.shared.snapshot()
     async let index = SmartPlaybackService.shared.libraryIndex(allowSync: false)
@@ -542,7 +539,7 @@ class AlbumViewModel: ObservableObject {
     let songs = await index.songs
     let library = await loadedOrCached(albums, .albums)
     // A logout meanwhile must not show the previous account's albums.
-    guard LibraryCacheManager.shared.generation == cacheGeneration else { return }
+    guard AuthService.shared.sessionEpoch == epoch else { return }
     let byId = Dictionary(library.map { ($0.id, $0) }) { first, _ in first }
     var seen = Set<String>()
     recentAlbums = Array(

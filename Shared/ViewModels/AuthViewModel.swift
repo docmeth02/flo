@@ -5,7 +5,7 @@
 
 import Foundation
 
-class AuthViewModel: ObservableObject {
+@MainActor class AuthViewModel: ObservableObject {
   @Published var serverUrl: String = ""
   @Published var username: String = ""
   @Published var password: String = ""
@@ -33,16 +33,18 @@ class AuthViewModel: ObservableObject {
   private var storedLoginUnreadable = false
 
   init() {
+    // All three are posted on the main thread, so each runs within its post.
     let center = NotificationCenter.default
-    center.addObserver(forName: .sessionExpired, object: nil, queue: nil) { [weak self] in
-      self?.handleSessionExpired($0)
+    center.addObserver(forName: .sessionExpired, object: nil, queue: .main) { [weak self] in
+      let session = $0.object as? AuthSessionSnapshot
+      MainActor.assumeIsolated { self?.handleSessionExpired(session) }
     }
-    center.addObserver(forName: .networkBecameOnline, object: nil, queue: nil) { [weak self] _ in
-      self?.handleNetworkBecameOnline()
+    center.addObserver(forName: .networkBecameOnline, object: nil, queue: .main) { [weak self] _ in
+      MainActor.assumeIsolated { self?.handleNetworkBecameOnline() }
     }
-    center.addObserver(forName: AppPlatform.didBecomeActive, object: nil, queue: nil) {
+    center.addObserver(forName: AppPlatform.didBecomeActive, object: nil, queue: .main) {
       [weak self] _ in
-      self?.handleDidBecomeActive()
+      MainActor.assumeIsolated { self?.handleDidBecomeActive() }
     }
 
     // AuthService read the stored login when it was created.
@@ -91,24 +93,98 @@ class AuthViewModel: ObservableObject {
   /// going nowhere: they are removed and the result is false. An unreadable
   /// Keychain URL leaves everything as it is.
   private static func restoreServerURL() -> Bool {
-    let keychainURL: String
-    do {
-      keychainURL = try KeychainManager.getServerURL() ?? ""
-    } catch {
-      return true
-    }
-    if !UserDefaultsManager.serverBaseURL.isEmpty {
-      if keychainURL.isEmpty {
-        try? KeychainManager.setServerURL(newValue: UserDefaultsManager.serverBaseURL)
+    let step = serverURLStep(
+      defaults: UserDefaultsManager.serverBaseURL,
+      keychain: Result { try KeychainManager.getServerURL() })
+    switch step {
+    case .keep:
+      break
+    case .copyToKeychain:
+      do {
+        try KeychainManager.setServerURL(newValue: UserDefaultsManager.serverBaseURL)
+      } catch {
+        RequestLog.shared.note("login: server URL not saved: \(error)")
       }
-    } else if !keychainURL.isEmpty {
-      UserDefaultsManager.serverBaseURL = keychainURL
-    } else {
-      try? KeychainManager.removeAuthCreds()
-      try? KeychainManager.removeAuthPassword()
+    case .restore(let url):
+      UserDefaultsManager.serverBaseURL = url
+    case .removeLogin:
+      do {
+        try KeychainManager.removeAuthCreds()
+      } catch {
+        RequestLog.shared.note("login without a server: not removed, login: \(error)")
+      }
+      do {
+        try KeychainManager.removeAuthPassword()
+      } catch {
+        RequestLog.shared.note("login without a server: not removed, password: \(error)")
+      }
       return false
     }
     return true
+  }
+
+  enum ServerURLStep: Equatable {
+    case keep
+    /// The Keychain has no copy yet.
+    case copyToKeychain
+    /// The stored URL is gone and the Keychain's copy takes its place.
+    case restore(String)
+    /// No server anywhere: the stored login is unusable.
+    case removeLogin
+  }
+
+  /// What `restoreServerURL` does with the stored URL (`defaults`) and the
+  /// Keychain's copy, a failure when that could not be read.
+  static func serverURLStep(
+    defaults: String, keychain: Result<String?, Error>
+  ) -> ServerURLStep {
+    guard case .success(let copy) = keychain else { return .keep }
+    let keychainURL = copy ?? ""
+    if !defaults.isEmpty { return keychainURL.isEmpty ? .copyToKeychain : .keep }
+    return keychainURL.isEmpty ? .removeLogin : .restore(keychainURL)
+  }
+
+  /// What a session that cannot go on as it is leads to.
+  enum SessionStep: Equatable {
+    /// A silent re-login with the saved password.
+    case renew
+    /// The session stays and is renewed when the network is back.
+    case retryLater
+    /// The same account usually signs in again and still has to deliver what
+    /// it queued.
+    case logOutKeepingPendingWork
+  }
+
+  private func carryOut(_ step: SessionStep) {
+    switch step {
+    case .renew:
+      reauthenticate()
+    case .retryLater:
+      needsReauthentication = true
+      AuthService.shared.abandonRenewal()
+    case .logOutKeepingPendingWork:
+      logout(keepingPendingWork: true)
+    }
+  }
+
+  /// The server refused the session: without a saved password it cannot be
+  /// renewed. An unreadable password may be readable at the re-login.
+  static func afterExpiry(savedPassword: KeychainRead<String>) -> SessionStep {
+    if case .missing = savedPassword { return .logOutKeepingPendingWork }
+    return .renew
+  }
+
+  /// The silent re-login failed: only a rejected password ends the session,
+  /// since it changed on the server.
+  static func afterRelogin(_ error: AuthError) -> SessionStep {
+    if case .invalidCredentials = error { return .logOutKeepingPendingWork }
+    return .retryLater
+  }
+
+  /// Whether the plays and edits `waiting` kept at its logout must go: only
+  /// the account that queued them may send them. Nil: none were kept.
+  static func dropsPendingWork(waiting: String?, signingInAs account: String?) -> Bool {
+    waiting != nil && waiting != account
   }
 
   /// Silent re-login with the stored server, username and saved password. Only
@@ -125,9 +201,8 @@ class AuthViewModel: ObservableObject {
       stored = auth
       password = found
     case (.unreadable(let error), _), (_, .unreadable(let error)):
-      debugLog("error reading the stored login from Keychain: \(error)")
-      needsReauthentication = true
-      AuthService.shared.abandonRenewal()
+      RequestLog.shared.trace("re-login: stored login unreadable: \(error)")
+      carryOut(.retryLater)
       return
     default:
       return
@@ -136,7 +211,7 @@ class AuthViewModel: ObservableObject {
     isReauthenticating = true
     let generation = sessionGeneration
 
-    Task { @MainActor [weak self] in
+    Task { [weak self] in
       let result: Result<UserAuth, AuthError>
       do throws(AuthError) {
         result = .success(
@@ -156,31 +231,19 @@ class AuthViewModel: ObservableObject {
       case .success(let data):
         self.needsReauthentication = false
         self.persistAuthData(data, serverUrl: serverUrl)
-      case .failure(.invalidCredentials):
-        // The password changed on the server; the same account usually signs
-        // in again and still has to deliver what it queued.
-        self.logout(keepingPendingWork: true)
-      case .failure:
-        self.needsReauthentication = true
-        AuthService.shared.abandonRenewal()
+      case .failure(let error):
+        self.carryOut(Self.afterRelogin(error))
       }
     }
   }
 
-  private func handleSessionExpired(_ notification: Notification) {
+  private func handleSessionExpired(_ requestSession: AuthSessionSnapshot?) {
     // Without a readable login there is no session to renew or end.
-    guard !storedLoginUnreadable,
-      let requestSession = notification.object as? AuthSessionSnapshot,
+    guard !storedLoginUnreadable, let requestSession,
       AuthService.shared.isCurrentSession(requestSession)
     else { return }
 
-    // Without a saved password the session cannot be renewed. The same
-    // account usually signs in again and still has to deliver what it queued.
-    if case .missing = KeychainManager.loadPassword() {
-      logout(keepingPendingWork: true)
-    } else {
-      reauthenticate()
-    }
+    carryOut(Self.afterExpiry(savedPassword: KeychainManager.loadPassword()))
   }
 
   /// An unreadable login is read again; a renewal that could not read the
@@ -198,9 +261,11 @@ class AuthViewModel: ObservableObject {
   /// `networkBecameOnline`.
   private func renewWhenReachable() {
     ConnectivityMonitor.shared.onFirstVerdict { [weak self] _ in
-      guard let self, self.needsReauthentication, ConnectivityMonitor.shared.canReachServer
-      else { return }
-      self.reauthenticate()
+      MainActor.assumeIsolated {
+        guard let self, self.needsReauthentication, ConnectivityMonitor.shared.canReachServer
+        else { return }
+        self.reauthenticate()
+      }
     }
   }
 
@@ -221,7 +286,7 @@ class AuthViewModel: ObservableObject {
     // The fields as shown at the tap.
     let (serverUrl, username, password) = (serverUrl, username, password)
     // The view model lives as long as the app, and the login must be saved.
-    Task { @MainActor in
+    Task {
       do throws(AuthError) {
         let data = try await AuthService.shared.login(
           serverUrl: serverUrl, username: username, password: password)
@@ -245,7 +310,7 @@ class AuthViewModel: ObservableObject {
         // The probes stopped while no server was set and may have left it
         // marked unreachable.
         ConnectivityMonitor.shared.probeServerReachability()
-        NotificationCenter.default.post(name: .didLogin, object: nil)
+        SessionEvents.loggedIn()
       } catch {
         self.isSubmitting = false
         self.loginError = error
@@ -255,10 +320,10 @@ class AuthViewModel: ObservableObject {
 
   /// Plays and edits kept by `logout(keepingPendingWork:)` go to the server
   /// only when the same account signs in again.
-  @MainActor private static func settlePendingWork(signingInAs account: String?) {
+  private static func settlePendingWork(signingInAs account: String?) {
     guard let waiting = UserDefaultsManager.pendingWorkAccount else { return }
     UserDefaultsManager.pendingWorkAccount = nil
-    guard waiting != account else { return }
+    guard dropsPendingWork(waiting: waiting, signingInAs: account) else { return }
     ScrobbleQueueManager.shared.clearAll()
     RatingStore.shared.forgetPendingEdits()
     StarStore.shared.forgetPendingEdits()
@@ -279,7 +344,7 @@ class AuthViewModel: ObservableObject {
     } catch {
       notRemoved.append("login: \(error)")
     }
-    AuthService.shared.clearCreds()
+    AuthService.shared.endSession()
     // Nothing of this account may be answered or retried under the next.
     APIManager.shared.session.cancelAllRequests()
 
@@ -311,7 +376,7 @@ class AuthViewModel: ObservableObject {
     Loudness.shared.clear()
     StreamCacheManager.shared.clearCache()
     if UserDefaultsManager.pendingWorkAccount == nil {
-      MainActor.assumeIsolated { ScrobbleQueueManager.shared.clearAll() }
+      ScrobbleQueueManager.shared.clearAll()
     }
     URLCache.shared.removeAllCachedResponses()
     CoverArtCacheManager.shared.clearCache()
@@ -323,7 +388,10 @@ class AuthViewModel: ObservableObject {
     needsReauthentication = false
     storedLoginUnreadable = false
 
-    NotificationCenter.default.post(name: .didLogout, object: nil)
+    // Before the logout's actions: PlaylistSync drops its targets there, and
+    // no download may still arrive for one.
+    DownloadSession.shared.cancelAll()
+    SessionEvents.loggedOut()
   }
 
   private func persistAuthData(_ data: UserAuth, serverUrl: String) {

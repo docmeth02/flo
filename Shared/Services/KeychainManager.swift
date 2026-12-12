@@ -39,7 +39,8 @@ enum KeychainManager {
       do {
         return try JSONDecoder().decode(UserAuth.self, from: Data(json.utf8))
       } catch {
-        debugLog("stored login is not a login: \(error)")
+        // The description only: the error may quote the stored login.
+        RequestLog.shared.trace("stored login is not a login: \(error.localizedDescription)")
         return nil
       }
     }

@@ -219,7 +219,7 @@ struct ItemMenuItems: View {
   private var isLoading = false
 
   private init() {
-    AppModel.onLogout { LibraryGenres.shared.forget() }
+    SessionEvents.onLogout { LibraryGenres.shared.forget() }
   }
 
   /// Nil until the library was read, and for a song it does not know.
@@ -237,13 +237,13 @@ struct ItemMenuItems: View {
     guard !isLoading else { return }
     isLoading = true
     let syncedAt = Self.librarySyncedAt
-    let generation = LibraryCacheManager.shared.generation
+    let epoch = AuthService.shared.sessionEpoch
     Task {
       let index = await SmartPlaybackService.shared.libraryIndex(allowSync: false)
       let genres = index.songs.compactMapValues(\.genres.first)
       isLoading = false
       // Read before a logout: the previous account's songs.
-      guard LibraryCacheManager.shared.generation == generation else { return }
+      guard AuthService.shared.sessionEpoch == epoch else { return }
       // A library not synced yet is read again on the next ask, which a
       // published empty answer would start at once.
       guard !genres.isEmpty else { return }

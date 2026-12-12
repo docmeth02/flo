@@ -69,9 +69,7 @@ import Foundation
         Task { @MainActor in self?.edits.flush() }
       }
     }
-    center.addObserver(forName: .didLogout, object: nil, queue: .main) { [weak self] _ in
-      Task { @MainActor in self?.forgetAccount() }
-    }
+    SessionEvents.onLogout { [weak self] in self?.forgetAccount() }
 
     publish()
     edits.flush()

@@ -26,9 +26,7 @@ final class PlaybackReporter {
   private var reportPlaybackUnsupported = false
 
   init() {
-    NotificationCenter.default.addObserver(
-      forName: .didLogout, object: nil, queue: .main
-    ) { [weak self] _ in
+    SessionEvents.onLogout { [weak self] in
       self?.waitingReports = []
       self?.lastPlayingReport = nil
       self?.reportPlaybackUnsupported = false

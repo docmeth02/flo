@@ -95,13 +95,9 @@ final class SceneModel: ObservableObject {
   private var app: AppModel { .shared }
   private var player: PlayerViewModel { app.player }
   private var toastDismissal: Task<Void, Never>?
-  private var logout: AnyCancellable?
 
   init() {
-    // Ends with the window, unlike `AppModel.onLogout`.
-    logout = NotificationCenter.default.publisher(for: .didLogout)
-      .receive(on: DispatchQueue.main)
-      .sink { [weak self] _ in MainActor.assumeIsolated { self?.signedOut() } }
+    SessionEvents.onLogout { [weak self] in self?.signedOut() }
   }
 
   /// A logout ends a tour; `tourSeen` is only set at its end, so it starts

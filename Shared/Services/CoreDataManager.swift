@@ -36,7 +36,7 @@ class CoreDataManager {
     container.persistentStoreDescriptions = [description]
     container.loadPersistentStores { _, error in
       if let error {
-        debugLog("Failed to create in-memory store: \(error.localizedDescription)")
+        RequestLog.shared.trace("memory store not created: \(error.localizedDescription)")
       }
     }
 

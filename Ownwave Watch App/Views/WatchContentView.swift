@@ -175,8 +175,6 @@ struct WatchContentView: View {
       PlayQueueSync.shared.attach(playerViewModel)
       phone.handoffHandler = HandoffReceiver(player: playerViewModel, here: .watch) { showPlayer() }
     }
-    // The next account must not see this one's stations.
-    .onReceive(NotificationCenter.default.publisher(for: .didLogout)) { _ in radios.reset() }
     .onAppear(perform: takePlayRequest)
     .onReceive(NotificationCenter.default.publisher(for: .playRequested)) { _ in
       takePlayRequest()

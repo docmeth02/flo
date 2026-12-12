@@ -7,12 +7,19 @@ import AVFoundation
 
 /// What both apps do once at launch, before the first screen.
 enum AppLaunch {
+  #if DEBUG
+    /// The process runs tests, as their host or as the test runner itself:
+    /// nothing in it may use the simulator's own login.
+    static let hostsTests =
+      ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+  #endif
+
   @MainActor static func warmUp() {
     do {
       try AVAudioSession.sharedInstance().setCategory(
         .playback, mode: .default, policy: .longFormAudio)
     } catch {
-      debugLog("Failed to set audio session category: \(error)")
+      RequestLog.shared.trace("audio category not set: \(error.localizedDescription)")
     }
 
     // Starts the phone's network path monitor, so the first stream already

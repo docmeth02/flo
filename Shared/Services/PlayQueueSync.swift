@@ -162,14 +162,10 @@ struct RemoteQueue: Equatable {
     center.addObserver(forName: AppPlatform.willResignActive, object: nil, queue: .main) { _ in
       MainActor.assumeIsolated { PlayQueueSync.shared.apply(.resignedActive) }
     }
-    center.addObserver(forName: .didLogin, object: nil, queue: .main) { _ in
-      MainActor.assumeIsolated { PlayQueueSync.shared.fetch(force: true) }
-    }
-    center.addObserver(forName: .didLogout, object: nil, queue: .main) { _ in
-      MainActor.assumeIsolated {
-        PlayQueueSync.shared.reset()
-        PlayQueueSync.shared.lastFetchAt = nil
-      }
+    SessionEvents.onLogin { PlayQueueSync.shared.fetch(force: true) }
+    SessionEvents.onLogout {
+      PlayQueueSync.shared.reset()
+      PlayQueueSync.shared.lastFetchAt = nil
     }
     // Unless the launch's activation asked already.
     ConnectivityMonitor.shared.onFirstVerdict { _ in

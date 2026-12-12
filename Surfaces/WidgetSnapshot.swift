@@ -40,7 +40,8 @@ struct WidgetSnapshot: Codable, Equatable {
     static let home = URL(string: "ownwave://")!
 
     static func album(_ id: String) -> URL {
-      URL(string: "ownwave://album/\(id)")!
+      // An id no URL can hold opens the app.
+      URL(string: "ownwave://album/\(id)") ?? home
     }
   }
 

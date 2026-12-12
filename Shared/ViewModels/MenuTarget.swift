@@ -170,7 +170,12 @@ enum MenuTarget: Identifiable {
       var songs = await Self.library(serverReachable: serverReachable)
         .filter { $0.albumId == album.id }
       if songs.isEmpty, serverReachable {
-        songs = (try? await LibraryAPI.getSongFromAlbum(id: album.id)) ?? []
+        do {
+          songs = try await LibraryAPI.getSongFromAlbum(id: album.id)
+        } catch {
+          RequestLog.shared.note(
+            "menu: songs of album \(album.id) not read: \(error.localizedDescription)")
+        }
       }
       if songs.isEmpty {
         // Offline: the downloaded tracks, which may be only some of them.
@@ -209,7 +214,12 @@ enum MenuTarget: Identifiable {
   private static func playlistSongs(id: String, serverReachable: Bool) async -> [Song] {
     var songs: [Song] = []
     if serverReachable {
-      songs = (try? await LibraryAPI.getSongsByPlaylist(id: id)) ?? []
+      do {
+        songs = try await LibraryAPI.getSongsByPlaylist(id: id)
+      } catch {
+        RequestLog.shared.note(
+          "menu: songs of playlist \(id) not read: \(error.localizedDescription)")
+      }
     }
     if songs.isEmpty {
       songs = await MainActor.run { DownloadStore.getPlaylistSongs(playlistId: id) }
@@ -303,11 +313,11 @@ struct MenuActions {
       return pins.isPinned(pin.id, pin.kind) ? "Pinned" : "Unpinned"
     case .playNext, .addToQueue:
       guard target.canQueue else { return nil }
-      let generation = LibraryCacheManager.shared.generation
+      let epoch = AuthService.shared.sessionEpoch
       let reachable = ConnectivityMonitor.shared.isServerReachable
       let (songs, context, isFromPlaylist) = await target.queueSongs(serverReachable: reachable)
       // A logout meanwhile: these are the previous account's songs.
-      guard LibraryCacheManager.shared.generation == generation else { return nil }
+      guard AuthService.shared.sessionEpoch == epoch else { return nil }
       guard !songs.isEmpty else { return reachable ? "Nothing to queue" : .notAvailableOffline }
       let next = action == .playNext
       let queued =

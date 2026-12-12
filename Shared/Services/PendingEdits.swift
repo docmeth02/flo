@@ -104,7 +104,7 @@ import Foundation
         if let newer = values[id], newer != value { flush() }
         return
       }
-      debugLog("\(name) dropped: \(id)=\(value) (\(error.localizedDescription))")
+      RequestLog.shared.trace("\(name) dropped: \(id)=\(value) (\(error.localizedDescription))")
       accepted = false
     }
     if values[id] == value { values[id] = nil }
