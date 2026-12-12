@@ -62,11 +62,13 @@ final class Loudness: @unchecked Sendable {
     lock.withLock { table.gain(for: id) }
   }
 
-  /// Reads the gains the last sync saved, at launch.
+  /// Reads the gains the last sync saved, at launch, ahead of other
+  /// launch work: a song that starts before them plays at full volume
+  /// until they are here.
   func load() {
     let generation = LibraryCacheManager.shared.generation
-    Task(priority: .utility) {
-      let gains = await LibraryCacheManager.read(qos: .utility) {
+    Task(priority: .userInitiated) {
+      let gains = await LibraryCacheManager.read {
         $0.load([String: Double].self, forKey: .songGains)
       }
       guard let gains else { return }
