@@ -34,6 +34,7 @@ final class ScrobbleOutboxTests: XCTestCase {
   private var triggers: PassthroughSubject<Void, Never>!
   private var reachable = true
   private var account: String? = "server|a"
+  private var work: PendingWork!
   private var receiptsURL: URL!
   private var probes = 0
   // The server's play log, its failure when set, and the windows asked of it.
@@ -49,6 +50,7 @@ final class ScrobbleOutboxTests: XCTestCase {
     receiptsURL = try makeTemporaryFolder()
       .appendingPathComponent("receipts").appendingPathComponent("receipts.json")
     triggers = PassthroughSubject()
+    work = PendingWork(defaults: makeDefaults())
     makeOutbox()
   }
 
@@ -57,6 +59,7 @@ final class ScrobbleOutboxTests: XCTestCase {
     outbox = ScrobbleQueueManager(
       store: store,
       receipts: ScrobbleReceipts(fileURL: receiptsURL),
+      work: work,
       accountKey: { [unowned self] in account },
       send: { @MainActor [unowned self] songId, time in
         let storedRows = self.store.countRecords(entity: ScrobbleEntity.self)
@@ -279,6 +282,295 @@ final class ScrobbleOutboxTests: XCTestCase {
     outbox.clearAll()
     outbox.enqueue(first)
     XCTAssertTrue(outbox.pendingListens().isEmpty)
+  }
+
+  // MARK: - Whose the rows are
+
+  /// What `AuthViewModel` does with the rows at a sign-in and at a logout.
+  private func settleWork(_ event: PendingWork.Event) {
+    work.settle(event, account: account) { outbox.clearAll() }
+  }
+
+  func testAPlayIsItsAccountsFromTheMomentItIsQueued() {
+    reachable = false
+    XCTAssertNil(work.owner)
+    outbox.enqueue(payload("a"))
+    XCTAssertEqual(work.owner, "server|a")
+  }
+
+  /// Nothing is recorded for an outbox without rows, however often it is
+  /// asked to deliver.
+  func testAnEmptyOutboxHasNoOwner() async {
+    triggers.send()
+    await settle()
+    XCTAssertNil(work.owner)
+  }
+
+  func testAKeptPlayWaitsForItsAccountAndGoesWhenAnotherSignsIn() async {
+    reachable = false
+    outbox.enqueue(payload("a"))
+    reachable = true
+
+    // The session ended and the play was kept: nobody is signed in.
+    settleWork(.logout(keepsWork: true))
+    account = nil
+    triggers.send()
+    await settle()
+    XCTAssertTrue(sends.isEmpty)
+    XCTAssertEqual(storedRows.map(\.songId), ["a"])
+    XCTAssertEqual(work.owner, "server|a")
+
+    account = "server|b"
+    settleWork(.signIn)
+    XCTAssertTrue(storedRows.isEmpty)
+    XCTAssertNil(work.owner)
+    triggers.send()
+    await settle()
+    XCTAssertTrue(sends.isEmpty)
+  }
+
+  func testAKeptPlayGoesOutWhenItsAccountSignsInAgain() async {
+    reachable = false
+    outbox.enqueue(payload("a"))
+    reachable = true
+    settleWork(.logout(keepsWork: true))
+    account = nil
+    // A relaunch on the login screen.
+    makeOutbox()
+
+    account = "server|a"
+    settleWork(.signIn)
+    triggers.send()
+    await settle()
+    XCTAssertEqual(sends.map(\.songId), ["a"])
+  }
+
+  /// A login that cannot be read yet: the play is the account's that the
+  /// Keychain then shows.
+  func testAPlayQueuedWhileNoAccountIsKnownIsNeitherSentNorDropped() async {
+    account = nil
+    outbox.enqueue(payload("a"))
+    triggers.send()
+    await settle()
+    XCTAssertTrue(sends.isEmpty)
+    XCTAssertEqual(storedRows.map(\.songId), ["a"])
+    XCTAssertNil(work.owner)
+
+    settleWork(.signIn)
+    XCTAssertEqual(storedRows.map(\.songId), ["a"])
+  }
+
+  /// Rows stored by a build that recorded no owner.
+  func testARowWithoutAnOwnerIsTheSignedInAccounts() async {
+    let row = ScrobbleEntity(context: store.viewContext)
+    row.songId = "a"
+    row.listenTime = Date()
+    row.queuedAt = Date()
+    XCTAssertTrue(store.saveRecord())
+    makeOutbox()
+    XCTAssertNil(work.owner)
+    XCTAssertEqual(outbox.pendingListens().map(\.songId), ["a"])
+
+    triggers.send()
+    await settle()
+    XCTAssertEqual(sends.map(\.songId), ["a"])
+    XCTAssertEqual(work.owner, "server|a")
+  }
+
+  /// The rows come back with the failed save, and they stay their
+  /// account's: the next one neither sends them nor counts them as heard.
+  func testALogoutWhoseClearFailedLeavesTheRowsTheirOwner() async {
+    reachable = false
+    outbox.enqueue(payload("a"))
+    reachable = true
+    store.failSaves = true
+    settleWork(.logout(keepsWork: false))
+    XCTAssertEqual(outbox.pendingCount, 1)
+    XCTAssertEqual(work.owner, "server|a")
+
+    store.failSaves = false
+    account = "server|b"
+    XCTAssertTrue(outbox.pendingListens().isEmpty)
+    settleWork(.signIn)
+    XCTAssertTrue(storedRows.isEmpty)
+    XCTAssertNil(work.owner)
+    triggers.send()
+    await settle()
+    XCTAssertTrue(sends.isEmpty)
+  }
+
+  /// The same account signing in again still has its plays to deliver.
+  func testRowsALogoutCouldNotClearGoOutUnderTheirOwnAccount() async {
+    reachable = false
+    outbox.enqueue(payload("a"))
+    reachable = true
+    store.failSaves = true
+    settleWork(.logout(keepsWork: false))
+    store.failSaves = false
+    account = nil
+    makeOutbox()
+
+    account = "server|a"
+    settleWork(.signIn)
+    triggers.send()
+    await settle()
+    XCTAssertEqual(sends.map(\.songId), ["a"])
+  }
+
+  /// Only a sign-in or a logout drops rows. An account key that differs
+  /// without one, as after an edited server URL, sends nothing and loses
+  /// nothing, and a play counted meanwhile waits with the others.
+  func testRowsOfAnotherAccountWaitForItWithoutASignIn() async {
+    reachable = false
+    outbox.enqueue(payload("a"))
+    reachable = true
+    account = "server|b"
+    outbox.enqueue(payload("b"))
+    triggers.send()
+    await settle()
+    XCTAssertTrue(sends.isEmpty)
+    XCTAssertEqual(Set(storedRows.compactMap(\.songId)), ["a", "b"])
+    XCTAssertEqual(work.owner, "server|a")
+    XCTAssertTrue(outbox.pendingListens().isEmpty)
+
+    account = "server|a"
+    triggers.send()
+    await settle()
+    XCTAssertEqual(sends.map(\.songId), ["a"])
+    await answer(0, .success(()))
+    XCTAssertEqual(sends.map(\.songId), ["a", "b"])
+  }
+
+  /// Rows the sign-in could not delete are nobody's: never sent, and
+  /// deleted at the next chance to deliver.
+  func testRowsASignInCouldNotDropAreNeverSentAndGoAtTheNextFlush() async {
+    reachable = false
+    outbox.enqueue(payload("a"))
+    reachable = true
+    settleWork(.logout(keepsWork: true))
+    account = "server|b"
+    store.failSaves = true
+    settleWork(.signIn)
+    XCTAssertEqual(work.owner, PendingWork.nobody)
+
+    triggers.send()
+    await settle()
+    XCTAssertTrue(sends.isEmpty)
+    XCTAssertEqual(outbox.pendingCount, 1)
+    XCTAssertEqual(work.owner, PendingWork.nobody)
+    XCTAssertTrue(outbox.pendingListens().isEmpty)
+
+    store.failSaves = false
+    triggers.send()
+    await settle()
+    XCTAssertTrue(sends.isEmpty)
+    XCTAssertTrue(storedRows.isEmpty)
+    XCTAssertEqual(work.owner, "server|b")
+  }
+
+  /// Their owner signing in again does not get them back either.
+  func testRowsASignInCouldNotDropStayDroppedForTheirOwner() async {
+    reachable = false
+    outbox.enqueue(payload("a"))
+    reachable = true
+    settleWork(.logout(keepsWork: true))
+    account = "server|b"
+    store.failSaves = true
+    settleWork(.signIn)
+    settleWork(.logout(keepsWork: false))
+    XCTAssertEqual(work.owner, PendingWork.nobody)
+
+    store.failSaves = false
+    account = "server|a"
+    settleWork(.signIn)
+    XCTAssertTrue(storedRows.isEmpty)
+    XCTAssertNil(work.owner)
+    triggers.send()
+    await settle()
+    XCTAssertTrue(sends.isEmpty)
+  }
+
+  /// A play of the account signed in never joins rows that had to go.
+  func testAPlayBesideRowsThatCannotBeDroppedIsSentDirectly() async {
+    reachable = false
+    outbox.enqueue(payload("a"))
+    reachable = true
+    settleWork(.logout(keepsWork: true))
+    account = "server|b"
+    store.failSaves = true
+    settleWork(.signIn)
+
+    outbox.enqueue(payload("b"))
+    await settle()
+    XCTAssertEqual(sends.map(\.songId), ["b"])
+    XCTAssertEqual(storedRows.map(\.songId), ["a"])
+    XCTAssertEqual(work.owner, PendingWork.nobody)
+
+    // Once the store saves again the rows go, and the next play is queued.
+    store.failSaves = false
+    reachable = false
+    outbox.enqueue(payload("c"))
+    XCTAssertEqual(storedRows.map(\.songId), ["c"])
+    XCTAssertEqual(work.owner, "server|b")
+    XCTAssertEqual(outbox.pendingListens().map(\.songId), ["c"])
+  }
+
+  /// A play, a rating of a song and of an artist and a like, all unsent,
+  /// and what is left of them.
+  private func makeWork() -> (drop: () -> Bool, left: () -> [String]) {
+    let ratings = RatingStore(defaults: makeDefaults(), canSend: { false }, send: { _, _ in })
+    let stars = StarStore(defaults: makeDefaults(), canSend: { false }, send: { _, _ in })
+    reachable = false
+    outbox.enqueue(payload("a"))
+    ratings.set(5, playbackID: "s1")
+    ratings.setArtist(4, artistId: "ar1")
+    stars.setSong(true, id: "s2")
+    return (
+      { AuthViewModel.dropPendingWork(outbox: self.outbox, ratings: ratings, stars: stars) },
+      {
+        self.storedRows.compactMap(\.songId)
+          + ["s1", "ar1"].filter(ratings.isPending) + ["s2"].filter(stars.isPending)
+      }
+    )
+  }
+
+  /// Whatever becomes of the plays, the user's logout takes the edits.
+  func testAnExplicitLogoutDropsTheEditsAlsoWhenThePlaysCannotBeDeleted() {
+    let (drop, left) = makeWork()
+    store.failSaves = true
+    work.settle(.logout(keepsWork: false), account: account, drop: drop)
+    XCTAssertEqual(left(), ["a"])
+    XCTAssertEqual(work.owner, "server|a")
+  }
+
+  func testAnExplicitLogoutLeavesNoWorkAndNoOwner() {
+    let (drop, left) = makeWork()
+    work.settle(.logout(keepsWork: false), account: account, drop: drop)
+    XCTAssertEqual(left(), [])
+    XCTAssertNil(work.owner)
+  }
+
+  func testALogoutThatKeepsTheWorkKeepsPlaysAndEditsForItsAccount() {
+    let (drop, left) = makeWork()
+    work.settle(.logout(keepsWork: true), account: account, drop: drop)
+    XCTAssertEqual(left(), ["a", "s1", "ar1", "s2"])
+    XCTAssertEqual(work.owner, "server|a")
+
+    work.settle(.signIn, account: account, drop: drop)
+    XCTAssertEqual(left(), ["a", "s1", "ar1", "s2"])
+    XCTAssertEqual(work.owner, "server|a")
+  }
+
+  func testAnotherAccountsSignInDropsKeptPlaysAndEdits() {
+    let (drop, left) = makeWork()
+    work.settle(.logout(keepsWork: true), account: account, drop: drop)
+    // Nobody is signed in, and nothing goes.
+    work.settle(.signIn, account: nil, drop: drop)
+    XCTAssertEqual(left(), ["a", "s1", "ar1", "s2"])
+
+    work.settle(.signIn, account: "server|b", drop: drop)
+    XCTAssertEqual(left(), [])
+    XCTAssertNil(work.owner)
   }
 
   /// A row of the server's play log for the listen.

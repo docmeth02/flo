@@ -178,10 +178,32 @@ final class RatingStoreTests: XCTestCase {
     let store = makeStore()
     store.adoptServer(songs: [], albums: [], artists: [artist("ar1", rating: 5)])
     store.setArtist(1, artistId: "ar2")
+    store.forgetPendingEdits()
     store.forgetAccount()
     XCTAssertEqual(store.artistRating("ar1"), 0)
     XCTAssertEqual(store.artistRating("ar2"), 0)
     XCTAssertFalse(store.isPending("ar2"))
+  }
+
+  /// The session ended without the user asking: what the server knows goes
+  /// with the account, and the edits wait for its next sign-in.
+  func testALogoutThatKeepsTheWorkKeepsTheUnsentEdits() {
+    let defaults = makeDefaults()
+    let store = makeStore(defaults: defaults)
+    store.adoptServer(
+      songs: [song("s1", album: "a1", rating: 3)], albums: [],
+      artists: [artist("ar1", rating: 5)])
+    store.set(4, playbackID: "s2")
+    store.setArtist(1, artistId: "ar2")
+    store.forgetAccount()
+    XCTAssertEqual(store.rating(for: "s1"), 0)
+    XCTAssertEqual(store.artistRating("ar1"), 0)
+    XCTAssertEqual(store.rating(for: "s2"), 4)
+    XCTAssertEqual(store.artistRating("ar2"), 1)
+
+    let relaunched = makeStore(defaults: defaults)
+    XCTAssertTrue(relaunched.isPending("s2"))
+    XCTAssertTrue(relaunched.isPending("ar2"))
   }
 
   func testArtistDecodesItsRating() throws {

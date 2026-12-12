@@ -117,4 +117,90 @@ final class PendingEditsTests: XCTestCase {
     XCTAssertTrue(edits.isIdle)
     XCTAssertTrue(settled().isEmpty)
   }
+
+  // MARK: - Whose the edits are
+
+  private var account: String? = "server|a"
+
+  /// Edits that ask as the app's do: the signed-in account's, which they
+  /// become without an owner, and the server reachable.
+  private func makeOwnedEdits(_ server: FakeServer, defaults: UserDefaults) -> PendingEdits<Int> {
+    let work = PendingWork(defaults: defaults)
+    return PendingEdits<Int>(
+      name: "test", key: key, defaults: defaults,
+      canSend: { [unowned self] in work.claim(for: self.account) && server.reachable },
+      send: { @MainActor id, value in
+        try await answeredByTest { server.sent.append((id, value, $0)) }
+      })
+  }
+
+  func testAnEditIsItsAccountsFromTheMomentItIsMade() {
+    let defaults = makeDefaults()
+    let server = FakeServer()
+    server.reachable = false
+    let edits = makeOwnedEdits(server, defaults: defaults)
+    XCTAssertNil(PendingWork(defaults: defaults).owner)
+    edits.set(4, id: "s1")
+    XCTAssertEqual(PendingWork(defaults: defaults).owner, "server|a")
+  }
+
+  /// Nothing is recorded while nothing waits.
+  func testNoEditNoOwner() {
+    let defaults = makeDefaults()
+    makeOwnedEdits(FakeServer(), defaults: defaults).flush()
+    XCTAssertNil(PendingWork(defaults: defaults).owner)
+  }
+
+  func testOnlyItsAccountSendsAnEdit() async {
+    let defaults = makeDefaults()
+    let server = FakeServer()
+    server.reachable = false
+    let edits = makeOwnedEdits(server, defaults: defaults)
+    edits.set(4, id: "s1")
+    server.reachable = true
+
+    // Another account's sign-in drops it; until then it only waits.
+    account = "server|b"
+    edits.flush()
+    await settle()
+    XCTAssertTrue(server.sent.isEmpty)
+    XCTAssertEqual(edits["s1"], 4)
+    XCTAssertEqual(PendingWork(defaults: defaults).owner, "server|a")
+
+    account = "server|a"
+    edits.flush()
+    await settle()
+    XCTAssertEqual(server.sent.map(\.id), ["s1"])
+  }
+
+  /// Signed out, or a login that cannot be read yet.
+  func testAnEditIsNeitherSentNorDroppedWhileNoAccountIsKnown() async {
+    let defaults = makeDefaults()
+    let server = FakeServer()
+    account = nil
+    let edits = makeOwnedEdits(server, defaults: defaults)
+    edits.set(4, id: "s1")
+    await settle()
+    XCTAssertTrue(server.sent.isEmpty)
+    XCTAssertEqual(edits["s1"], 4)
+    XCTAssertNil(PendingWork(defaults: defaults).owner)
+
+    account = "server|a"
+    edits.flush()
+    await settle()
+    XCTAssertEqual(server.sent.map(\.id), ["s1"])
+    XCTAssertEqual(PendingWork(defaults: defaults).owner, "server|a")
+  }
+
+  /// Edits stored by a build that recorded no owner.
+  func testAnEditWithoutAnOwnerIsTheSignedInAccounts() async {
+    let defaults = makeDefaults()
+    defaults.set(["s1": 4], forKey: key)
+    let server = FakeServer()
+    let edits = makeOwnedEdits(server, defaults: defaults)
+    edits.flush()
+    await settle()
+    XCTAssertEqual(server.sent.map(\.id), ["s1"])
+    XCTAssertEqual(PendingWork(defaults: defaults).owner, "server|a")
+  }
 }
