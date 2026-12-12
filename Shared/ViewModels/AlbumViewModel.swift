@@ -445,15 +445,13 @@ class AlbumViewModel: ObservableObject {
   /// Removes a downloaded album or playlist, then calls `removed` on the
   /// main thread so its screen can load the server's songs instead.
   func removeDownload(id: String, removed: @escaping () -> Void = {}) {
-    DownloadStore.removeDownloadedCollection(id: id) { result in
-      DispatchQueue.main.async {
-        switch result {
-        case .success:
-          removed()
-        case .failure(let error):
-          RequestLog.shared.note("download not removed: \(error.localizedDescription)")
-        }
-      }
+    do {
+      try DownloadStore.removeDownloadedCollection(id: id)
+      // A turn later, when the list of downloads was read again
+      // (`downloadRemovals`).
+      DispatchQueue.main.async(execute: removed)
+    } catch {
+      RequestLog.shared.note("download not removed: \(error.localizedDescription)")
     }
   }
 

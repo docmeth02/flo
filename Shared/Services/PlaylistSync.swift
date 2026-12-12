@@ -526,11 +526,7 @@ extension PlaylistSync.Environment {
     },
     remove: { id, keeping, order in
       // Nothing of it is wanted: the download goes whole, record and cover.
-      guard !keeping.isEmpty else {
-        var removal: Result<Void, Error> = .success(())
-        DownloadStore.removeDownloadedCollection(id: id) { removal = $0 }
-        return try removal.get()
-      }
+      guard !keeping.isEmpty else { return try DownloadStore.removeDownloadedCollection(id: id) }
       if try DownloadStore.removeSongs(collectionId: id, keeping: keeping) {
         // Its mosaic is of the albums it holds now.
         DownloadSession.downloadCover(artId: Playlist.mosaicId(for: id), as: id)

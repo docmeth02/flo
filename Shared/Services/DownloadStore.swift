@@ -372,10 +372,9 @@ enum DownloadStore {
   /// Removes a downloaded album or playlist: every song file at its stored
   /// path, the collection folder and the covers no other download uses, then
   /// its records. Records go even when a folder is already missing, so
-  /// nothing is left dangling.
-  static func removeDownloadedCollection(
-    id: String, completion: @escaping (Result<Void, Error>) -> Void
-  ) {
+  /// nothing is left dangling. Throws for a file that could not be removed,
+  /// with the records kept, and for records that could not.
+  static func removeDownloadedCollection(id: String) throws {
     // A song still downloading would bring the collection back.
     DownloadSession.shared.cancel(collectionId: id)
 
@@ -398,13 +397,7 @@ enum DownloadStore {
     for path in paths {
       let url = LocalFileManager.shared.fileURL(for: path)
       guard FileManager.default.fileExists(atPath: url.path) else { continue }
-
-      do {
-        try FileManager.default.removeItem(at: url)
-      } catch {
-        completion(.failure(error))
-        return
-      }
+      try FileManager.default.removeItem(at: url)
     }
 
     // Rows and record in one save, so neither is left without the other.
@@ -416,12 +409,10 @@ enum DownloadStore {
     guard CoreDataManager.shared.saveRecord() else {
       // The files are gone all the same, which the screens must show.
       DownloadSession.shared.downloadsRemoved.send()
-      return completion(.failure(RemovalError.notSaved))
+      throw RemovalError.notSaved
     }
     setRepeats(nil, of: id)
     DownloadSession.shared.downloadsRemoved.send()
-
-    completion(.success(()))
   }
 
   /// Removes every download with its records, also when the media folder is
