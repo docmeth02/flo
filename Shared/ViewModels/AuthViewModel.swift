@@ -5,7 +5,7 @@
 
 import Foundation
 
-class AuthViewModel: ObservableObject {
+@MainActor class AuthViewModel: ObservableObject {
   @Published var serverUrl: String = ""
   @Published var username: String = ""
   @Published var password: String = ""
@@ -33,16 +33,18 @@ class AuthViewModel: ObservableObject {
   private var storedLoginUnreadable = false
 
   init() {
+    // All three are posted on the main thread, so each runs within its post.
     let center = NotificationCenter.default
-    center.addObserver(forName: .sessionExpired, object: nil, queue: nil) { [weak self] in
-      self?.handleSessionExpired($0)
+    center.addObserver(forName: .sessionExpired, object: nil, queue: .main) { [weak self] in
+      let session = $0.object as? AuthSessionSnapshot
+      MainActor.assumeIsolated { self?.handleSessionExpired(session) }
     }
-    center.addObserver(forName: .networkBecameOnline, object: nil, queue: nil) { [weak self] _ in
-      self?.handleNetworkBecameOnline()
+    center.addObserver(forName: .networkBecameOnline, object: nil, queue: .main) { [weak self] _ in
+      MainActor.assumeIsolated { self?.handleNetworkBecameOnline() }
     }
-    center.addObserver(forName: AppPlatform.didBecomeActive, object: nil, queue: nil) {
+    center.addObserver(forName: AppPlatform.didBecomeActive, object: nil, queue: .main) {
       [weak self] _ in
-      self?.handleDidBecomeActive()
+      MainActor.assumeIsolated { self?.handleDidBecomeActive() }
     }
 
     // AuthService read the stored login when it was created.
@@ -136,7 +138,7 @@ class AuthViewModel: ObservableObject {
     isReauthenticating = true
     let generation = sessionGeneration
 
-    Task { @MainActor [weak self] in
+    Task { [weak self] in
       let result: Result<UserAuth, AuthError>
       do throws(AuthError) {
         result = .success(
@@ -167,10 +169,9 @@ class AuthViewModel: ObservableObject {
     }
   }
 
-  private func handleSessionExpired(_ notification: Notification) {
+  private func handleSessionExpired(_ requestSession: AuthSessionSnapshot?) {
     // Without a readable login there is no session to renew or end.
-    guard !storedLoginUnreadable,
-      let requestSession = notification.object as? AuthSessionSnapshot,
+    guard !storedLoginUnreadable, let requestSession,
       AuthService.shared.isCurrentSession(requestSession)
     else { return }
 
@@ -198,9 +199,11 @@ class AuthViewModel: ObservableObject {
   /// `networkBecameOnline`.
   private func renewWhenReachable() {
     ConnectivityMonitor.shared.onFirstVerdict { [weak self] _ in
-      guard let self, self.needsReauthentication, ConnectivityMonitor.shared.canReachServer
-      else { return }
-      self.reauthenticate()
+      MainActor.assumeIsolated {
+        guard let self, self.needsReauthentication, ConnectivityMonitor.shared.canReachServer
+        else { return }
+        self.reauthenticate()
+      }
     }
   }
 
@@ -221,7 +224,7 @@ class AuthViewModel: ObservableObject {
     // The fields as shown at the tap.
     let (serverUrl, username, password) = (serverUrl, username, password)
     // The view model lives as long as the app, and the login must be saved.
-    Task { @MainActor in
+    Task {
       do throws(AuthError) {
         let data = try await AuthService.shared.login(
           serverUrl: serverUrl, username: username, password: password)
@@ -255,7 +258,7 @@ class AuthViewModel: ObservableObject {
 
   /// Plays and edits kept by `logout(keepingPendingWork:)` go to the server
   /// only when the same account signs in again.
-  @MainActor private static func settlePendingWork(signingInAs account: String?) {
+  private static func settlePendingWork(signingInAs account: String?) {
     guard let waiting = UserDefaultsManager.pendingWorkAccount else { return }
     UserDefaultsManager.pendingWorkAccount = nil
     guard waiting != account else { return }
@@ -311,7 +314,7 @@ class AuthViewModel: ObservableObject {
     Loudness.shared.clear()
     StreamCacheManager.shared.clearCache()
     if UserDefaultsManager.pendingWorkAccount == nil {
-      MainActor.assumeIsolated { ScrobbleQueueManager.shared.clearAll() }
+      ScrobbleQueueManager.shared.clearAll()
     }
     URLCache.shared.removeAllCachedResponses()
     CoverArtCacheManager.shared.clearCache()
@@ -326,7 +329,7 @@ class AuthViewModel: ObservableObject {
     // Before the logout's actions: PlaylistSync drops its targets there, and
     // no download may still arrive for one.
     DownloadSession.shared.cancelAll()
-    MainActor.assumeIsolated { SessionEvents.loggedOut() }
+    SessionEvents.loggedOut()
   }
 
   private func persistAuthData(_ data: UserAuth, serverUrl: String) {
