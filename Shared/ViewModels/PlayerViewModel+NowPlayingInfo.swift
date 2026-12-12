@@ -234,8 +234,8 @@ extension PlayerViewModel {
     }
   }
 
-  /// Rates the now playing song, from the player's stars or the remote like
-  /// and dislike; 0 clears the rating.
+  /// Rates the now playing song, from the car's Rate sheet or the remote
+  /// like and dislike; 0 clears the rating.
   @MainActor func rateNowPlaying(_ rating: Int) {
     guard let song = nowPlaying, !isLiveRadio else { return }
     RatingStore.shared.set(rating, for: song)

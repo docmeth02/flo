@@ -379,7 +379,7 @@ private struct PlayerPage: View {
     Button {
       let liked = !player.isStarred
       player.toggleStar()
-      scene.show(liked ? "Liked" : "Removed from Liked")
+      scene.show(MenuActions.likedText(liked))
     } label: {
       Image(systemName: player.isStarred ? "heart.fill" : "heart")
         .font(.system(size: 20, weight: .semibold))
@@ -558,12 +558,9 @@ private struct PlayerPage: View {
 
   /// Tapping the current rating again clears it.
   private func rate(_ n: Int) {
-    let value = rating == n ? 0 : n
-    // Read before the rating: an Avoid skips the song at once.
-    let skips = player.leavesForAnotherSong
-    player.rateNowPlaying(value)
-    if value == RatingStore.avoid { scene.show(skips ? "Avoided · skipped" : "Avoided") }
-    if value == RatingStore.boost { scene.show("Boosted") }
+    guard let songId = player.nowPlayingId, !songId.isEmpty, !player.isLiveRadio else { return }
+    let actions = MenuActions(player: player, pins: .shared, stars: .shared)
+    if let text = actions.rate(rating == n ? 0 : n, songId: songId) { scene.show(text) }
   }
 
   private func peek(isPastPeek: Bool, showQueue: @escaping () -> Void) -> some View {

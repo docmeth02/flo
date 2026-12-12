@@ -289,14 +289,28 @@ struct MenuActions {
     return isSet(action, on: target) ? symbol + ".fill" : symbol
   }
 
-  /// Whether the target is what plays: the song, or the artist of the song,
-  /// as the player's Avoid skip matches it.
-  private func isPlaying(_ target: MenuTarget) -> Bool {
-    guard !player.isLiveRadio else { return false }
-    switch target {
-    case .song(let song, _, _): return player.nowPlayingId == song.playbackID
-    case .artist(let artist): return NowPlayingTarget.current?.artistId == artist.id
-    case .album, .playlist, .radio: return false
+  /// What a like or an unlike answers.
+  static func likedText(_ liked: Bool) -> String { liked ? "Liked" : "Removed from Liked" }
+
+  /// Rates a song and returns the confirmation to show: for a Boost and an
+  /// Avoid, nil for any other rating and for a cleared one.
+  func rate(_ rating: Int, songId: String) -> String? {
+    rate(rating, isPlaying: !player.isLiveRadio && player.nowPlayingId == songId) {
+      RatingStore.shared.set(rating, playbackID: songId)
+    }
+  }
+
+  /// Sets a rating through `set`. `isPlaying` says the rated item is what
+  /// plays: the song, or the artist of the song, as the player's Avoid skip
+  /// matches it.
+  private func rate(_ rating: Int, isPlaying: Bool, set: () -> Void) -> String? {
+    // Read before the rating: an Avoid of what plays skips it at once.
+    let skips = rating == RatingStore.avoid && isPlaying && player.leavesForAnotherSong
+    set()
+    switch rating {
+    case RatingStore.boost: return "Boosted"
+    case RatingStore.avoid: return skips ? "Avoided · skipped" : "Avoided"
+    default: return nil
     }
   }
 
@@ -330,23 +344,23 @@ struct MenuActions {
       case .artist(let artist): stars.set(starred, id: artist.id)
       case .playlist, .radio: return nil
       }
-      return starred ? "Liked" : "Removed from Liked"
+      return Self.likedText(starred)
     case .boost, .avoid:
       guard let current = ownRating(target) else { return nil }
       let value = Self.rating(of: action)
       let rating = current == value ? 0 : value
-      // Read before the rating: an Avoid of what plays skips it at once.
-      let skips = rating == RatingStore.avoid && isPlaying(target) && player.leavesForAnotherSong
+      let text: String?
       switch target {
-      case .song(let song, _, _): RatingStore.shared.set(rating, playbackID: song.playbackID)
-      case .artist(let artist): RatingStore.shared.setArtist(rating, artistId: artist.id)
+      case .song(let song, _, _):
+        text = rate(rating, songId: song.playbackID)
+      case .artist(let artist):
+        let plays = !player.isLiveRadio && NowPlayingTarget.current?.artistId == artist.id
+        text = rate(rating, isPlaying: plays) {
+          RatingStore.shared.setArtist(rating, artistId: artist.id)
+        }
       case .album, .playlist, .radio: return nil
       }
-      switch rating {
-      case RatingStore.boost: return "Boosted"
-      case RatingStore.avoid: return skips ? "Avoided · skipped" : "Avoided"
-      default: return action == .boost ? "Boost cleared" : "Avoid cleared"
-      }
+      return text ?? (action == .boost ? "Boost cleared" : "Avoid cleared")
     }
   }
 }
