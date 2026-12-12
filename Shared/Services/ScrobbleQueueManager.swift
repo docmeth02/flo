@@ -28,10 +28,11 @@ struct ScrobblePayload {
 /// Persistent outbox for scrobble submissions that could not be delivered
 /// right away. Entries are deleted once the server acknowledges them, retried
 /// with a growing delay while the server is unreachable or no login can be
-/// read, and dropped only when the server says they can never succeed. A
-/// row that went out without an answer, also from a process that ended
-/// meanwhile, is looked for in the server's play log before it goes again,
-/// since the server may have counted it.
+/// read, and dropped only when the server says they can never succeed. Only
+/// the account they were queued for sends them (`PendingWork`). A row that
+/// went out without an answer, also from a process that ended meanwhile, is
+/// looked for in the server's play log before it goes again, since the
+/// server may have counted it.
 @MainActor final class ScrobbleQueueManager {
   static let shared = ScrobbleQueueManager()
 
@@ -55,6 +56,7 @@ struct ScrobblePayload {
 
   private let store: CoreDataManager
   private let receipts: ScrobbleReceipts
+  private let work: PendingWork
   private let accountKey: () -> String?
   private let send: Send
   private let lookup: Lookup
@@ -62,12 +64,13 @@ struct ScrobblePayload {
   private let probeServer: () -> Void
 
   /// The parameters are for tests; the app uses the shared store, the
-  /// receipts file, AuthService, the server and ConnectivityMonitor. Each
-  /// value `flushTriggers` publishes on the main thread is a chance to
-  /// deliver.
+  /// receipts file, the stored owner, AuthService, the server and
+  /// ConnectivityMonitor. Each value `flushTriggers` publishes on the main
+  /// thread is a chance to deliver.
   init(
     store: CoreDataManager = .shared,
     receipts: ScrobbleReceipts = ScrobbleReceipts(),
+    work: PendingWork = PendingWork(),
     accountKey: @escaping () -> String? = { AuthService.shared.accountKey },
     send: @escaping Send = { songId, time in
       try await ScrobbleAPI.shared.submit(songId: songId, time: time)
@@ -79,6 +82,7 @@ struct ScrobblePayload {
   ) {
     self.store = store
     self.receipts = receipts
+    self.work = work
     self.accountKey = accountKey
     self.send = send
     self.lookup = lookup
@@ -114,12 +118,22 @@ struct ScrobblePayload {
   /// Counted plays still waiting in the outbox for the current account, as
   /// (song playback id, listen time).
   func pendingListens() -> [(songId: String, at: Date)] {
-    guard accountKey() != nil else { return [] }
+    guard case .own = PendingWork.step(owner: work.owner, account: accountKey(), event: .use)
+    else { return [] }
     return listens
   }
 
   func enqueue(_ payload: ScrobblePayload) {
     guard payload.accountGeneration == accountGeneration else { return }
+
+    func sendDirectly() {
+      Task { [send] in try? await send(payload.songId, payload.listenTime) }
+    }
+    if case .drop = settle(), !scrobbles.isEmpty {
+      // A play never joins rows that had to go and still cannot be deleted:
+      // one direct attempt beats losing it.
+      return sendDirectly()
+    }
 
     let isDuplicate = scrobbles.contains { entry in
       entry.songId == payload.songId
@@ -137,8 +151,7 @@ struct ScrobblePayload {
     guard store.saveRecord() else {
       // The store failed and dropped the entry; one direct attempt beats
       // losing the play.
-      Task { [send] in try? await send(payload.songId, payload.listenTime) }
-      return
+      return sendDirectly()
     }
     reload()
 
@@ -151,14 +164,31 @@ struct ScrobblePayload {
 
   /// Drops every queued entry, e.g. on logout: they belong to the previous
   /// account and must not be submitted with the next account's credentials.
-  func clearAll() {
+  /// False when the delete could not be saved, which brings them back.
+  @discardableResult
+  func clearAll() -> Bool {
     accountGeneration += 1
     cancelRetry()
     retryDelay = Self.initialRetryDelay
+    return deleteRows()
+  }
+
+  /// Whether the delete saved.
+  private func deleteRows() -> Bool {
     scrobbles.forEach { store.viewContext.delete($0) }
     // Rows a failed delete brings back keep their receipts.
-    if store.saveRecord() { receipts.removeAll() }
+    let saved = store.saveRecord()
+    if saved { receipts.removeAll() }
     reload()
+    return saved
+  }
+
+  /// What the account signed in may do with the rows; it is recorded as
+  /// their owner when they had none. Rows a sign-in or a logout dropped
+  /// without being able to delete them are deleted now, and `.drop` with
+  /// rows still listed says that failed again.
+  private func settle() -> PendingWork.Step {
+    work.settle(.use, account: accountKey(), drop: deleteRows)
   }
 
   /// Whether the rows could be read; a failed fetch lists none.
@@ -199,10 +229,14 @@ struct ScrobblePayload {
       return
     }
 
-    // Without credentials the server would refuse every listen for good.
-    guard accountKey() != nil else {
-      backOff()
-      scheduleRetry()
+    // Only their owner sends them: without a login the server would refuse
+    // every listen for good, and another account's rows would count for
+    // this one.
+    guard case .own = settle() else {
+      if !scrobbles.isEmpty {
+        backOff()
+        scheduleRetry()
+      }
       return
     }
 
