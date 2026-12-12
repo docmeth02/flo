@@ -381,6 +381,88 @@ final class DownloadSessionTests: XCTestCase {
     XCTAssertEqual(state(hasRecord: false), .none)
   }
 
+  /// The outcome of a Download whose server answered `answer` for an album
+  /// the screen shows with "a" and "b".
+  private func outcome(
+    _ answer: [String]?, here: Set<String> = [], isPlaylist: Bool = false,
+    known: [String] = ["a", "b"], accountChanged: Bool = false
+  ) -> (outcome: CollectionDownload.Outcome, songs: [String], complete: Bool) {
+    var album = Album(id: "al", name: "Album", songs: known.map { song($0, mediaFileId: $0) })
+    album.isPlaylist = isPlaylist
+    let result = CollectionDownload.outcome(
+      answer: answer?.map { song($0, mediaFileId: $0) }, album: album, here: here,
+      accountChanged: accountChanged)
+    return (result.outcome, result.album.songs.map(\.id), result.complete)
+  }
+
+  /// An album the server lists without songs may be gone there: what the
+  /// screen knows of it downloads, as it does without the server, and is
+  /// not the server's whole list.
+  func testAnAlbumKeepsItsKnownSongsOnAnEmptyAnswer() {
+    var result = outcome([])
+    XCTAssertEqual(result.outcome, .ready)
+    XCTAssertEqual(result.songs, ["a", "b"])
+    XCTAssertFalse(result.complete)
+
+    result = outcome(nil)
+    XCTAssertEqual(result.outcome, .ready)
+    XCTAssertFalse(result.complete)
+    XCTAssertEqual(outcome(nil, known: []).outcome, .unavailable)
+
+    // The server's list replaces the screen's and is whole.
+    result = outcome(["a", "b", "c"])
+    XCTAssertEqual(result.songs, ["a", "b", "c"])
+    XCTAssertTrue(result.complete)
+  }
+
+  /// A playlist that answers without songs has none, whatever the screen
+  /// still shows; without an answer it is only unknown.
+  func testAPlaylistsEmptyAnswerIsNoSongs() {
+    let result = outcome([], isPlaylist: true)
+    XCTAssertEqual(result.outcome, .noSongs)
+    XCTAssertEqual(result.songs, [])
+    XCTAssertTrue(result.complete)
+    XCTAssertEqual(outcome(nil, isPlaylist: true, known: []).outcome, .unavailable)
+    XCTAssertEqual(outcome(nil, isPlaylist: true).outcome, .ready)
+    // A logout meanwhile: the songs are the previous account's.
+    XCTAssertEqual(outcome(["a"], accountChanged: true).outcome, .accountChanged)
+  }
+
+  /// With every listed song's file here nothing downloads, and when the
+  /// list is the server's whole one a job left over is dropped: it is for a
+  /// song the server no longer has.
+  func testAllFilesHereIsDownloadedAndAWholeListDropsLeftoverJobs() {
+    XCTAssertEqual(outcome(["a", "b"], here: ["a", "b", "old"]).outcome, .downloaded)
+    XCTAssertEqual(outcome(["a", "b"], here: ["a"]).outcome, .ready)
+    XCTAssertEqual(
+      CollectionDownload.followUp(outcome: .downloaded, complete: true, hasFailed: true),
+      .cancelJobs)
+    XCTAssertEqual(
+      CollectionDownload.followUp(outcome: .noSongs, complete: true, hasFailed: true),
+      .cancelJobs)
+    XCTAssertEqual(
+      CollectionDownload.followUp(outcome: .ready, complete: true, hasFailed: true), .enqueue)
+    XCTAssertEqual(
+      CollectionDownload.followUp(outcome: .accountChanged, complete: true, hasFailed: true),
+      .nothing)
+    XCTAssertEqual(
+      CollectionDownload.followUp(outcome: .underway, complete: false, hasFailed: true),
+      .nothing)
+  }
+
+  /// Offline a screen lists only the songs here, so its Download finds them
+  /// all downloaded, or none known: the songs that failed start again.
+  func testOfflineWithFailedJobsRestartsThem() {
+    for outcome: CollectionDownload.Outcome in [.downloaded, .unavailable] {
+      XCTAssertEqual(
+        CollectionDownload.followUp(outcome: outcome, complete: false, hasFailed: true),
+        .retryFailed)
+      XCTAssertEqual(
+        CollectionDownload.followUp(outcome: outcome, complete: false, hasFailed: false),
+        .nothing)
+    }
+  }
+
   /// A playlist's rows take the places its order names, a song it names
   /// twice the first; the songs it does not name follow as they were.
   func testAPlaylistsRowsTakeTheOrdersPlaces() {

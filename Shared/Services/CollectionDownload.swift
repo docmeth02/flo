@@ -168,27 +168,52 @@ enum CollectionDownload {
       DownloadStore.saveAlbum(prepared)
       DownloadSession.downloadCover(artId: cover, as: album.id)
     }
-    switch outcome {
-    case .ready:
+    let next = followUp(
+      outcome: outcome, complete: complete,
+      hasFailed: DownloadSession.shared.hasFailed(collectionId: album.id))
+    switch next {
+    case .enqueue:
       guard !underway(album.id) else { return .underway }
       enqueue(prepared, complete)
-    case .downloaded where complete:
-      // Every song the server lists is here: a job left over is for a song
-      // it no longer has.
+    case .cancelJobs:
       DownloadSession.shared.cancel(collectionId: album.id)
-    case .unavailable, .downloaded:
-      // Offline the songs known are only those here; the session restarts
-      // the failed ones they do not list.
-      if DownloadSession.shared.hasFailed(collectionId: album.id) {
-        enqueue(album, false)
-        return .ready
-      }
-    case .noSongs:
-      // Nothing is listed: a song that failed has nothing to retry.
-      DownloadSession.shared.cancel(collectionId: album.id)
-    case .accountChanged, .underway: break
+    case .retryFailed:
+      enqueue(album, false)
+      return .ready
+    case .nothing: break
     }
     return outcome
+  }
+
+  /// What a Download does once its outcome is known.
+  enum FollowUp: Equatable {
+    /// Queues the songs prepared.
+    case enqueue
+    /// Drops the collection's jobs.
+    case cancelJobs
+    /// Queues the collection as its screen shows it, which starts its
+    /// failed songs again, and answers `.ready`.
+    case retryFailed
+    case nothing
+  }
+
+  /// The step after `outcome`; `complete` says the songs are the server's
+  /// whole list, `hasFailed` that songs of the collection failed for good.
+  static func followUp(
+    outcome: Outcome, complete: Bool, hasFailed: @autoclosure () -> Bool
+  ) -> FollowUp {
+    switch outcome {
+    case .ready: .enqueue
+    // Every song the server lists is here: a job left over is for a song
+    // it no longer has.
+    case .downloaded where complete: .cancelJobs
+    // Offline the songs known are only those here; the session restarts
+    // the failed ones they do not list.
+    case .unavailable, .downloaded: hasFailed() ? .retryFailed : .nothing
+    // Nothing is listed: a song that failed has nothing to retry.
+    case .noSongs: .cancelJobs
+    case .accountChanged, .underway: .nothing
+    }
   }
 
   /// The outcome for `album` (a playlist when `isPlaylist`) with its songs,
@@ -198,22 +223,32 @@ enum CollectionDownload {
     _ album: Album
   ) async -> (outcome: Outcome, album: Album, complete: Bool) {
     let account = AuthService.shared.accountKey
-    var album = album
     let answer = await serverSongs(of: album)
+    return outcome(
+      answer: answer, album: album,
+      here: DownloadStore.storedMediaFileIds(collectionId: album.id),
+      accountChanged: AuthService.shared.accountKey != account)
+  }
+
+  /// The outcome for `album` once the server's `answer` is in (nil without
+  /// one): the album with the songs to take, and whether they are the list
+  /// the server gave. `here` are the media ids of its songs on the device.
+  static func outcome(
+    answer: [Song]?, album: Album, here: @autoclosure () -> Set<String>, accountChanged: Bool
+  ) -> (outcome: Outcome, album: Album, complete: Bool) {
+    var album = album
     // An empty answer keeps what is known of an album, which may be gone
     // there. A playlist that answers without songs has none.
     let listed = answer.flatMap { $0.isEmpty && !album.isPlaylist ? nil : $0 }
     album.songs = listed ?? album.songs
     let complete = listed != nil
-    guard AuthService.shared.accountKey == account else {
-      return (.accountChanged, album, complete)
-    }
+    guard !accountChanged else { return (.accountChanged, album, complete) }
     guard !album.songs.isEmpty else {
       return (answer == nil ? .unavailable : .noSongs, album, complete)
     }
     // A song is here only with its file: a row whose file is gone, as after
     // a restore that left the downloads out, downloads again.
-    let here = DownloadStore.storedMediaFileIds(collectionId: album.id)
+    let here = here()
     guard album.songs.contains(where: { !here.contains($0.playbackID) }) else {
       return (.downloaded, album, complete)
     }
