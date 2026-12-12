@@ -176,7 +176,7 @@ struct HandoffAttempts: Equatable {
       // Its song counts on the other device now: no skip and no second play
       // for it here, also when Play resumes it.
       if player.isHandedOff {
-        player.carryOverListening(qualified: true, listened: player.secondsListened)
+        player.carryOverListening(qualified: true, listened: player.songProgress.secondsListened)
       }
       player.pause()
     } else {

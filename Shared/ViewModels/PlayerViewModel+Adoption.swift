@@ -94,7 +94,8 @@ extension PlayerViewModel {
     guard nowPlaying != nil, !isLiveRadio else { return nil }
     return QueueSnapshot(
       entries: queue[activeQueueIdx...].map(QueueEntry.init), activeIndex: 0,
-      position: currentPosition, qualified: hasQualified, listened: secondsListened,
+      position: currentPosition, qualified: songProgress.hasQualified,
+      listened: songProgress.secondsListened,
       playbackMode: playbackMode
     ).trimmed(toFit: budgetBytes)
   }
@@ -152,7 +153,7 @@ extension PlayerViewModel {
     queueEvents.send(.synced)
     // The pause above ended any earlier adopted start.
     if play {
-      startWatch = StartWatch()
+      startAttempt.watch = StartWatch()
       self.play()
     }
     return true
@@ -161,10 +162,10 @@ extension PlayerViewModel {
   /// How the start of the last adopted queue goes; silent when nothing was
   /// heard within `limit`, or when no adopted start is under way.
   @MainActor func startOutcome(within limit: Duration = .seconds(25)) async -> StartOutcome {
-    guard let watch = startWatch else { return .silent("no start under way") }
+    guard let watch = startAttempt.watch else { return .silent("no start under way") }
     let deadline = Task { @MainActor [weak self] in
       guard (try? await Task.sleep(for: limit)) != nil else { return }
-      if self?.startWatch === watch { self?.startWatch = nil }
+      if self?.startAttempt.watch === watch { self?.startAttempt.watch = nil }
       watch.finish(.silent("nothing heard within \(limit.components.seconds) s"))
     }
     let outcome = await watch.wait()
@@ -174,8 +175,8 @@ extension PlayerViewModel {
 
   /// Ends the adopted start under way, if any, with `outcome`.
   func finishStartWatch(_ outcome: StartOutcome) {
-    guard let watch = startWatch else { return }
-    startWatch = nil
+    guard let watch = startAttempt.watch else { return }
+    startAttempt.watch = nil
     watch.finish(outcome)
   }
 
@@ -185,7 +186,7 @@ extension PlayerViewModel {
   func handOff() {
     dropPendingStarts()
     skippedSinceHandOff = false
-    handedOffSongId = nowPlayingId
+    songProgress.handedOffSongId = nowPlayingId
     queueEvents.send(.synced)
   }
 
@@ -193,13 +194,13 @@ extension PlayerViewModel {
   /// a queue that plays here is this device's to save again. A paused one
   /// changed nothing, and saving it could replace a newer save.
   func handOffEnded() {
-    handedOffSongId = nil
+    songProgress.handedOffSongId = nil
     if isPlaying { queueEvents.send(.changed) }
   }
 
   /// Whether the current song was handed over to the other device.
   var isHandedOff: Bool {
-    Self.isHandedOff(handedOffSongId, nowPlaying: nowPlayingId)
+    Self.isHandedOff(songProgress.handedOffSongId, nowPlaying: nowPlayingId)
   }
 
   static func isHandedOff(_ handedOffSongId: String?, nowPlaying: String?) -> Bool {

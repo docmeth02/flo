@@ -22,8 +22,8 @@ class PlayerViewModel: ObservableObject {
       applyLoudness()
     }
   }
-  var playerItem: AVPlayerItem?
-  var timeObserverToken: Any?
+  var attached: AttachedItem?
+  var playerItem: AVPlayerItem? { attached?.item }
 
   @Published var queue: [QueueEntity] = []
   @Published var playbackMode = PlaybackMode.defaultPlayback
@@ -62,46 +62,15 @@ class PlayerViewModel: ObservableObject {
   // Bumped by every lookup; an older answer, even for the same song, is stale.
   var starLookup = 0
   private var starObservation: AnyCancellable?
-  var resumeAfterInterruption = false
-  // A start the system may still interrupt while it sets up the output. On
-  // watchOS 26 the activation succeeds without an output; the speaker or the
-  // headphones are only brought up once the player renders, and bringing them
-  // up interrupts the session (reason default) without ever ending the
-  // interruption. Those interruptions keep the start, which resumes once the
-  // route has settled, at most `maxSettleResumes` times. Over once the player
-  // has played `startHeardAfter` seconds into an output, or by a pause.
-  // The setup can also interrupt before the activation has answered, while
-  // isPlaying is not set yet; that start is kept too.
-  struct PendingStart {
-    var resumes = 0
-    var played: Double = 0
-    // From play() until its activation answers, or a stop drops it.
-    var isActivating = true
-    var interruptedWhileActivating = false
-  }
-  var pendingStart: PendingStart?
-  var settleWork: DispatchWorkItem?
+  var startAttempt = StartAttempt()
   static let settleDelay: TimeInterval = 1.5
   static let maxSettleResumes = 3
   static let startHeardAfter: Double = 3
-  var accessLogObservation: AnyCancellable?
-  var loadedRangesObservation: AnyCancellable?
-  // When the current transcode last received data.
-  var bufferGrewAt: Date?
 
-  var hasQualified: Bool = false
   var isFinished: Bool = false
-  var isAutoContinuing: Bool = false
-  /// The item the queue ran out after, which Keep Playing's continuation
-  /// follows. Play leaves it alone: it would start an ended song.
-  weak var continuationAfter: AVPlayerItem?
-  /// The `playGeneration` the continuation being built starts under; any
-  /// play, pause or stop since means the user took over.
-  var continuationGeneration = 0
+  var continuation = Continuation()
   var totalDuration: Double = 0.0
-  var playerItemObservation: AnyCancellable?
   var bufferingObservation: AnyCancellable?
-  var playbackEndObservation: AnyCancellable?
   var interruptionObservation = Set<AnyCancellable>()
   private var reachabilityObservation: AnyCancellable?
   private var loudnessObservation = Set<AnyCancellable>()
@@ -109,48 +78,24 @@ class PlayerViewModel: ObservableObject {
   // The stored order while shuffling (`queue` is the play order), else empty.
   var unshuffledQueue: [QueueEntity] = []
 
-  private var hasTriggeredCache: Bool = false
-  // Audible playback of the current item; unlike the playhead position,
-  // seeking cannot inflate or erase it.
-  private(set) var secondsListened: Double = 0
-  /// The song handed over to the other device, which counts it from the
-  /// handover on; this one stops counting it (PlayerViewModel+Adoption).
-  var handedOffSongId: String?
   /// The user skipped since the last handoff, which moves no start
   /// generation; a late `.started` must not pause the song skipped to.
   var skippedSinceHandOff = false
-  /// An adopted start whose outcome a handoff waits for.
-  var startWatch: StartWatch?
   /// What the queue sync goes by: the player says when the queue changed,
   /// when it was heard further, when it paused, and when it matches what
   /// another device or the server holds.
   enum QueueEvent { case changed, advanced, paused, synced }
   let queueEvents = PassthroughSubject<QueueEvent, Never>()
-  private(set) var lastObservedTime: Double = 0
   private(set) var playGeneration: Int = 0
   var consecutiveFailures: Int = 0
   static let maxConsecutiveFailures = 3
   // Long enough for a slow cellular start, short enough not to feel stuck.
   static let loadTimeout: TimeInterval = 20
-  var loadWatchdog: DispatchWorkItem?
   // A remote song waiting for data mid-song gets this long before it is
   // reloaded where it stopped; a hanging connection never fails the item.
   static let stallTimeout: TimeInterval = 15
-  var stallDeadline: DispatchWorkItem?
   // Bumped whenever a no-progress check in flight no longer applies.
   var noProgressCheck = 0
-  // The current item has played; before that the load watchdog guards it.
-  var itemHasPlayed = false
-  // Behind isWaitingForConnection: when the wait began, its probe timer and
-  // whether a load is under way.
-  struct ConnectionWait {
-    let since: Date
-    let timer: Timer
-    var isReloading = false
-    /// The load a reachable probe started; it failing too means the server
-    /// answers but not for this song.
-    var probedLoad: Int?
-  }
   var connectionWait: ConnectionWait? {
     didSet {
       let waiting = connectionWait != nil
@@ -159,49 +104,19 @@ class PlayerViewModel: ObservableObject {
   }
   static let connectionProbeInterval: TimeInterval = 30
   static let connectionWaitLimit: TimeInterval = 5 * 60
-  var playbackFailureObservation: AnyCancellable?
-  private var needsNowPlayingAnnouncement = false
-  // The song whose failed item Play already reloaded once; a second failure
-  // goes through the capped skip instead of reloading again. Cleared once the
-  // song plays.
-  var reloadedFailedTrackId: String?
   var radioURL: URL?
-  // The item whose failure was already counted; KVO, the failure notification
-  // and Play can all report the same one.
-  weak var countedFailedItem: AVPlayerItem?
-  // Track seconds at the current item's time 0; above 0 only for a transcode
-  // the server started mid-track.
-  var streamOffset: Double = 0
-  // Where Play starts the song while no item is attached (restored queue,
-  // stop, a load still waiting for its stream source).
-  var pendingStartPosition: Double = 0
   /// Where a song loaded again picks up: where it broke once it was under way,
   /// else where it was meant to begin, so one that barely started starts over.
   var resumePosition: Double {
-    lastObservedTime > 5 ? floor(lastObservedTime) : pendingStartPosition
+    songProgress.lastObservedTime > 5
+      ? floor(songProgress.lastObservedTime) : songProgress.pendingStartPosition
   }
-  var currentSourceIsRemote = false
-  var currentSourceIsTranscoded = false
-  // Listening time at the last mid-song resume; a stream that breaks again
-  // before 30 s more were heard is skipped rather than resumed over and over.
-  // Listening time, not position: a seek back must not block the next resume.
-  var resumedAtListened: Double?
-  // The song whose stream was asked for a second time after failing before it
-  // got going, or that streams because its cached copy could not be read;
-  // unlike reloadedFailedTrackId it survives the new item playing,
-  // so a stream that keeps dying right after its start is not reloaded
-  // forever.
-  var restartedTrackId: String?
   // Bumped whenever the item is detached; a stream source resolved for an
   // older load is dropped. playGeneration moves with play/pause and cannot
   // tell.
   var loadGeneration = 0
-  // The listening session Keep Playing continues: when it began, the last
-  // song heard out (never a skip) and the genres the first such song set.
-  var sessionStartedAt: Date?
-  private var lastPlaybackAt: Date?
-  var lastAcceptedSong: (id: String, artist: String, albumId: String)?
-  var anchorGenres: Set<String> = []
+  var session = ListeningSession()
+  var songProgress = SongProgress()
   private static let sessionTimeout: TimeInterval = 30 * 60
   private var ratingObservation: AnyCancellable?
   private var avoidObservation: AnyCancellable?
@@ -330,11 +245,11 @@ class PlayerViewModel: ObservableObject {
       self.setNowPlaying(playAudio: false)
       // A song that already counted must not count again after a relaunch,
       // and one that did not yet keeps the listening time it had.
-      self.hasQualified = environment.defaults.nowPlayingQualified
-      self.secondsListened = environment.defaults.nowPlayingListened
+      self.songProgress.hasQualified = environment.defaults.nowPlayingQualified
+      self.songProgress.secondsListened = environment.defaults.nowPlayingListened
       debugLog(
-        "restored \(self.nowPlaying?.id ?? "") qualified=\(self.hasQualified) "
-          + "listened=\(Int(self.secondsListened))s")
+        "restored \(self.nowPlaying?.id ?? "") qualified=\(self.songProgress.hasQualified) "
+          + "listened=\(Int(self.songProgress.secondsListened))s")
     case .clear:
       environment.defaults.removeObject(key: UserDefaultsKeys.queueActiveIdx)
       resetNowPlayingDefaults()
@@ -445,6 +360,8 @@ class PlayerViewModel: ObservableObject {
     activeQueueIdx = 0
     unshuffledQueue = []
     isShuffling = false
+    consecutiveFailures = 0
+    radioURL = nil
     persistShuffleOrder()
     isPlaying = false
     isMediaLoading = false
@@ -453,7 +370,7 @@ class PlayerViewModel: ObservableObject {
     isFinished = false
     progress = 0
     coverArt = ""
-    reloadedFailedTrackId = nil
+    songProgress = SongProgress()
 
     environment.queueStore().clearQueue()
     environment.defaults.removeObject(key: UserDefaultsKeys.queueActiveIdx)
@@ -479,6 +396,8 @@ class PlayerViewModel: ObservableObject {
     isShuffling = !unshuffled.isEmpty
     unshuffledQueue = unshuffled
     consecutiveFailures = 0
+    // Only a station's start sets it, after its queue is in place.
+    radioURL = nil
     activeQueueIdx = idx
     queue = items
     queueReplacements += 1
@@ -504,14 +423,7 @@ class PlayerViewModel: ObservableObject {
     // A queue that ran out is over once a song is put in place, whether or
     // not it then starts.
     self.isFinished = false
-    self.handedOffSongId = nil
-    self.hasQualified = false
-    self.hasTriggeredCache = false
-    self.secondsListened = 0
-    self.lastObservedTime = 0
-    self.resumedAtListened = nil
-    self.restartedTrackId = nil
-    self.reloadedFailedTrackId = nil
+    self.songProgress = SongProgress()
 
     // Before its 10 s this only cancels downloads no longer upcoming; the
     // song after next may already be on its way.
@@ -537,15 +449,15 @@ class PlayerViewModel: ObservableObject {
       // between must not restore this song at the previous one's position.
       resetNowPlayingDefaults()
     }
-    self.pendingStartPosition = self.progress * self.totalDuration
+    self.songProgress.pendingStartPosition = self.progress * self.totalDuration
     // The first tick after a restore must not count the way to the position.
-    self.lastObservedTime = self.pendingStartPosition
+    self.songProgress.lastObservedTime = self.songProgress.pendingStartPosition
 
     // A queue restored at launch stays paused; telling the server it is
     // playing waits until the user actually plays it.
     // play() announces once the audio session is active, so a route that
     // fails to activate reports nothing.
-    self.needsNowPlayingAnnouncement = true
+    self.songProgress.needsNowPlayingAnnouncement = true
     if playAudio {
       self.play()
     }
@@ -589,8 +501,8 @@ class PlayerViewModel: ObservableObject {
   /// counts toward its play here, and one that already counted does not
   /// count again.
   func carryOverListening(qualified: Bool, listened: Double) {
-    hasQualified = qualified
-    secondsListened = listened
+    songProgress.hasQualified = qualified
+    songProgress.secondsListened = listened
     environment.defaults.nowPlayingQualified = qualified
     environment.defaults.nowPlayingListened = listened
   }
@@ -598,26 +510,26 @@ class PlayerViewModel: ObservableObject {
   /// Where the song stands, in seconds of the track: the playhead, or where
   /// Play starts it while no item is attached.
   var currentPosition: Double {
-    playerItem == nil ? pendingStartPosition : lastObservedTime
+    playerItem == nil ? songProgress.pendingStartPosition : songProgress.lastObservedTime
   }
 
   /// Reports the current song as playing to the server, once per song.
   private func announceNowPlaying() {
-    guard needsNowPlayingAnnouncement, let song = nowPlaying else { return }
-    needsNowPlayingAnnouncement = false
+    guard songProgress.needsNowPlayingAnnouncement, let song = nowPlaying else { return }
+    songProgress.needsNowPlayingAnnouncement = false
     // A station is no song the server knows.
     guard !isLiveRadio else { return }
     // The lookup at song change may have failed offline, as for a queue
     // restored at launch.
     MainActor.assumeIsolated { loadStarred(refresh: true) }
 
-    environment.report(.starting, song, self.pendingStartPosition)
+    environment.report(.starting, song, self.songProgress.pendingStartPosition)
   }
 
   /// Tells the server where the announced song stands; PlaybackReporter drops a
   /// playing report within 30 s of the last one.
   private func reportPlayback(_ state: PlaybackReportState, at position: Double? = nil) {
-    guard !needsNowPlayingAnnouncement, let song = nowPlaying, !isLiveRadio
+    guard !songProgress.needsNowPlayingAnnouncement, let song = nowPlaying, !isLiveRadio
     else { return }
     environment.report(state, song, position ?? currentPosition)
   }
@@ -626,7 +538,7 @@ class PlayerViewModel: ObservableObject {
   /// is still in the queue; playing it again announces it anew.
   private func reportStopped() {
     reportPlayback(.stopped)
-    needsNowPlayingAnnouncement = true
+    songProgress.needsNowPlayingAnnouncement = true
   }
 
   func addPeriodicTimeObserver() {
@@ -639,13 +551,16 @@ class PlayerViewModel: ObservableObject {
     // against the new track's duration would advance a second time. The item
     // identity check drops those stale callbacks.
     let observedItem = self.playerItem
-    timeObserverToken = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) {
+    attached?.timeObserverToken = player.addPeriodicTimeObserver(
+      forInterval: interval, queue: .main
+    ) {
       [weak self, weak observedItem] time in
       guard let self = self, let observedItem = observedItem,
         self.playerItem === observedItem, time.isNumeric
       else { return }
       self.observed(
-        time: self.streamOffset + CMTimeGetSeconds(time), isRunning: (self.player?.rate ?? 0) > 0)
+        time: (self.attached?.streamOffset ?? 0) + CMTimeGetSeconds(time),
+        isRunning: (self.player?.rate ?? 0) > 0)
     }
   }
 
@@ -659,35 +574,36 @@ class PlayerViewModel: ObservableObject {
       self.progress = 0.0
     }
 
-    let step = currentTime - self.lastObservedTime
+    let step = currentTime - self.songProgress.lastObservedTime
     if Self.countsAsListening(step: step, isRunning: isRunning) {
       // A song handed over counts on the other device from there on.
       if !self.isHandedOff {
-        self.secondsListened += step
+        self.songProgress.secondsListened += step
         self.queueEvents.send(.advanced)
       }
       self.countStartPlayed(step)
       self.noteProgress()
     }
-    self.lastObservedTime = currentTime
+    self.songProgress.lastObservedTime = currentTime
 
     // Half an hour without playback ends the listening session.
     if isRunning {
       let now = Date()
-      if self.sessionStartedAt == nil
-        || now.timeIntervalSince(self.lastPlaybackAt ?? .distantPast) > Self.sessionTimeout
+      if self.session.startedAt == nil
+        || now.timeIntervalSince(self.session.lastPlaybackAt ?? .distantPast)
+          > Self.sessionTimeout
       {
         self.resetSession()
-        self.sessionStartedAt = now
+        self.session.startedAt = now
       }
-      self.lastPlaybackAt = now
+      self.session.lastPlaybackAt = now
     }
 
     environment.defaults.nowPlayingProgress = self.progress
-    environment.defaults.nowPlayingListened = self.secondsListened
+    environment.defaults.nowPlayingListened = self.songProgress.secondsListened
 
-    if !self.hasTriggeredCache && currentTime >= 10.0 && !self.isLiveRadio {
-      self.hasTriggeredCache = true
+    if !self.songProgress.hasTriggeredCache && currentTime >= 10.0 && !self.isLiveRadio {
+      self.songProgress.hasTriggeredCache = true
       self.precacheUpcoming()
     }
 
@@ -738,18 +654,18 @@ class PlayerViewModel: ObservableObject {
     // The queue ran out after this item: a continuation being built starts
     // by itself, also one a pause meant to drop, and a finished build is
     // asked for again.
-    if let item = playerItem, item === continuationAfter {
+    if let item = playerItem, item === continuation.after {
       // Shown as playing, so the next tap pauses and drops it again.
       isPlaying = true
-      if isAutoContinuing { continuationGeneration = playGeneration } else { nextSong() }
+      if continuation.isBuilding { continuation.generation = playGeneration } else { nextSong() }
       return
     }
     playGeneration += 1
     let gen = playGeneration
     // Played on here, the song counts here again.
-    handedOffSongId = nil
-    cancelSettle()
-    pendingStart = PendingStart()
+    songProgress.handedOffSongId = nil
+    startAttempt.cancelSettle()
+    startAttempt.pending = PendingStart()
     let wasPlaying = isPlaying
     MainActor.assumeIsolated { publishSiriTarget() }
     // Mixes keep the song library, and so the gains, fresh; this does for a
@@ -763,100 +679,116 @@ class PlayerViewModel: ObservableObject {
       // The callback may arrive off-main; playGeneration is only read or written
       // on the main queue.
       Task { @MainActor in
-        guard let self = self else { return }
-        RequestLog.shared.note(
-          "audio activated \(gen) success=\(success) current=\(self.playGeneration)"
-            + " outputs=\(self.routeOutputs)"
-            + (error.map { " error=\(($0 as NSError).domain) \(($0 as NSError).code)" } ?? ""))
-        guard gen == self.playGeneration else { return }
-        defer { self.noteIfStranded(after: "activation") }
-        self.pendingStart?.isActivating = false
-        // A dismissed device list completes without an error: the user said
-        // no, so nothing tries again.
-        if error != nil || !success {
-          debugLog("Audio session activation failed: \(String(describing: error))")
-          if error == nil {
-            self.endStart()
-          } else if self.resumeAfterInterruption {
-            // A kept start tries again once the route is quiet, within its
-            // resumes.
-            self.armSettle()
-          } else {
-            self.finishStartWatch(
-              .silent("activation failed: \(error?.localizedDescription ?? "")"))
-          }
-          // A song change left no item, and nothing tries again: the song
-          // waits paused instead of showing as playing. The watch keeps a
-          // failed start for the interruption that may still follow.
-          if !self.resumeAfterInterruption, self.isPlaying, self.playerItem == nil,
-            !self.environment.keepsStartThroughInterruptions || error == nil
-          {
-            self.pause()
-          }
-          return
-        }
-        // Playing from here: a later end of an interruption must not restart
-        // music the user may pause meanwhile.
-        self.resumeAfterInterruption = false
-
-        if self.playerItem == nil, let song = self.nowPlaying, !self.isLiveRadio {
-          // A song that failed before it had an item is asked for once more;
-          // a second Play moves on, as for a failed item below.
-          if self.isMediaFailed {
-            guard self.reloadedFailedTrackId != song.id else {
-              self.isPlaying = true
-              self.nextSong()
-              return
-            }
-            self.reloadedFailedTrackId = song.id
-          }
-          self.isFinished = false
-          self.isPlaying = true
-          self.updateNowPlayingInfo(progress: self.progress, rate: 1.0)
-          self.announceNowPlaying()
-          self.reportPlayback(.playing)
-          self.loadItem(at: self.pendingStartPosition)
-          return
-        }
-
-        // A failed item cannot play, nor can one already counted as failed
-        // (ready but silent); a fresh one gets one more chance.
-        if let item = self.playerItem, item.status == .failed || item === self.countedFailedItem,
-          let song = self.nowPlaying
-        {
-          let trackId = song.id
-          if self.isLiveRadio {
-            // A station has no next song to skip to; each Play connects again.
-            self.reloadRadioItem()
-          } else if self.reloadedFailedTrackId != trackId {
-            self.reloadedFailedTrackId = trackId
-            self.isFinished = false
-            self.isPlaying = true
-            self.resumedAtListened = self.secondsListened
-            self.loadItem(at: self.resumePosition)
-            self.updateNowPlayingInfo(progress: self.progress, rate: 1.0)
-            return
-          } else {
-            // The failed item may already be counted, which would leave the
-            // skip's guard with nothing to do and the player stuck.
-            self.isPlaying = true
-            self.nextSong()
-            return
-          }
-        }
-
-        self.player?.play()
-        self.announceNowPlaying()
-        self.reportPlayback(.playing)
-        // A repeated Play (cars send one while a song is silent) keeps the
-        // pending deadline instead of pushing it back.
-        if !wasPlaying || !self.isLoadWatchdogPending { self.armLoadWatchdog() }
-
-        self.isFinished = false
-        self.isPlaying = true
-        self.updateNowPlayingInfo(progress: self.progress, rate: 1.0)
+        self?.activationAnswered(gen: gen, wasPlaying: wasPlaying, success: success, error: error)
       }
     }
+  }
+
+  /// The audio session answered the activation `play()` asked for under
+  /// `gen`; a play, pause or stop since has made the answer stale.
+  private func activationAnswered(gen: Int, wasPlaying: Bool, success: Bool, error: Error?) {
+    RequestLog.shared.note(
+      "audio activated \(gen) success=\(success) current=\(self.playGeneration)"
+        + " outputs=\(self.routeOutputs)"
+        + (error.map { " error=\(($0 as NSError).domain) \(($0 as NSError).code)" } ?? ""))
+    guard gen == self.playGeneration else { return }
+    defer { self.noteIfStranded(after: "activation") }
+    self.startAttempt.pending?.isActivating = false
+    // A dismissed device list completes without an error: the user said
+    // no, so nothing tries again.
+    if error != nil || !success {
+      self.activationFailed(error: error)
+      return
+    }
+    // Playing from here: a later end of an interruption must not restart
+    // music the user may pause meanwhile.
+    self.startAttempt.resumeAfterInterruption = false
+    self.startCurrentSong(wasPlaying: wasPlaying)
+  }
+
+  /// No output came: the list was dismissed (no error), or the activation
+  /// failed.
+  private func activationFailed(error: Error?) {
+    debugLog("Audio session activation failed: \(String(describing: error))")
+    if error == nil {
+      self.endStart()
+    } else if self.startAttempt.resumeAfterInterruption {
+      // A kept start tries again once the route is quiet, within its
+      // resumes.
+      self.armSettle()
+    } else {
+      self.finishStartWatch(
+        .silent("activation failed: \(error?.localizedDescription ?? "")"))
+    }
+    // A song change left no item, and nothing tries again: the song
+    // waits paused instead of showing as playing. The watch keeps a
+    // failed start for the interruption that may still follow.
+    if !self.startAttempt.resumeAfterInterruption, self.isPlaying, self.playerItem == nil,
+      !self.environment.keepsStartThroughInterruptions || error == nil
+    {
+      self.pause()
+    }
+  }
+
+  /// Plays the song in place: loads it when it has no item, asks once more
+  /// for one that failed, else lets the item play.
+  private func startCurrentSong(wasPlaying: Bool) {
+    if self.playerItem == nil, let song = self.nowPlaying, !self.isLiveRadio {
+      // A song that failed before it had an item is asked for once more;
+      // a second Play moves on, as for a failed item below.
+      if self.isMediaFailed {
+        guard self.songProgress.reloadedFailedTrackId != song.id else {
+          self.isPlaying = true
+          self.nextSong()
+          return
+        }
+        self.songProgress.reloadedFailedTrackId = song.id
+      }
+      self.isFinished = false
+      self.isPlaying = true
+      self.updateNowPlayingInfo(progress: self.progress, rate: 1.0)
+      self.announceNowPlaying()
+      self.reportPlayback(.playing)
+      self.loadItem(at: self.songProgress.pendingStartPosition)
+      return
+    }
+
+    // A failed item cannot play, nor can one already counted as failed
+    // (ready but silent); a fresh one gets one more chance.
+    if let item = self.playerItem, item.status == .failed || self.attached?.countedFailed == true,
+      let song = self.nowPlaying
+    {
+      let trackId = song.id
+      if self.isLiveRadio {
+        // A station has no next song to skip to; each Play connects again.
+        self.reloadRadioItem()
+      } else if self.songProgress.reloadedFailedTrackId != trackId {
+        self.songProgress.reloadedFailedTrackId = trackId
+        self.isFinished = false
+        self.isPlaying = true
+        self.songProgress.resumedAtListened = self.songProgress.secondsListened
+        self.loadItem(at: self.resumePosition)
+        self.updateNowPlayingInfo(progress: self.progress, rate: 1.0)
+        return
+      } else {
+        // The failed item may already be counted, which would leave the
+        // skip's guard with nothing to do and the player stuck.
+        self.isPlaying = true
+        self.nextSong()
+        return
+      }
+    }
+
+    self.player?.play()
+    self.announceNowPlaying()
+    self.reportPlayback(.playing)
+    // A repeated Play (cars send one while a song is silent) keeps the
+    // pending deadline instead of pushing it back.
+    if !wasPlaying || !self.isLoadWatchdogPending { self.armLoadWatchdog() }
+
+    self.isFinished = false
+    self.isPlaying = true
+    self.updateNowPlayingInfo(progress: self.progress, rate: 1.0)
   }
 
   func pause() {
@@ -864,16 +796,17 @@ class PlayerViewModel: ObservableObject {
     // call that paused.
     dropPendingStarts()
     // A pause ends a run of resumes; a stall after Play is a fresh one.
-    resumedAtListened = nil
+    songProgress.resumedAtListened = nil
     endConnectionWait(because: "pause")
     cancelStall()
     // AVPlayer resumes a stalled item by waiting on its dead connection; Play
     // loads a fresh one where it stopped.
-    if itemHasPlayed, currentSourceIsRemote, !isLiveRadio,
+    if let attached, attached.hasPlayed, attached.isRemote, !isLiveRadio,
       player?.timeControlStatus == .waitingToPlayAtSpecifiedRate
     {
-      pendingStartPosition = resumePosition
-      RequestLog.shared.note("stall paused at \(Int(pendingStartPosition)) s, play reloads")
+      songProgress.pendingStartPosition = resumePosition
+      RequestLog.shared.note(
+        "stall paused at \(Int(songProgress.pendingStartPosition)) s, play reloads")
       detachItem()
     }
     player?.pause()
@@ -889,22 +822,17 @@ class PlayerViewModel: ObservableObject {
     playGeneration += 1
     // An activation it overtakes is not answered any more; the next play()
     // begins a fresh start.
-    pendingStart?.isActivating = false
-    cancelSettle()
-    resumeAfterInterruption = false
+    startAttempt.overtaken()
     endConnectionWait(because: "stop")
     cancelStall()
     player?.pause()
     // No observer tick follows while paused, so the reset is applied here.
     // Starting the song over is a new listen, which may count again.
-    pendingStartPosition = 0
+    songProgress.startOver()
     progress = 0
-    hasQualified = false
-    secondsListened = 0
-    lastObservedTime = 0
     resetNowPlayingDefaults()
     // A transcode started mid-song has no start to seek back to.
-    if streamOffset > 0 || playerItem == nil {
+    if attached.map({ $0.streamOffset > 0 }) ?? true {
       detachItem()
     } else {
       player?.seek(to: CMTime.zero)
@@ -913,7 +841,7 @@ class PlayerViewModel: ObservableObject {
     isMediaLoading = false
 
     self.isFinished = true
-    continuationAfter = nil
+    continuation.after = nil
     self.isPlaying = false
     // The system's clock runs on from the last rate it was given.
     updateNowPlayingInfo(progress: 0, rate: 0.0)
@@ -929,17 +857,18 @@ class PlayerViewModel: ObservableObject {
     // replaced by it: a seek only moves the position shown. Paused since, or
     // playing on, the song seeks as usual.
     if playerItem != nil, isContinuingCurrentSong, player?.rate == 0,
-      playGeneration == continuationGeneration
+      playGeneration == continuation.generation
     {
       updateNowPlayingInfo(progress: progress, rate: 0)
       return
     }
     // Play starts the song where the user put it.
-    continuationAfter = nil
+    continuation.after = nil
 
     switch Self.seekStep(
-      hasItem: playerItem != nil, isPlaying: isPlaying, isTranscoded: currentSourceIsTranscoded,
-      target: target, offset: streamOffset, position: lastObservedTime)
+      hasItem: playerItem != nil, isPlaying: isPlaying,
+      isTranscoded: attached?.isTranscoded ?? false, target: target,
+      offset: attached?.streamOffset ?? 0, position: songProgress.lastObservedTime)
     {
     case .waitsForPlay:
       // A load still under way would attach at its old target, and without an
@@ -947,23 +876,25 @@ class PlayerViewModel: ObservableObject {
       detachItem()
       // The dropped load will not finish.
       isMediaLoading = false
-      pendingStartPosition = target
+      songProgress.pendingStartPosition = target
       environment.defaults.nowPlayingProgress = progress
-      environment.defaults.nowPlayingListened = self.secondsListened
+      environment.defaults.nowPlayingListened = self.songProgress.secondsListened
     case .reloads:
       // A load under way restarts at the target; a transcode cannot seek far,
       // so the server starts a new one there. The new item has not ticked
       // yet, so a failure before its first tick must resume at the target.
-      lastObservedTime = target
+      songProgress.lastObservedTime = target
       loadItem(at: target)
     case .seeksInItem:
       // A short jump forward is not heard either.
-      lastObservedTime = target
+      songProgress.lastObservedTime = target
       player?.seek(
-        to: CMTime(seconds: target - streamOffset, preferredTimescale: CMTimeScale(NSEC_PER_SEC)))
+        to: CMTime(
+          seconds: target - (attached?.streamOffset ?? 0),
+          preferredTimescale: CMTimeScale(NSEC_PER_SEC)))
       // A fresh grace period from the new position.
       cancelStall()
-      if itemHasPlayed { armStallDeadline() } else { armLoadWatchdog() }
+      if attached?.hasPlayed == true { armStallDeadline() } else { armLoadWatchdog() }
     }
     self.updateNowPlayingInfo(progress: progress, rate: isPlaying ? 1.0 : 0.0)
     // While playing, the ticks that follow tell the queue sync.
@@ -1056,7 +987,8 @@ class PlayerViewModel: ObservableObject {
       Self.isStranded(
         isPlaying: isPlaying, hasItem: playerItem != nil, isLoading: isMediaLoading,
         isFailed: isMediaFailed, isWaitingForServer: connectionWait != nil,
-        isContinuing: isAutoContinuing, start: pendingStart, isSettling: settleWork != nil,
+        isContinuing: continuation.isBuilding, start: startAttempt.pending,
+        isSettling: startAttempt.settleWork != nil,
         isHandedOff: isHandedOff, platformKeeps: environment.keepsStartThroughInterruptions)
     else { return }
     RequestLog.shared.trace("player stranded after \(event): \(nowPlayingId ?? "no song")")
@@ -1337,7 +1269,7 @@ class PlayerViewModel: ObservableObject {
     let upcoming = upcomingQueueIndices(2)
     // A song edited out of the next two stops downloading.
     environment.cache.cancelInFlight(Set(upcoming.compactMap { queue[$0].id }))
-    guard hasTriggeredCache, !isLiveRadio else { return }
+    guard songProgress.hasTriggeredCache, !isLiveRadio else { return }
     for idx in upcoming {
       let entry = queue[idx]
       guard let id = entry.id, !id.isEmpty else { continue }
@@ -1360,7 +1292,7 @@ class PlayerViewModel: ObservableObject {
   }
 
   deinit {
-    if let timeObserverToken = timeObserverToken {
+    if let timeObserverToken = attached?.timeObserverToken {
       player?.removeTimeObserver(timeObserverToken)
     }
     player?.pause()
@@ -1459,16 +1391,16 @@ extension QueueEntity {
         "song.progress": "\(progress)",
         "song.duration": "\(totalDuration)",
         "song.cover": coverArt,
-        "song.qualified": "\(hasQualified)",
-        "song.listened": "\(secondsListened)",
-        "song.observed": "\(lastObservedTime)",
-        "song.startPosition": "\(pendingStartPosition)",
-        "song.cacheTriggered": "\(hasTriggeredCache)",
-        "song.announcementOwed": "\(needsNowPlayingAnnouncement)",
-        "song.resumedAt": resumedAtListened.map { "\($0)" } ?? "none",
-        "song.restarted": restartedTrackId ?? "none",
-        "song.reloadedFailed": reloadedFailedTrackId ?? "none",
-        "song.handedOff": handedOffSongId ?? "none",
+        "song.qualified": "\(songProgress.hasQualified)",
+        "song.listened": "\(songProgress.secondsListened)",
+        "song.observed": "\(songProgress.lastObservedTime)",
+        "song.startPosition": "\(songProgress.pendingStartPosition)",
+        "song.cacheTriggered": "\(songProgress.hasTriggeredCache)",
+        "song.announcementOwed": "\(songProgress.needsNowPlayingAnnouncement)",
+        "song.resumedAt": songProgress.resumedAtListened.map { "\($0)" } ?? "none",
+        "song.restarted": songProgress.restartedTrackId ?? "none",
+        "song.reloadedFailed": songProgress.reloadedFailedTrackId ?? "none",
+        "song.handedOff": songProgress.handedOffSongId ?? "none",
         "song.skippedSinceHandOff": "\(skippedSinceHandOff)",
         "song.starred": "\(isStarred)",
         "song.serverStarred": "\(serverStarred)",
@@ -1476,40 +1408,40 @@ extension QueueEntity {
 
         "item": held(playerItem),
         "item.inPlayer": item(player?.currentItem),
-        "item.timeObserver": held(timeObserverToken),
-        "item.status": held(playerItemObservation),
-        "item.end": held(playbackEndObservation),
-        "item.failure": held(playbackFailureObservation),
-        "item.accessLog": held(accessLogObservation),
-        "item.loadedRanges": held(loadedRangesObservation),
-        "item.bufferGrewAt": held(bufferGrewAt),
-        "item.hasPlayed": "\(itemHasPlayed)",
-        "item.offset": "\(streamOffset)",
-        "item.remote": "\(currentSourceIsRemote)",
-        "item.transcoded": "\(currentSourceIsTranscoded)",
-        "item.countedFailed": item(countedFailedItem),
-        "item.watchdog": work(loadWatchdog),
-        "item.stall": work(stallDeadline),
+        "item.timeObserver": held(attached?.timeObserverToken),
+        "item.status": held(attached?.statusObservation),
+        "item.end": held(attached?.endObservation),
+        "item.failure": held(attached?.failureObservation),
+        "item.accessLog": held(attached?.accessLogObservation),
+        "item.loadedRanges": held(attached?.loadedRangesObservation),
+        "item.bufferGrewAt": held(attached?.bufferGrewAt),
+        "item.hasPlayed": "\(attached?.hasPlayed ?? false)",
+        "item.offset": "\(attached?.streamOffset ?? 0)",
+        "item.remote": "\(attached?.isRemote ?? false)",
+        "item.transcoded": "\(attached?.isTranscoded ?? false)",
+        "item.countedFailed": attached?.countedFailed == true ? "current" : "none",
+        "item.watchdog": work(attached?.loadWatchdog),
+        "item.stall": work(attached?.stallDeadline),
 
-        "start.pending": pendingStart.map {
+        "start.pending": startAttempt.pending.map {
           "resumes=\($0.resumes) played=\($0.played) activating=\($0.isActivating)"
             + " interrupted=\($0.interruptedWhileActivating)"
         } ?? "none",
-        "start.settle": work(settleWork),
-        "start.resumeAfterInterruption": "\(resumeAfterInterruption)",
-        "start.watch": startWatch.map { watch in
+        "start.settle": work(startAttempt.settleWork),
+        "start.resumeAfterInterruption": "\(startAttempt.resumeAfterInterruption)",
+        "start.watch": startAttempt.watch.map { watch in
           watch.outcome.map { "\($0)" } ?? "waiting"
         } ?? "none",
 
-        "keep.building": "\(isAutoContinuing)",
-        "keep.after": item(continuationAfter),
-        "keep.generation": "\(continuationGeneration)",
+        "keep.building": "\(continuation.isBuilding)",
+        "keep.after": item(continuation.after),
+        "keep.generation": "\(continuation.generation)",
 
-        "session.started": held(sessionStartedAt),
-        "session.lastPlayback": held(lastPlaybackAt),
-        "session.accepted": lastAcceptedSong.map { "\($0.id),\($0.artist),\($0.albumId)" }
+        "session.started": held(session.startedAt),
+        "session.lastPlayback": held(session.lastPlaybackAt),
+        "session.accepted": session.lastAccepted.map { "\($0.id),\($0.artist),\($0.albumId)" }
           ?? "none",
-        "session.genres": anchorGenres.sorted().joined(separator: ","),
+        "session.genres": session.anchorGenres.sorted().joined(separator: ","),
 
         "counter.play": "\(playGeneration)",
         "counter.start": "\(startGeneration)",
@@ -1537,18 +1469,18 @@ extension QueueEntity {
     /// given to the AVPlayer, so nothing loads or sounds, and no timer or
     /// work item is scheduled.
     func debugDirty() {
-      hasQualified = true
-      secondsListened = 61
-      lastObservedTime = 62
-      pendingStartPosition = 63
-      hasTriggeredCache = true
+      songProgress.hasQualified = true
+      songProgress.secondsListened = 61
+      songProgress.lastObservedTime = 62
+      songProgress.pendingStartPosition = 63
+      songProgress.hasTriggeredCache = true
       // Announced, as the song of a queue that plays is; a restored one is
       // not yet.
-      needsNowPlayingAnnouncement = false
-      resumedAtListened = 64
-      restartedTrackId = "restarted"
-      reloadedFailedTrackId = "reloaded"
-      handedOffSongId = "handed"
+      songProgress.needsNowPlayingAnnouncement = false
+      songProgress.resumedAtListened = 64
+      songProgress.restartedTrackId = "restarted"
+      songProgress.reloadedFailedTrackId = "reloaded"
+      songProgress.handedOffSongId = "handed"
       skippedSinceHandOff = true
       totalDuration = 65
       progress = 0.66
@@ -1558,26 +1490,19 @@ extension QueueEntity {
       starLookupFailed = true
 
       let item = AVPlayerItem(url: URL(fileURLWithPath: "/dev/null"))
-      playerItem = item
-      // Its callbacks go to a queue of their own, so taking it away on the
-      // main thread has nothing queued there to wait for.
-      timeObserverToken = player?.addPeriodicTimeObserver(
-        forInterval: CMTime(seconds: 3600, preferredTimescale: 1),
-        queue: DispatchQueue(label: "flo.debug.observer")
-      ) { _ in }
-      playerItemObservation = AnyCancellable {}
-      playbackEndObservation = AnyCancellable {}
-      playbackFailureObservation = AnyCancellable {}
-      accessLogObservation = AnyCancellable {}
-      loadedRangesObservation = AnyCancellable {}
-      bufferGrewAt = Date(timeIntervalSince1970: 1)
-      itemHasPlayed = true
-      streamOffset = 67
-      currentSourceIsRemote = true
-      currentSourceIsTranscoded = true
-      countedFailedItem = item
-      loadWatchdog = DispatchWorkItem {}
-      stallDeadline = DispatchWorkItem {}
+      attached = AttachedItem(
+        item: item,
+        // Its callbacks go to a queue of their own, so taking it away on the
+        // main thread has nothing queued there to wait for.
+        timeObserverToken: player?.addPeriodicTimeObserver(
+          forInterval: CMTime(seconds: 3600, preferredTimescale: 1),
+          queue: DispatchQueue(label: "flo.debug.observer")
+        ) { _ in },
+        statusObservation: AnyCancellable {}, endObservation: AnyCancellable {},
+        failureObservation: AnyCancellable {}, accessLogObservation: AnyCancellable {},
+        loadedRangesObservation: AnyCancellable {}, bufferGrewAt: Date(timeIntervalSince1970: 1),
+        hasPlayed: true, streamOffset: 67, isRemote: true, isTranscoded: true, countedFailed: true,
+        loadWatchdog: DispatchWorkItem {}, stallDeadline: DispatchWorkItem {})
 
       isPlaying = true
       isMediaLoading = true
@@ -1590,15 +1515,15 @@ extension QueueEntity {
         timer: Timer(timeInterval: 3600, repeats: false) { _ in },
         isReloading: true, probedLoad: 68)
 
-      pendingStart = PendingStart(
+      startAttempt.pending = PendingStart(
         resumes: 1, played: 1.5, isActivating: true, interruptedWhileActivating: true)
-      settleWork = DispatchWorkItem {}
-      resumeAfterInterruption = true
-      startWatch = StartWatch()
+      startAttempt.settleWork = DispatchWorkItem {}
+      startAttempt.resumeAfterInterruption = true
+      startAttempt.watch = StartWatch()
 
-      isAutoContinuing = true
-      continuationAfter = item
-      continuationGeneration = 7
+      continuation.isBuilding = true
+      continuation.after = item
+      continuation.generation = 7
 
       isShuffling = true
       unshuffledQueue = queue.reversed()
@@ -1606,10 +1531,9 @@ extension QueueEntity {
       radioURL = URL(string: "https://dirty.example/stream")
       isFinished = true
 
-      sessionStartedAt = Date(timeIntervalSince1970: 1)
-      lastPlaybackAt = Date(timeIntervalSince1970: 1)
-      lastAcceptedSong = ("accepted", "artist", "album")
-      anchorGenres = ["dirty"]
+      session = ListeningSession(
+        startedAt: Date(timeIntervalSince1970: 1), lastPlaybackAt: Date(timeIntervalSince1970: 1),
+        lastAccepted: ("accepted", "artist", "album"), anchorGenres: ["dirty"])
 
       playGeneration = 10
       startGeneration = 20

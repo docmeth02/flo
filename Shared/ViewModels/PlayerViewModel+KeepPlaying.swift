@@ -15,11 +15,11 @@ extension PlayerViewModel {
     guard let song = self.nowPlaying, !self.isLiveRadio else { return }
     guard
       Self.isAbandoned(
-        listened: secondsListened, duration: totalDuration, progress: progress,
-        mode: playbackMode, queueCount: queue.count, qualified: hasQualified)
+        listened: songProgress.secondsListened, duration: totalDuration, progress: progress,
+        mode: playbackMode, queueCount: queue.count, qualified: songProgress.hasQualified)
     else { return }
 
-    environment.recordSkip(song, song.playbackOrigin, self.secondsListened)
+    environment.recordSkip(song, song.playbackOrigin, self.songProgress.secondsListened)
   }
 
   /// Whether leaving the song now is an early skip (see
@@ -40,24 +40,24 @@ extension PlayerViewModel {
 
   /// Something the user started, a logout or a long break ends the session.
   func resetSession() {
-    sessionStartedAt = nil
-    lastAcceptedSong = nil
-    anchorGenres = []
+    // The last tick's time stays: only a tick reads it, and only after it
+    // found a session begun.
+    session = ListeningSession(lastPlaybackAt: session.lastPlaybackAt)
   }
 
   /// Counts the song once it `qualifies`; seeking ahead does not count. Runs
   /// on main: journal writes stay on the view context's queue and the
   /// submission is asynchronous inside the service.
   func qualifyIfDue() {
-    guard !hasQualified, let song = nowPlaying,
-      Self.qualifies(listened: secondsListened, duration: totalDuration)
+    guard !songProgress.hasQualified, let song = nowPlaying,
+      Self.qualifies(listened: songProgress.secondsListened, duration: totalDuration)
     else { return }
-    hasQualified = true
+    songProgress.hasQualified = true
     environment.defaults.nowPlayingQualified = true
     debugLog(
-      "qualified after \(String(format: "%.1f", secondsListened))s of "
+      "qualified after \(String(format: "%.1f", songProgress.secondsListened))s of "
         + "\(String(format: "%.0f", totalDuration))s")
-    environment.recordHeard(song, song.playbackOrigin, secondsListened)
+    environment.recordHeard(song, song.playbackOrigin, songProgress.secondsListened)
     environment.submit(song)
     acceptNowPlaying()
   }
@@ -66,13 +66,15 @@ extension PlayerViewModel {
   /// session also anchors its genres.
   func acceptNowPlaying() {
     guard let song = nowPlaying, let id = song.id, !id.isEmpty else { return }
-    lastAcceptedSong = (id, song.artistName ?? "", song.albumId ?? "")
-    guard anchorGenres.isEmpty else { return }
-    let session = sessionStartedAt
+    session.lastAccepted = (id, song.artistName ?? "", song.albumId ?? "")
+    guard session.anchorGenres.isEmpty else { return }
+    let started = session.startedAt
     Task { @MainActor [weak self, environment] in
       let genres = await environment.genres(id)
-      guard let self, self.sessionStartedAt == session, self.anchorGenres.isEmpty else { return }
-      self.anchorGenres = Set(genres)
+      guard let self, self.session.startedAt == started, self.session.anchorGenres.isEmpty else {
+        return
+      }
+      self.session.anchorGenres = Set(genres)
     }
   }
 
@@ -81,7 +83,7 @@ extension PlayerViewModel {
   /// without one, or whose item had not arrived). A song with an item of its
   /// own put in place since is not the one the build follows.
   var isContinuingCurrentSong: Bool {
-    Self.continues(building: isAutoContinuing, item: playerItem, after: continuationAfter)
+    Self.continues(building: continuation.isBuilding, item: playerItem, after: continuation.after)
   }
 
   /// `item` is the one in the player and `after` the one the build began
@@ -123,33 +125,33 @@ extension PlayerViewModel {
       self.stop()
       return
     }
-    guard !isAutoContinuing else {
+    guard !continuation.isBuilding else {
       // A build under way for this song answers this request too, also when
       // a Play voided it meanwhile; its end checks that the song and the
       // queue are still the ones it was built for.
-      if isContinuingCurrentSong { continuationGeneration = playGeneration }
+      if isContinuingCurrentSong { continuation.generation = playGeneration }
       return
     }
-    isAutoContinuing = true
-    continuationAfter = playerItem
-    let silenced = silencing && playerItem != nil && pendingStart?.isActivating != true
+    continuation.isBuilding = true
+    continuation.after = playerItem
+    let silenced = silencing && playerItem != nil && startAttempt.pending?.isActivating != true
     if silenced { silenceSkippedSong() }
     let silencedLoad = loadGeneration
 
     // Capture the playback context before the queue is replaced. Until a song
     // was heard out, the session continues from the one that just ended.
     let lastPlayedId = lastPlayed.id
-    let accepted = self.lastAcceptedSong
+    let accepted = self.session.lastAccepted
     let seedId = accepted?.id ?? lastPlayedId ?? ""
     let seed = SmartPlaybackService.Seed(
       artist: accepted?.artist ?? lastPlayed.artistName ?? "",
       albumId: accepted?.albumId ?? lastPlayed.albumId ?? "")
-    let sessionGenres = self.anchorGenres
-    let sessionMinutes = self.sessionStartedAt.map { Date().timeIntervalSince($0) / 60 } ?? 0
+    let sessionGenres = self.session.anchorGenres
+    let sessionMinutes = self.session.startedAt.map { Date().timeIntervalSince($0) / 60 } ?? 0
     let queueIdList = self.queue.compactMap { $0.id }
     let queueIds = Set(queueIdList)
     // The mix must not start playing behind the user's back.
-    continuationGeneration = playGeneration
+    continuation.generation = playGeneration
 
     Task { [weak self, environment] in
       // A session without an anchor yet keeps to the seed's genres.
@@ -168,12 +170,12 @@ extension PlayerViewModel {
 
       await MainActor.run { [weak self] in
         guard let self = self else { return }
-        self.isAutoContinuing = false
+        self.continuation.isBuilding = false
         defer { self.noteIfStranded(after: "keep playing") }
 
         switch Self.continuation(
           sameSong: self.isCurrentTrack(lastPlayedId),
-          sameStart: self.playGeneration == self.continuationGeneration,
+          sameStart: self.playGeneration == self.continuation.generation,
           sameQueue: self.queue.compactMap({ $0.id }) == queueIdList,
           keepPlaying: self.environment.keepPlaying(),
           hasNext: self.queue.indices.contains(self.activeQueueIdx + 1), isEmpty: songs.isEmpty)
@@ -220,7 +222,7 @@ extension PlayerViewModel {
   /// continuation loading until the build ends; each of its ends clears that
   /// or puts a song in place that loads anew.
   private func silenceSkippedSong() {
-    loadWatchdog?.cancel()
+    attached?.loadWatchdog?.cancel()
     cancelStall()
     player?.pause()
     isMediaFailed = false

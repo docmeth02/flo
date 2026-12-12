@@ -36,14 +36,14 @@ extension PlayerViewModel {
 
         // Part of the output setup that interrupted the start, the speaker
         // giving way to the headphones included. Headphones taken off end it.
-        if self.settleWork != nil, reason != .oldDeviceUnavailable {
+        if self.startAttempt.settleWork != nil, reason != .oldDeviceUnavailable {
           self.armSettle()
           return
         }
         guard reason == .oldDeviceUnavailable else { return }
         // Headphones lost during a call: its end must not restart music
         // nobody hears.
-        self.resumeAfterInterruption = false
+        self.startAttempt.resumeAfterInterruption = false
         guard self.isPlaying else { return }
         self.pause()
       }
@@ -60,9 +60,9 @@ extension PlayerViewModel {
 
   /// (Re)starts the wait for the output setup to go quiet.
   func armSettle() {
-    settleWork?.cancel()
+    startAttempt.settleWork?.cancel()
     let work = DispatchWorkItem { [weak self] in self?.resumeAfterSettle() }
-    settleWork = work
+    startAttempt.settleWork = work
     DispatchQueue.main.asyncAfter(deadline: .now() + environment.settleDelay, execute: work)
   }
 
@@ -71,62 +71,57 @@ extension PlayerViewModel {
   /// still under way. Without an output it waits another round, as often as
   /// it may resume, then shows Play.
   func resumeAfterSettle() {
-    settleWork = nil
+    startAttempt.settleWork = nil
     // An activation still under way answers first; a second one on top of it
     // would discard it. Not logged: the wait can last as long as the device
     // list is up.
-    if pendingStart?.isActivating == true, resumeAfterInterruption {
+    if startAttempt.pending?.isActivating == true, startAttempt.resumeAfterInterruption {
       armSettle()
       return
     }
     RequestLog.shared.note(
-      "audio settled resume=\(resumeAfterInterruption) playing=\(isPlaying)"
+      "audio settled resume=\(startAttempt.resumeAfterInterruption) playing=\(isPlaying)"
         + " outputs=\(self.routeOutputs)")
-    guard resumeAfterInterruption, let start = pendingStart,
+    guard startAttempt.resumeAfterInterruption, let start = startAttempt.pending,
       isPlaying || start.interruptedWhileActivating, player?.timeControlStatus != .playing
     else { return }
     guard start.resumes < Self.maxSettleResumes else {
       pause()
       // Like the cap in .began: a real interruption's end may still resume it.
-      resumeAfterInterruption = true
+      startAttempt.resumeAfterInterruption = true
       return
     }
-    pendingStart?.resumes += 1
+    startAttempt.pending?.resumes += 1
     guard hasOutput else {
       armSettle()
       return
     }
     // play() begins a fresh start; this one carries on with its count and
     // its interruption, only its activation is new.
-    let carried = pendingStart
+    let carried = startAttempt.pending
     play()
-    pendingStart = carried
-    pendingStart?.isActivating = true
+    startAttempt.pending = carried
+    startAttempt.pending?.isActivating = true
   }
 
   /// A pause, or a logout, ends a start and anything waiting to resume it.
   func endStart() {
     finishStartWatch(.silent("start ended"))
-    pendingStart = nil
-    cancelSettle()
-    resumeAfterInterruption = false
-  }
-
-  func cancelSettle() {
-    settleWork?.cancel()
-    settleWork = nil
+    startAttempt.pending = nil
+    startAttempt.cancelSettle()
+    startAttempt.resumeAfterInterruption = false
   }
 
   /// Counts what a start has played; once it was heard, interruptions are
   /// treated as calls again.
   func countStartPlayed(_ step: Double) {
-    guard pendingStart != nil else { return }
-    pendingStart?.played += step
-    guard let start = pendingStart, start.played >= Self.startHeardAfter, hasOutput
+    guard startAttempt.pending != nil else { return }
+    startAttempt.pending?.played += step
+    guard let start = startAttempt.pending, start.played >= Self.startHeardAfter, hasOutput
     else { return }
     RequestLog.shared.note(
       "audio start heard resumes=\(start.resumes) outputs=\(self.routeOutputs)")
-    pendingStart = nil
+    startAttempt.pending = nil
   }
 
   /// Whether an interruption leaves a start under way alone. On the watch the
@@ -168,17 +163,17 @@ extension PlayerViewModel {
     let session = AVAudioSession.sharedInstance()
     RequestLog.shared.note(
       "audio interruption began reason=\(reason) options=\(options) playing=\(isPlaying)"
-        + " start=\(pendingStart.map { "\($0.resumes)" } ?? "none") outputs=\(self.routeOutputs)"
+        + " start=\(startAttempt.pending.map { "\($0.resumes)" } ?? "none") outputs=\(self.routeOutputs)"
         + " otherAudio=\(session.isOtherAudioPlaying)"
         + " silenceHint=\(session.secondaryAudioShouldBeSilencedHint)")
     // The system already paused the player; the start stays wanted.
     if Self.keepsStart(
-      pendingStart, isPlaying: isPlaying,
+      startAttempt.pending, isPlaying: isPlaying,
       platformKeeps: environment.keepsStartThroughInterruptions)
     {
-      if !isPlaying { pendingStart?.interruptedWhileActivating = true }
-      loadWatchdog?.cancel()
-      resumeAfterInterruption = true
+      if !isPlaying { startAttempt.pending?.interruptedWhileActivating = true }
+      attached?.loadWatchdog?.cancel()
+      startAttempt.resumeAfterInterruption = true
       armSettle()
       return
     }
@@ -186,16 +181,17 @@ extension PlayerViewModel {
     // playback during the call.
     let wasPlaying = isPlaying
     pause()
-    resumeAfterInterruption = wasPlaying
+    startAttempt.resumeAfterInterruption = wasPlaying
   }
 
   /// The interruption ended; `shouldResume` is the system's word on whether
   /// what it interrupted may play on.
   func interruptionEnded(shouldResume: Bool) {
-    RequestLog.shared.note("audio interruption ended resume=\(resumeAfterInterruption)")
+    RequestLog.shared.note(
+      "audio interruption ended resume=\(startAttempt.resumeAfterInterruption)")
     // Music the user had paused before the call stays paused.
-    let wasPlaying = self.resumeAfterInterruption
-    self.resumeAfterInterruption = false
+    let wasPlaying = self.startAttempt.resumeAfterInterruption
+    self.startAttempt.resumeAfterInterruption = false
     if wasPlaying, shouldResume {
       self.play()
       return
@@ -203,7 +199,7 @@ extension PlayerViewModel {
     // A start kept through the interruption stays paused when its end asks
     // not to resume, one kept while still activating too.
     if (isPlaying && player?.timeControlStatus != .playing)
-      || (wasPlaying && pendingStart?.isActivating == true)
+      || (wasPlaying && startAttempt.pending?.isActivating == true)
     {
       pause()
     }
