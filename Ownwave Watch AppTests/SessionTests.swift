@@ -20,6 +20,17 @@ final class SessionTests: XCTestCase {
     XCTAssertEqual(ran, [1, 2, 3, 4, 1, 2, 3, 4])
   }
 
+  /// A window that closes takes its action with it.
+  func testARemovedRegistrationRunsNoMore() {
+    let center = NotificationCenter()
+    var ran = 0
+    let registration = SessionEvents.onLogout(in: center) { ran += 1 }
+    SessionEvents.loggedOut(in: center)
+    SessionEvents.remove(registration, in: center)
+    SessionEvents.loggedOut(in: center)
+    XCTAssertEqual(ran, 1)
+  }
+
   func testLoginActionsRunWithinTheLoginInTheOrderRegistered() {
     let center = NotificationCenter()
     var ran: [Int] = []

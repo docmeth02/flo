@@ -96,8 +96,15 @@ final class SceneModel: ObservableObject {
   private var player: PlayerViewModel { app.player }
   private var toastDismissal: Task<Void, Never>?
 
+  // Ends with the window.
+  private var logout: NSObjectProtocol?
+
   init() {
-    SessionEvents.onLogout { [weak self] in self?.signedOut() }
+    logout = SessionEvents.onLogout { [weak self] in self?.signedOut() }
+  }
+
+  deinit {
+    if let logout { SessionEvents.remove(logout) }
   }
 
   /// A logout ends a tour; `tourSeen` is only set at its end, so it starts
