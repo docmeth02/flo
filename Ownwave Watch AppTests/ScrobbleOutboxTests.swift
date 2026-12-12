@@ -607,6 +607,25 @@ final class ScrobbleOutboxTests: XCTestCase {
     XCTAssertEqual(sends.map(\.songId), ["a", "b", "b"])
   }
 
+  /// The receipts and the marks as build 58 wrote them: a receipt that no
+  /// longer reads sends its listen again, a mark that does not sends one the
+  /// server may hold without looking for it.
+  func testReceiptsAndMarksOfBuild58StillRead() throws {
+    let folder = receiptsURL.deletingLastPathComponent()
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try Data(#"[{"row":"x-coredata:\/\/S\/ScrobbleEntity\/p1"}]"#.utf8).write(to: receiptsURL)
+    try Data(#"["x-coredata:\/\/S\/ScrobbleEntity\/p2"]"#.utf8)
+      .write(to: folder.appendingPathComponent("scrobble-unanswered.json"))
+
+    let receipts = ScrobbleReceipts(fileURL: receiptsURL)
+    let delivered = ScrobbleReceipts.Receipt(row: "x-coredata://S/ScrobbleEntity/p1")
+    let inDoubt = ScrobbleReceipts.Receipt(row: "x-coredata://S/ScrobbleEntity/p2")
+    XCTAssertTrue(receipts.contains(delivered))
+    XCTAssertFalse(receipts.isUnanswered(delivered))
+    XCTAssertTrue(receipts.isUnanswered(inDoubt))
+    XCTAssertFalse(receipts.contains(inDoubt))
+  }
+
   func testPermanentFailureDropsAnUnansweredListen() async {
     outbox.enqueue(payload("a"))
     await settle()

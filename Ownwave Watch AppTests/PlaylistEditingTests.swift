@@ -45,6 +45,15 @@ final class PlaylistEditingTests: XCTestCase {
       ["b", "a", "b", "x"])
   }
 
+  /// The file of those orders as build 59 wrote it.
+  func testTheRepeatsFileOfBuild59StillReads() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: url) }
+    try Data(#"{"p":["m1","m2","m1"]}"#.utf8).write(to: url)
+    let file = JSONFile(fileURL: url, label: "test", empty: DownloadStore.repeats.empty)
+    XCTAssertEqual(try file.read(), ["p": ["m1", "m2", "m1"]])
+  }
+
   /// A list the server gave without songs is empty whatever was counted
   /// before.
   func testAnEmptyListSaysNoCount() {

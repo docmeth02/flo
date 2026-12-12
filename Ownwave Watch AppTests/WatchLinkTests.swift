@@ -57,22 +57,132 @@ final class WatchLinkTests: XCTestCase {
     XCTAssertNil(Link.decode(Link.FileInfo.self, from: Link.encode(phone)))
   }
 
-  /// A phone of an older build leaves out the newer fields.
-  func testOlderPhoneStateDecodes() throws {
+  /// The keys a payload travels with, and those of the object or the first
+  /// list entry at `path` in it.
+  private func keys(of value: some Encodable, at path: String...) throws -> Set<String> {
+    let data = try XCTUnwrap(Link.encode(value)["payload"] as? Data)
+    var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    for key in path {
+      let inner = object[key]
+      object = try XCTUnwrap(inner as? [String: Any] ?? (inner as? [[String: Any]])?.first)
+    }
+    return Set(object.keys)
+  }
+
+  /// The other device may run another build: a key renamed here reads there
+  /// as a field left out, or fails the whole payload.
+  func testLinkStatesKeepTheirKeys() throws {
+    let phone = Link.PhoneState(
+      share: true, streamingBitRate: "160", downloadBitRate: "0", keepPlaying: false,
+      downloadOverCellular: true, mixVariety: "balanced", showMixReasons: true, handoff: true,
+      syncQueue: false, syncSmartPlaylists: true, normalizeVolume: true, sending: ["a1": 9])
+    XCTAssertEqual(
+      try keys(of: phone),
+      [
+        "share", "streamingBitRate", "downloadBitRate", "keepPlaying", "downloadOverCellular",
+        "mixVariety", "showMixReasons", "handoff", "syncQueue", "syncSmartPlaylists",
+        "normalizeVolume", "sending",
+      ])
+
+    var watch = Link.WatchState()
+    watch.account = .init(user: "u", host: "music.lan", key: "music.lan|id")
+    watch.collections = [.init(id: "a1", name: "Album", songs: 9, kbps: 192, downloading: 3)]
+    watch.handoff = true
+    XCTAssertEqual(
+      try keys(of: watch),
+      [
+        "account", "downloadBitRate", "collections", "incoming", "musicBytes", "freeBytes",
+        "handoff",
+      ])
+    XCTAssertEqual(try keys(of: watch, at: "account"), ["user", "host", "key"])
+    XCTAssertEqual(
+      try keys(of: watch, at: "collections"), ["id", "name", "songs", "kbps", "downloading"])
+
+    let info = Link.FileInfo(
+      kind: .song, accountKey: "music.lan|id", collectionId: "a1", songCount: 9,
+      album: Album(id: "a1", name: "Album"), song: .fixture("s1"), suffix: "mp3", kbps: 192)
+    XCTAssertEqual(
+      try keys(of: info),
+      ["kind", "accountKey", "collectionId", "songCount", "album", "song", "suffix", "kbps"])
+  }
+
+  /// A phone of an older build leaves out every field added since the link's
+  /// first one, and the watch reads each as not said.
+  func testAnOlderPhoneLeavesEveryNewerFieldOut() throws {
     let older = #"""
       {"share":true,"streamingBitRate":"192","downloadBitRate":"0","keepPlaying":true,
       "sending":{"a1":3}}
       """#
     let phone = try XCTUnwrap(
       Link.decode(Link.PhoneState.self, from: ["payload": Data(older.utf8)]))
-    XCTAssertNil(phone.showMixReasons)
+    XCTAssertEqual(
+      phone,
+      Link.PhoneState(
+        share: true, streamingBitRate: "192", downloadBitRate: "0", keepPlaying: true,
+        sending: ["a1": 3]))
+    XCTAssertNil(phone.downloadOverCellular)
     XCTAssertNil(phone.mixVariety)
+    XCTAssertNil(phone.showMixReasons)
+    XCTAssertNil(phone.handoff)
+    XCTAssertNil(phone.syncQueue)
+    XCTAssertNil(phone.syncSmartPlaylists)
     XCTAssertNil(phone.normalizeVolume)
-    XCTAssertEqual(phone.sending, ["a1": 3])
 
     var newer = phone
     newer.showMixReasons = false
     newer.normalizeVolume = true
     XCTAssertEqual(Link.decode(Link.PhoneState.self, from: Link.encode(newer)), newer)
+  }
+
+  /// A watch of an older build says nothing of handoffs or of its own
+  /// downloads; signed out it names no account, and an album whose songs
+  /// came at different bitrates names none.
+  func testAnOlderWatchLeavesEveryNewerFieldOut() throws {
+    let older = #"""
+      {"account":{"user":"u","host":"music.lan","key":"music.lan|id"},"downloadBitRate":"192",
+      "collections":[{"id":"a1","name":"Album","songs":9,"kbps":192},
+        {"id":"a2","name":"Mixed","songs":2}],
+      "incoming":{"a3":3},"musicBytes":1000,"freeBytes":2000}
+      """#
+    let watch = try XCTUnwrap(
+      Link.decode(Link.WatchState.self, from: ["payload": Data(older.utf8)]))
+    var expected = Link.WatchState()
+    expected.account = .init(user: "u", host: "music.lan", key: "music.lan|id")
+    expected.collections = [
+      .init(id: "a1", name: "Album", songs: 9, kbps: 192),
+      .init(id: "a2", name: "Mixed", songs: 2, kbps: nil),
+    ]
+    expected.incoming = ["a3": 3]
+    expected.musicBytes = 1000
+    expected.freeBytes = 2000
+    XCTAssertEqual(watch, expected)
+    XCTAssertNil(watch.handoff)
+    XCTAssertEqual(watch.collections.map(\.downloading), [nil, nil])
+
+    let signedOut = #"""
+      {"downloadBitRate":"192","collections":[],"incoming":{},"musicBytes":0,"freeBytes":0}
+      """#
+    XCTAssertEqual(
+      Link.decode(Link.WatchState.self, from: ["payload": Data(signedOut.utf8)]),
+      Link.WatchState())
+  }
+
+  /// A cover from a phone of an older build: no song, and an album from
+  /// before albums said when they were added or stood in for playlists.
+  func testAnOlderPhonesFileStillReads() throws {
+    let older = #"""
+      {"kind":"cover","accountKey":"music.lan|id","collectionId":"a1","songCount":9,
+      "album":{"id":"a1","name":"Album","albumArtist":"Artist","artist":"Artist","artistId":"",
+        "albumArtistId":"","songs":[],"genre":"","minYear":0,"explicitStatus":"",
+        "starred":false},
+      "suffix":"png","kbps":0}
+      """#
+    let info = try XCTUnwrap(Link.decode(Link.FileInfo.self, from: ["payload": Data(older.utf8)]))
+    XCTAssertEqual(
+      info,
+      Link.FileInfo(
+        kind: .cover, accountKey: "music.lan|id", collectionId: "a1", songCount: 9,
+        album: Album(id: "a1", name: "Album", albumArtist: "Artist", artist: "Artist"),
+        song: nil, suffix: "png", kbps: 0))
   }
 }

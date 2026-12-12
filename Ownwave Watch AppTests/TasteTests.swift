@@ -200,4 +200,35 @@ final class TasteTests: XCTestCase {
     XCTAssertTrue(RecommendationLog.restore(file.load(), account: "srv|u2").isEmpty)
     XCTAssertTrue(RecommendationLog.restore(nil, account: "srv|u1").isEmpty)
   }
+
+  /// The played mixes as build 59 wrote them, which say why a restored
+  /// queue's songs play.
+  func testSavedMixesOfBuild59StillRead() throws {
+    let saved = try JSONDecoder().decode(
+      RecommendationLog.Saved?.self,
+      from: Data(
+        #"""
+        {"account":"server|me","mixes":[{"at":812000000,"eligible":1131,"exploreShare":0.25,
+          "mode":"playSomething","notes":["note"],
+          "picks":[{"artist":"Artist","reason":"album boosted","scores":"rating=5(album)+.35",
+            "slot":"preferred","songId":"s1","title":"Title",
+            "why":{"kind":"rated","label":"Album rated 5",
+              "note":"From Album, an album you rated 5"}}]}]}
+        """#.utf8))
+    let mix = try XCTUnwrap(RecommendationLog.restore(saved, account: "server|me").first)
+    XCTAssertEqual(mix.at, Date(timeIntervalSinceReferenceDate: 812_000_000))
+    XCTAssertEqual(mix.mode, "playSomething")
+    XCTAssertEqual(mix.eligible, 1131)
+    XCTAssertEqual(mix.exploreShare, 0.25)
+    XCTAssertEqual(mix.notes, ["note"])
+    let pick = try XCTUnwrap(mix.picks.first)
+    XCTAssertEqual(pick.slot, "preferred")
+    XCTAssertEqual(pick.songId, "s1")
+    XCTAssertEqual(pick.title, "Title")
+    XCTAssertEqual(pick.artist, "Artist")
+    XCTAssertEqual(
+      pick.why, MixReason.make(.init(rating: 5, ratingSource: .album, album: "Album")))
+    XCTAssertEqual(pick.reason, "album boosted")
+    XCTAssertEqual(pick.scores, "rating=5(album)+.35")
+  }
 }

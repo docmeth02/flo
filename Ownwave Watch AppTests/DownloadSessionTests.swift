@@ -98,6 +98,67 @@ final class DownloadSessionTests: XCTestCase {
     XCTAssertEqual(try store.read(), [])
   }
 
+  /// The job file as build 59 wrote it, a failed playlist song with every
+  /// field and an album song with the fewest. A file that no longer reads
+  /// leaves the transfers alone, and the next download starts the list over.
+  func testJobFileOfBuild59StillReads() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let store = JSONFile<[DownloadJob]>.jobs(
+      at: directory.appendingPathComponent("jobs.json"), label: "download jobs")
+    try Data(
+      #"""
+      [{"attempts":2,"collectionId":"pl","collectionName":"Mix","failed":true,"id":"pl:m1",
+        "isPlaylist":true,"kbps":192,"playlistIndex":4,"retryAt":812000000,
+        "song":{"album":"Album","albumArtistId":"ar2","albumId":"a1","artist":"Artist",
+          "artistId":"ar1","bitRate":900,"discNumber":1,"duration":201.5,
+          "explicitStatus":"explicit","genre":"Metal","genres":[{"name":"Metal"},{"name":"J-Pop"}],
+          "id":"s1","mediaFileId":"m1","playCount":7,"rating":5,"rgTrackGain":-10.4,
+          "sampleRate":44100,"starred":true,"starredAt":"2026-01-02T03:04:05Z","suffix":"flac",
+          "title":"Title","trackNumber":2,"year":2014},
+        "startedAt":811999000.5,"suffix":"mp3"},
+       {"attempts":0,"collectionId":"a1","collectionName":"Album","failed":false,"id":"a1:s2",
+        "isPlaylist":false,"kbps":0,"playlistIndex":-1,
+        "song":{"album":"Album","albumId":"a1","artist":"Artist","bitRate":320,"discNumber":1,
+          "duration":180,"explicitStatus":"","id":"s2","mediaFileId":"","sampleRate":44100,
+          "starred":false,"suffix":"mp3","title":"Other","trackNumber":3},
+        "suffix":"mp3"}]
+      """#.utf8
+    ).write(to: store.fileURL)
+
+    var tagged = Song(
+      id: "s1", title: "Title", albumId: "a1", albumName: "Album", artist: "Artist",
+      trackNumber: 2, discNumber: 1, bitRate: 900, sampleRate: 44100, suffix: "flac",
+      duration: 201.5, mediaFileId: "m1", explicitStatus: .explicit)
+    tagged.starred = true
+    tagged.genre = "Metal"
+    tagged.genres = ["Metal", "J-Pop"]
+    tagged.year = 2014
+    tagged.playCount = 7
+    tagged.rating = 5
+    tagged.starredAt = "2026-01-02T03:04:05Z"
+    tagged.artistId = "ar1"
+    tagged.albumArtistId = "ar2"
+    tagged.trackGain = -10.4
+    let plain = Song(
+      id: "s2", title: "Other", albumId: "a1", albumName: "Album", artist: "Artist",
+      trackNumber: 3, discNumber: 1, bitRate: 320, sampleRate: 44100, suffix: "mp3",
+      duration: 180, mediaFileId: "")
+    XCTAssertEqual(
+      try store.read(),
+      [
+        DownloadJob(
+          id: "pl:m1", collectionId: "pl", collectionName: "Mix", isPlaylist: true,
+          playlistIndex: 4, song: tagged, suffix: "mp3", kbps: 192, attempts: 2, failed: true,
+          retryAt: Date(timeIntervalSinceReferenceDate: 812_000_000),
+          startedAt: Date(timeIntervalSinceReferenceDate: 811_999_000.5)),
+        DownloadJob(
+          id: "a1:s2", collectionId: "a1", collectionName: "Album", isPlaylist: false,
+          playlistIndex: -1, song: plain, suffix: "mp3", kbps: 0),
+      ])
+  }
+
   func testBackgroundEventsCompleteOnce() {
     let events = BackgroundEventCompletions()
     var completed = 0

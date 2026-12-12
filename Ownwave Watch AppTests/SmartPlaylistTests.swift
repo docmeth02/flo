@@ -216,16 +216,6 @@ final class SmartRulesTests: XCTestCase {
     let cached = try JSONDecoder().decode([Playlist].self, from: JSONEncoder().encode(lists))
     XCTAssertEqual(cached, lists)
   }
-
-  /// A phone from before smart playlists says nothing of their sync.
-  func testAnOlderPhoneSaysNothingOfTheSyncSetting() throws {
-    let old = try JSONDecoder().decode(
-      Link.PhoneState.self,
-      from: Data(
-        #"{"share": true, "streamingBitRate": "192", "downloadBitRate": "192", "keepPlaying": true, "sending": {}}"#
-          .utf8))
-    XCTAssertNil(old.syncSmartPlaylists)
-  }
 }
 
 @MainActor final class PlaylistSyncTests: XCTestCase {
@@ -546,6 +536,38 @@ final class SmartRulesTests: XCTestCase {
     relaunched.settleAll()
     XCTAssertEqual(world.stored["p"], ["b"])
     XCTAssertFalse(makeSync().isPending("p"))
+  }
+
+  /// The state file as build 59 wrote it, and as build 57 did before a run
+  /// kept when it was last tried. A file that no longer reads blocks every
+  /// update and removal.
+  func testStateFilesOfEarlierBuildsStillRead() throws {
+    let url = folder.appendingPathComponent("playlist-sync.json")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let file = JSONFile(fileURL: url, label: "test", empty: PlaylistSync.State())
+    var account = PlaylistSync.State.Account(
+      enrolled: ["p", "q"], checkedAt: Date(timeIntervalSinceReferenceDate: 812_000_000),
+      triedAt: Date(timeIntervalSinceReferenceDate: 812_003_600),
+      targets: ["p": ["m1", "m2", "m1"]])
+
+    try Data(
+      #"""
+      {"accounts":{"server|me":{"checkedAt":812000000,"enrolled":["p","q"],
+        "targets":{"p":["m1","m2","m1"]},"triedAt":812003600}}}
+      """#.utf8
+    ).write(to: url)
+    XCTAssertEqual(try file.read(), PlaylistSync.State(accounts: ["server|me": account]))
+    XCTAssertTrue(makeSync().isPending("p"))
+
+    try Data(
+      #"""
+      {"accounts":{"server|me":{"checkedAt":812000000,"enrolled":["p","q"],
+        "targets":{"p":["m1","m2","m1"]}}}}
+      """#.utf8
+    ).write(to: url)
+    account.triedAt = nil
+    XCTAssertEqual(try file.read(), PlaylistSync.State(accounts: ["server|me": account]))
+    XCTAssertTrue(makeSync().isPending("p"))
   }
 
   /// A target that could not be kept on disk would be lost by a relaunch,
