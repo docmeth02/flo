@@ -18,13 +18,12 @@ struct PlaylistView: View {
   @Environment(\.scenePhase) private var scenePhase
 
   @StateObject private var loader = CollectionSongs()
-  /// The media ids of its songs on the device; nil while it has no
-  /// download here.
-  @State private var stored: Set<String>?
+  /// What the device holds of it, for the download control too.
+  @State private var stored = CollectionDownload.Stored()
 
   /// As the server lists it now, so a rename or a rules edit shows here.
   private var current: Playlist {
-    albumViewModel.playlists.first { $0.id == playlist.id } ?? playlist
+    albumViewModel.current(playlist)
   }
 
   /// The playlist with the songs shown, for downloading and the menu.
@@ -101,7 +100,7 @@ struct PlaylistView: View {
       #endif
     }
     // Saved again here or elsewhere: its songs may differ.
-    .onChange(of: current.songsStamp) { loader.refresh() }
+    .onChange(of: albumViewModel.songsStamp(of: current)) { loader.refresh() }
     // Back in front: a change made elsewhere meanwhile shows.
     .onChange(of: scenePhase) {
       guard $1 == .active else { return }
@@ -146,7 +145,7 @@ struct PlaylistView: View {
   /// here; a note for a download whose playlist the server no longer has.
   /// Nothing, and no room taken, for any other playlist.
   @ViewBuilder private func details(_ current: Playlist, top: CGFloat) -> some View {
-    let isKeptDownload = isGone && stored != nil
+    let isKeptDownload = isGone && stored.hasRecord
     let note = current.editNote
     if current.isSmart || note != nil || isKeptDownload {
       let alignment: TextAlignment = isWide ? .leading : .center
@@ -171,7 +170,8 @@ struct PlaylistView: View {
   /// The download control's note says "Updating" while an update's songs
   /// arrive.
   private func actions(isUpdating: Bool) -> some View {
-    CollectionActions(playlist: loaded, isUpdating: isUpdating, reload: loader.reload)
+    CollectionActions(
+      playlist: loaded, stored: stored, isUpdating: isUpdating, reload: loader.reload)
   }
 
   // MARK: - Update
@@ -181,7 +181,7 @@ struct PlaylistView: View {
   private func notice(_ current: Playlist) -> PlaylistSync.Notice? {
     sync.notice(
       for: playlist.id, isSmart: current.isSmart, listed: loader.isListed ? loader.songs : nil,
-      here: download ?? [], status: downloads.status(collectionId: playlist.id))
+      here: download, status: downloads.status(collectionId: playlist.id))
   }
 
   /// "3 new · 2 removed", or "3 new · 2 no longer match" for a smart
@@ -257,26 +257,24 @@ struct PlaylistView: View {
 
   // MARK: - Download
 
-  /// Its download as the screen compares it with the list.
-  private var download: Set<String>? {
+  /// Its download as the screen compares it with the list: the songs here
+  /// under its record, which an update follows; none without it.
+  private var download: Set<String> {
     #if DEBUG
       if let debug = Self.debugDownload(of: loader.songs) { return debug }
     #endif
-    return stored
+    return stored.hasRecord ? stored.ids : []
   }
 
   private func refreshDownload() {
-    let id = playlist.id
-    stored =
-      DownloadStore.hasRecord(collectionId: id)
-      ? DownloadStore.storedMediaFileIds(collectionId: id) : nil
+    stored = CollectionDownload.Stored(collectionId: playlist.id)
     leaveIfGone()
   }
 
   /// A playlist deleted on the server leaves its screen, unless its download
   /// stays here.
   private func leaveIfGone() {
-    if isGone, stored == nil { dismiss() }
+    if isGone, !stored.hasRecord { dismiss() }
   }
 }
 

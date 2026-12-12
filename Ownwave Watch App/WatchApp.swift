@@ -33,13 +33,22 @@ struct OwnwaveWatchApp: App {
   @WKApplicationDelegateAdaptor private var appDelegate: AppDelegate
 
   init() {
+    #if DEBUG
+      // As the host of a test run the app would warm up, import and sync
+      // beside the tests, which share its singletons and notifications.
+      guard !AppLaunch.hostsTests else { return }
+    #endif
     AppLaunch.warmUp()
     PhoneLink.shared.activate()
   }
 
   var body: some Scene {
     WindowGroup {
-      WatchContentView()
+      #if DEBUG
+        if !AppLaunch.hostsTests { WatchContentView() }
+      #else
+        WatchContentView()
+      #endif
     }
   }
 }

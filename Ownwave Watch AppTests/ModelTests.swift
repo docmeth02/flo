@@ -143,6 +143,47 @@ final class ModelTests: XCTestCase {
     XCTAssertTrue(bytes.contains(524_288_000))
   }
 
+  /// Over its limit the cache drops the copies played longest ago until the
+  /// rest fits, and never the copy of the song playing.
+  func testTheCacheDropsItsOldestCopiesButNotTheSongPlaying() {
+    let copies: [(mediaFileId: String?, size: Int64)] = [
+      ("a", 40), ("b", 30), ("c", 20), ("d", 10),
+    ]
+    XCTAssertNil(StreamCacheManager.victims(copies, limit: 100, playing: nil))
+    XCTAssertEqual(StreamCacheManager.victims(copies, limit: 60, playing: nil), [0])
+    XCTAssertEqual(StreamCacheManager.victims(copies, limit: 25, playing: nil), [0, 1, 2])
+    // The oldest plays: the next ones go in its place.
+    XCTAssertEqual(StreamCacheManager.victims(copies, limit: 60, playing: "a"), [1, 2])
+    // Every copy of it is spared, and a limit it breaks alone stays broken.
+    XCTAssertEqual(StreamCacheManager.victims([("a", 40), ("a", 30)], limit: 10, playing: "a"), [])
+    XCTAssertNil(StreamCacheManager.victims([], limit: 10, playing: nil))
+  }
+
+  /// A copy cached at another bitrate plays only while nothing can stream.
+  func testACopyAtAnotherBitratePlaysOnlyWithoutAStream() {
+    func uses(_ canReachServer: Bool, _ bitRate: String?) -> Bool {
+      StreamCacheManager.usesAnyBitrate(canReachServer: canReachServer, streamingBitRate: bitRate)
+    }
+    XCTAssertFalse(uses(true, "192"))
+    XCTAssertTrue(uses(false, "192"))
+    // Streaming is off on this network.
+    XCTAssertTrue(uses(true, nil))
+    XCTAssertTrue(uses(false, nil))
+  }
+
+  /// A cached copy is named by its record's key; a download is none.
+  func testOnlyAFileInTheCacheFolderNamesACacheRecord() {
+    let cache = URL(fileURLWithPath: "/caches/StreamCache", isDirectory: true)
+    XCTAssertEqual(
+      StreamCacheManager.recordKey(of: cache.appendingPathComponent("m1_192.mp3"), in: cache),
+      "m1_192")
+    XCTAssertNil(
+      StreamCacheManager.recordKey(
+        of: URL(fileURLWithPath: "/documents/Media/al/m1.mp3"), in: cache))
+    XCTAssertNil(
+      StreamCacheManager.recordKey(of: cache.appendingPathComponent("sub/m1_192.mp3"), in: cache))
+  }
+
   /// Go to Album and Go to Artist lead anywhere but the screen they are on;
   /// an album names its own artist, a compilation's track artist only
   /// without one.

@@ -42,7 +42,7 @@ struct WatchDownloadsView: View {
     // An album being downloaded shows up here with its first song.
     .onReceive(downloads.downloadFinished) { id in
       if albumViewModel.downloadedAlbums.contains(where: { $0.id == id }) {
-        songCounts[id] = DownloadStore.downloadedMediaFileIds(collectionId: id).count
+        songCounts[id] = DownloadStore.storedMediaFileIds(collectionId: id).count
       } else {
         albumViewModel.fetchDownloadedAlbums()
       }
@@ -51,7 +51,7 @@ struct WatchDownloadsView: View {
     .onReceive(downloads.downloadsRemoved) { storageChanges += 1 }
     // An update took songs that left a playlist out of its download.
     .onReceive(downloads.songsRemoved) { id in
-      songCounts[id] = DownloadStore.downloadedMediaFileIds(collectionId: id).count
+      songCounts[id] = DownloadStore.storedMediaFileIds(collectionId: id).count
     }
   }
 
@@ -77,7 +77,7 @@ struct WatchDownloadsView: View {
       if !albums.isEmpty {
         Section {
           ForEach(Array(albums.enumerated()), id: \.element.id) { index, album in
-            let playlist = playlist(of: album)
+            let playlist = albumViewModel.playlist(ofDownload: album)
             NavigationLink {
               // As a playlist where the library knows it, so it offers its
               // Update.
@@ -118,13 +118,6 @@ struct WatchDownloadsView: View {
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("Downloads \(storage.downloads.fileSize), \(storage.free.fileSize) free")
-  }
-
-  /// The library's playlist a downloaded playlist is, from the cached list
-  /// offline too.
-  private func playlist(of album: Album) -> Playlist? {
-    guard album.isPlaylist else { return nil }
-    return albumViewModel.playlists.first { $0.id == album.id }
   }
 
   private func albumRow(_ album: Album, playlist: Playlist?) -> some View {

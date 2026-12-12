@@ -13,7 +13,6 @@ struct SongPicker: View {
 
   @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var albums: AlbumViewModel
-  @ObservedObject private var connectivity = ConnectivityMonitor.shared
   @Environment(\.palette) private var palette
   // Not private: the debug launch hook types a query and taps a result.
   @State var query = ""
@@ -39,6 +38,7 @@ struct SongPicker: View {
     let songs: [Song]?
   }
 
+  /// The songs the draft holds, by id: made once for all rows of a search.
   private var held: Set<String> { Set(draft.map(\.song.playbackID)) }
 
   var body: some View {
@@ -80,7 +80,8 @@ struct SongPicker: View {
       guard !Task.isCancelled else { return }
       let (query, albumList) = (query, albums.albums)
       let results = await Task.detached {
-        LibrarySearch.search(query, artists: [], albums: albumList, songs: library, limits: .phone)
+        LibrarySearch.search(
+          query, artists: [], albums: albumList, playlists: [], songs: library, limits: .phone)
       }.value
       guard !Task.isCancelled else { return }
       found = results
@@ -102,7 +103,8 @@ struct SongPicker: View {
       if !found.songs.isEmpty {
         EditorSection("Songs") {
           Platter {
-            ForEach(found.songs) { songRow($0) }
+            let held = held
+            ForEach(found.songs) { songRow($0, isHeld: held.contains($0.playbackID)) }
           }
         }
       }
@@ -127,8 +129,7 @@ struct SongPicker: View {
       .padding(.vertical, 24)
   }
 
-  private func songRow(_ song: Song) -> some View {
-    let isHeld = held.contains(song.playbackID)
+  private func songRow(_ song: Song, isHeld: Bool) -> some View {
     // The album tells two versions of one title apart.
     let subtitle = [song.artist, song.albumName].filter { !$0.isEmpty }.joined(separator: " · ")
     return Button {
@@ -203,11 +204,10 @@ struct SongPicker: View {
         let songs = try await album.tracks()
         guard !Task.isCancelled else { return }
         offer(songs)
-      } catch let empty as Album.NoTracks {
-        scene.show(empty.localizedDescription)
       } catch {
-        guard !Task.isCancelled else { return }
-        scene.show(connectivity.canReachServer ? "Could not load the album" : .notAvailableOffline)
+        // Left meanwhile: nothing to say, but that the album has no songs.
+        guard !Task.isCancelled || error is Album.NoTracks else { return }
+        scene.showFailure("Could not load the album", for: error)
       }
     }
   }

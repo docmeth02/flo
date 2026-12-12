@@ -57,7 +57,6 @@ struct PlaylistEditor: View {
     _loadedIds = State(initialValue: playlist == nil ? [] : nil)
   }
 
-  private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
   private var songIds: [String] { entries.map(\.song.playbackID) }
   private var isChanged: Bool {
     name != (playlist?.name ?? "") || loadedIds.map { $0 != songIds } == true
@@ -67,7 +66,7 @@ struct PlaylistEditor: View {
   private var saveHint: String? {
     if !connectivity.canReachServer { return .notAvailableOffline }
     if loadedIds == nil { return loadFailed ? "Load the songs to save." : "Loading the songs." }
-    if trimmedName.isEmpty { return "Name the playlist to save." }
+    if name.trimmed.isEmpty { return SaveHint.needsName }
     return nil
   }
 
@@ -226,10 +225,10 @@ struct PlaylistEditor: View {
     let songs = entries.map(\.song)
     if let playlist {
       _ = try await albums.save(
-        playlist, name: trimmedName, songs: songIds == loadedIds ? nil : songs)
+        playlist, name: name.trimmed, songs: songIds == loadedIds ? nil : songs)
       scene.closeEditor(editing)
     } else {
-      let created = try await albums.createPlaylist(name: trimmedName, songs: songs)
+      let created = try await albums.createPlaylist(name: name.trimmed, songs: songs)
       // Not over whatever replaced the sheet meanwhile.
       if scene.closeEditor(editing) { opened(created) }
     }

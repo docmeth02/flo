@@ -13,22 +13,19 @@ struct WatchHomeView: View {
 
   @Environment(\.showPlayer) private var showPlayer
   @Environment(\.selectPlayerPage) private var selectPlayerPage
-  @State private var openedAlbum: Album?
-  @State private var openedArtist: Artist?
+  @State private var opened = ItemMenu.Opened()
   @State private var openedPlaylist: Playlist?
   @State private var openedScreen: LibraryScreen?
   @State private var menu: MenuTarget?
   @State private var toast: Toast.Message?
 
   @EnvironmentObject private var radios: RadiosViewModel
-  // The lists pins are looked up in, loaded or cached, read again on every
-  // return so a pin made elsewhere shows up.
-  @State private var albums: [Album] = []
-  @State private var artists: [Artist] = []
-  @State private var playlists: [Playlist] = []
 
+  /// Looked up in the model's lists, loaded or cached.
   private var pinned: [MenuTarget] {
-    pinStore.targets(albums: albums, artists: artists, playlists: playlists, radios: radios.radios)
+    pinStore.targets(
+      albums: albumViewModel.albums, artists: albumViewModel.artists,
+      playlists: albumViewModel.playlists, radios: radios.radios)
   }
 
   var body: some View {
@@ -62,7 +59,7 @@ struct WatchHomeView: View {
               tile: .cover(albumId: album.id), title: album.name, subtitle: album.albumArtist,
               tileSize: WatchLayout.smallThumbnail
             )
-            .holdable(onTap: { openedAlbum = album }, onHold: { menu = .album(album) })
+            .holdable(onTap: { opened.album = album }, onHold: { menu = .album(album) })
             .joinedRow(RowPosition(index: index, count: recent.count))
           }
         } header: {
@@ -93,11 +90,9 @@ struct WatchHomeView: View {
           url: playerViewModel.coverArt, height: 190)
       }
     }
-    .navigationDestination(item: $openedAlbum) { WatchAlbumDetailView(album: $0) }
-    .navigationDestination(item: $openedArtist) { WatchArtistDetailView(artist: $0) }
     .navigationDestination(item: $openedPlaylist) { WatchPlaylistDetailView(playlist: $0) }
     .navigationDestination(item: $openedScreen) { $0.view }
-    .itemMenu($menu, openedAlbum: $openedAlbum, openedArtist: $openedArtist)
+    .itemMenu($menu, opening: $opened)
     .navigationTitle("")
     // Runs again on every return to Home, so a song just heard shows up, and
     // after a login fills the artist cache Siri and Shortcuts read. Again as
@@ -108,8 +103,7 @@ struct WatchHomeView: View {
         albumViewModel.playlists.isEmpty,
       ]
     ) {
-      guard let lists = await albumViewModel.loadHomeLists() else { return }
-      (albums, artists, playlists) = lists
+      guard await albumViewModel.loadHomeLists() else { return }
       // Stations have no cache; asked once while one is pinned.
       if !pinStore.pinned(.radio).isEmpty, radios.radios.isEmpty,
         ConnectivityMonitor.shared.canReachServer
@@ -117,8 +111,6 @@ struct WatchHomeView: View {
         radios.fetchAllRadios()
       }
     }
-    // A playlist renamed, given other rules or counted again while Home shows.
-    .onChange(of: albumViewModel.playlists) { _, loaded in playlists = loaded }
     .toolbar {
       ToolbarItem(placement: .topBarLeading) {
         Wordmark()
@@ -157,7 +149,7 @@ struct WatchHomeView: View {
         .font(.system(size: 20))
         .foregroundStyle(Dusk.fill)
       VStack(alignment: .leading, spacing: 1) {
-        Text(playerViewModel.isGeneratingMix ? "Building mix…" : "Play Something")
+        Text(playerViewModel.isGeneratingMix ? String.buildingMix : .playSomething)
           .font(.song)
           .lineLimit(1)
           // Whole on 41 and 42 mm too.
@@ -242,8 +234,8 @@ struct WatchHomeView: View {
     .holdable(
       onTap: {
         switch target {
-        case .album(let album): openedAlbum = album
-        case .artist(let artist): openedArtist = artist
+        case .album(let album): opened.album = album
+        case .artist(let artist): opened.artist = artist
         case .playlist(let playlist): openedPlaylist = playlist
         case .radio(let radio): if playerViewModel.playRadioItem(radio: radio) { showPlayer() }
         case .song: break

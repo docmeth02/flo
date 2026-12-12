@@ -12,10 +12,17 @@ import Foundation
 final class RadiosViewModel: ObservableObject {
   @Published private(set) var radios: [Radio] = []
   @Published private(set) var state = ListState()
+  /// What a screen says when the server has no stations.
+  nonisolated static let emptyText = "No radios on the server"
 
   private var loading: Task<Void, Never>?
   /// Bumped by `reset()`, so an answer for the previous account is dropped.
   private var generation = 0
+
+  init() {
+    // The next account must not see this one's stations.
+    SessionEvents.onLogout { [weak self] in self?.reset() }
+  }
 
   /// Asks the server unless it is being asked or answered a moment ago.
   func fetchAllRadios() {
@@ -31,7 +38,7 @@ final class RadiosViewModel: ObservableObject {
   }
 
   /// Forgets the stations, for the next account.
-  func reset() {
+  private func reset() {
     generation += 1
     loading = nil
     radios = []

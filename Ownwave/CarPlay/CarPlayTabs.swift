@@ -56,12 +56,7 @@ extension CarPlayController {
   /// songs, and the stations once one is pinned.
   private func loadHome() async {
     albums.fetch(.starredSongs, maxAge: ListState.reloadAfter)
-    guard let lists = await albums.loadHomeLists() else { return }
-    // The car's rows read the view model, so the cached copies go there
-    // unless a list loaded since.
-    if albums.albums.isEmpty { albums.albums = lists.albums }
-    if albums.artists.isEmpty { albums.artists = lists.artists }
-    if albums.playlists.isEmpty { albums.playlists = lists.playlists }
+    guard await albums.loadHomeLists() else { return }
     if !PinStore.shared.pinned(.radio).isEmpty, ConnectivityMonitor.shared.canReachServer {
       radios.fetchAllRadios()
     }
@@ -119,7 +114,7 @@ extension CarPlayController {
   /// songs can play, and shows playing while a mix plays.
   private func playSomethingRow() -> CPListItem {
     let item = CPListItem(
-      text: "Play Something", detailText: nil,
+      text: .playSomething, detailText: nil,
       image: images.tile("sparkles", .filled, size: CarPlayImages.rowSize))
     item.playingIndicatorLocation = .trailing
     item.handler = { [weak self] _, completion in
@@ -135,8 +130,8 @@ extension CarPlayController {
       .sink { [weak item] building, online in
         item?.setDetailText(
           building
-            ? "Building mix…"
-            : online ? "New mix from your whole taste" : "Offline · from downloaded songs")
+            ? .buildingMix
+            : online ? .playSomethingLine : "Offline · from downloaded songs")
       }
       .store(in: &subscriptions)
     Publishers.CombineLatest3(player.$queue, player.$activeQueueIdx, player.$isPlaying)
@@ -287,7 +282,7 @@ extension CarPlayController {
 
   private func albumsList() -> CPListTemplate {
     libraryList(
-      "Albums", empty: "No albums yet", items: albums.$albums,
+      "Albums", empty: AlbumViewModel.Library.albums.emptyText, items: albums.$albums,
       order: AlbumOrder.storedSort, cover: { .row($1, albumId: $0.id) }
     ) {
       $0.albumRow($1)
@@ -296,14 +291,14 @@ extension CarPlayController {
 
   private func artistsList() -> CPListTemplate {
     libraryList(
-      "Artists", empty: "No artists yet", items: albums.$artists,
+      "Artists", empty: AlbumViewModel.Library.artists.emptyText, items: albums.$artists,
       order: ArtistOrder.storedSort
     ) { $0.artistRow($1) }
   }
 
   private func playlistsList() -> CPListTemplate {
     libraryList(
-      "Playlists", empty: "No playlists yet", items: albums.$playlists,
+      "Playlists", empty: AlbumViewModel.Library.playlists.emptyText, items: albums.$playlists,
       order: PlaylistOrder.storedSort,
       cover: { .row($1, albumId: $0.id, artId: $0.artId) }
     ) {
@@ -312,7 +307,7 @@ extension CarPlayController {
   }
 
   private func radiosList() -> CPListTemplate {
-    libraryList("Radios", empty: "No radios on the server", items: radios.$radios) {
+    libraryList("Radios", empty: RadiosViewModel.emptyText, items: radios.$radios) {
       $0.radioRow($1)
     }
   }
@@ -385,7 +380,7 @@ extension CarPlayController {
 
   private func radioRow(_ radio: Radio) -> CPListItem {
     let item = CPListItem(
-      text: radio.name, detailText: "Internet radio",
+      text: radio.name, detailText: .internetRadio,
       image: images.tile(Glyph.radio, round: true, size: CarPlayImages.rowSize))
     item.handler = { [weak self] _, completion in
       self?.play(radio)
@@ -409,7 +404,7 @@ extension CarPlayController {
 
   func likedTab() -> TabScreen {
     let template = tab(Self.likedTitle, "heart.fill")
-    template.emptyViewTitleVariants = ["No liked songs yet"]
+    template.emptyViewTitleVariants = [AlbumViewModel.Library.starredSongs.emptyText]
     template.emptyViewSubtitleVariants = ["Tap the heart in Now Playing to like a song."]
     let songs = SongListScreen(template: template, controller: self)
     let changes = Publishers.MergeMany(
@@ -560,12 +555,11 @@ extension CarPlayController {
     }
     // A downloaded playlist without its cover file asks for the playlist's
     // cover, not an album's: the listed playlist's, else the server's mosaic.
-    let playlistArt = Dictionary(
-      albums.playlists.map { ($0.id, $0.artId) }, uniquingKeysWith: { first, _ in first })
     images.loadCovers(
       zip(downloaded, albumRows).map { album, row in
         let mosaic = album.isPlaylist ? Playlist.mosaicId(for: album.id) : nil
-        return .row(row, albumId: album.id, artId: playlistArt[album.id] ?? mosaic)
+        return .row(
+          row, albumId: album.id, artId: albums.playlist(ofDownload: album)?.artId ?? mosaic)
       }, size: size)
     rows += albumRows
     return rows.isEmpty ? [] : [CPListSection(items: rows)]
@@ -574,7 +568,7 @@ extension CarPlayController {
   private static func downloadingText(_ collectionId: String) -> String {
     guard case .downloading(let percent) = DownloadSession.shared.status(collectionId: collectionId)
     else { return "Downloading" }
-    return "Downloading · \(percent)%"
+    return .downloading(percent: percent)
   }
 
   // MARK: - Pushed screens
@@ -582,7 +576,7 @@ extension CarPlayController {
   /// A downloaded playlist the library knows opens as that playlist, as on
   /// the phone, so it follows its edits.
   func openAlbum(_ album: Album) {
-    if album.isPlaylist, let playlist = albums.playlists.first(where: { $0.id == album.id }) {
+    if let playlist = albums.playlist(ofDownload: album) {
       return openPlaylist(playlist)
     }
     push(SongListScreen.album(album, controller: self))

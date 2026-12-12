@@ -190,17 +190,28 @@ final class MixRankerTests: XCTestCase {
     XCTAssertEqual(latest, ["s1": late, "s2": early])
   }
 
+  /// Balanced is the mix as it is without a choice; familiar rests a song
+  /// a day and explores less, adventurous rests it a week, explores more
+  /// and picks evenly among what it prefers.
+  func testVarietySetsTheRestAndTheExploreShare() {
+    func preset(_ config: MixRanker.Config) -> [Double] {
+      [config.cooldownHours, config.playSomethingExplore, config.preferredSamplingExponent]
+    }
+    XCTAssertEqual(preset(.init(variety: .balanced)), preset(.init()))
+    XCTAssertEqual(preset(.init(variety: .balanced)), [72, 1.0 / 6, 2])
+    XCTAssertEqual(preset(.init(variety: .familiar)), [24, 0.1, 2])
+    XCTAssertEqual(preset(.init(variety: .adventurous)), [168, 1.0 / 3, 1])
+  }
+
   func testARatingShowsWhoseItIs() throws {
     let id = library()[0].playbackID
     let own = try XCTUnwrap(pick(ratings: [id: .init(stars: 5, source: .song)]))
     let album = try XCTUnwrap(pick(ratings: [id: .init(stars: 5, source: .album)]))
     let artist = try XCTUnwrap(pick(ratings: [id: .init(stars: 5, source: .artist)]))
-    XCTAssertTrue(own.scores.contains("rating=5+.35"), own.scores)
-    XCTAssertTrue(album.scores.contains("rating=5(album)+.35"), album.scores)
-    XCTAssertTrue(artist.scores.contains("rating=5(artist)+.35"), artist.scores)
-    XCTAssertTrue(own.reason.hasPrefix("boosted"), own.reason)
-    XCTAssertTrue(album.reason.hasPrefix("album boosted"), album.reason)
-    XCTAssertTrue(artist.reason.hasPrefix("artist boosted"), artist.reason)
+    XCTAssertEqual([own, album, artist].map(\.why.kind), [.rated, .rated, .rated])
+    XCTAssertEqual(own.why.note, "You rated this 5")
+    XCTAssertEqual(album.why.note, "From Album 0-0, an album you rated 5")
+    XCTAssertEqual(artist.why.note, "From an artist you rated 5")
   }
 
   /// An avoided artist's songs stay out unless their own rating says otherwise

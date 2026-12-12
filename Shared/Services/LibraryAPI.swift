@@ -74,10 +74,12 @@ enum LibraryAPI {
     return (starred.songs, starred.collections)
   }
 
+  /// An album's songs in its track order.
   static func getSongFromAlbum(id: String) async throws -> [Song] {
-    try await ndList(
+    let songs: [Song] = try await ndList(
       API.NDEndpoint.getSong,
       ["_start": 0, "_end": 0, "_order": "ASC", "_sort": "album", "album_id": id])
+    return songs.sorted(by: Song.albumOrder)
   }
 
   static func getAlbum() async throws -> [Album] {
@@ -150,13 +152,11 @@ enum LibraryAPI {
   static func changePlaylist(
     id: String, name: String? = nil, replacing: Int = 0, adding songIds: [String]
   ) async throws {
-    let response: DataResponse<SubsonicEnvelope<BasicResponse>, AFError> =
-      await APIManager.shared.subsonicPost(
-        endpoint: API.SubsonicEndpoint.updatePlaylist,
-        form: PlaylistForm.Change(
-          playlistId: id, name: name, songIndexToRemove: Array(0..<replacing),
-          songIdToAdd: songIds))
-    if let failure = try response.result.get().failure { throw failure }
+    try await APIManager.shared.subsonicPostAction(
+      endpoint: API.SubsonicEndpoint.updatePlaylist,
+      form: PlaylistForm.Change(
+        playlistId: id, name: name, songIndexToRemove: Array(0..<replacing),
+        songIdToAdd: songIds))
   }
 
   static func deletePlaylist(id: String) async throws {

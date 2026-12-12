@@ -32,7 +32,8 @@ struct ArtistAppEntity: AppEntity {
     func entities(matching string: String) async throws -> [ArtistAppEntity] {
       let found =
         LibrarySearch.search(
-          string, artists: await Self.artists(), albums: [], songs: [], limits: .watch)?
+          string, artists: await Self.artists(), albums: [], playlists: [], songs: [],
+          limits: .watch)?
         .artists ?? []
       let spoken = string.trimmingCharacters(in: .whitespacesAndNewlines)
       let exact = found.filter {

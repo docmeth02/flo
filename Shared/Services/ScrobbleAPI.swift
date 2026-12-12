@@ -3,7 +3,6 @@
 //  Ownwave
 //
 
-import Alamofire
 import Foundation
 
 /// A playback state as OpenSubsonic's reportPlayback takes it.
@@ -34,11 +33,9 @@ class ScrobbleAPI {
 
   /// Counts a play of the song heard at `time`.
   func submit(songId: String, time: Date) async throws {
-    let response: DataResponse<SubsonicEnvelope<BasicResponse>, AFError> =
-      await APIManager.shared.subsonicPost(
-        endpoint: API.SubsonicEndpoint.scrobble,
-        form: Submission(id: songId, time: Int64(time.timeIntervalSince1970 * 1000)))
-    if let failure = try response.result.get().failure { throw failure }
+    try await APIManager.shared.subsonicPostAction(
+      endpoint: API.SubsonicEndpoint.scrobble,
+      form: Submission(id: songId, time: Int64(time.timeIntervalSince1970 * 1000)))
   }
 
   /// Tells the server where playback of a song stands, for its now playing

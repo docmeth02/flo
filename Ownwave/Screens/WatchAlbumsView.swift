@@ -92,10 +92,10 @@ struct WatchAlbum: Identifiable {
   /// "Sending · 62%", "Downloading · 40%" or "15 songs", with the bitrate
   /// "15 songs · 192 kbps".
   func subtitle(withBitrate: Bool) -> String {
-    let percent = "\(Int((progress ?? 0) * 100))%"
+    let percent = Int((progress ?? 0) * 100)
     switch state {
-    case .sending: return "Sending · \(percent)"
-    case .downloading: return "Downloading · \(percent)"
+    case .sending: return "Sending · \(percent)%"
+    case .downloading: return .downloading(percent: percent)
     case .onWatch:
       let kbps = withBitrate ? kbps.map { " · \($0) kbps" } ?? "" : ""
       return counted(songs, "song") + kbps

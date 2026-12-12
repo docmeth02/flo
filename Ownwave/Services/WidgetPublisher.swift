@@ -41,7 +41,7 @@ import WidgetKit
     }
     // Without waiting for the debounce: a quit right after a logout must not
     // leave the account in the widgets.
-    AppModel.onLogout {
+    SessionEvents.onLogout {
       WidgetPublisher.shared.generation += 1
       WidgetPublisher.shared.clear()
     }

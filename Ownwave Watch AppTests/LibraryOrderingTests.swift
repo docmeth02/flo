@@ -91,7 +91,9 @@ final class LibraryOrderingTests: XCTestCase {
     let artists = [artist("Love Songs"), artist("Lover")]
     let albums = [album("Love"), album("Glove")]
     let songs = [Song.fixture("s1", title: "love")]
-    let results = LibrarySearch.Results(artists: artists, albums: albums, songs: songs)
+    let results = LibrarySearch.Results(
+      artists: artists, albums: albums, playlists: [Playlist(id: "p", name: "Love")],
+      songs: songs)
     let none: (MenuTarget) -> Bool = { _ in false }
 
     // An exact name wins over a prefix; the album before the song.
@@ -106,7 +108,8 @@ final class LibraryOrderingTests: XCTestCase {
       LibrarySearch.topResult("lov", in: results, isPinned: none)?.id, "artist-Love Songs")
     XCTAssertNil(
       LibrarySearch.topResult(
-        "x", in: LibrarySearch.Results(artists: [], albums: [], songs: []), isPinned: none))
+        "x", in: LibrarySearch.Results(artists: [], albums: [], playlists: [], songs: []),
+        isPinned: none))
 
     let targets = albums.map(MenuTarget.album)
     XCTAssertEqual(
@@ -133,6 +136,23 @@ final class LibraryOrderingTests: XCTestCase {
     playlist.duration = 960
     XCTAssertEqual(playlist.summary, "3 songs · 16 min")
     XCTAssertEqual(Playlist(id: "p", name: "Mix").summary, "Playlist")
+  }
+
+  /// The narrow row's line is the summary, never "0 songs"; a smart
+  /// playlist's is its count alone, after its mark.
+  func testTheNarrowPlaylistRowReadsAsTheSummaryOrASmartCount() {
+    var playlist = Playlist(id: "p", name: "Mix", comment: "For the road")
+    XCTAssertEqual(playlist.rowLine, "For the road")
+    XCTAssertEqual(Playlist(id: "p", name: "Mix").rowLine, "Playlist")
+    XCTAssertNil(playlist.rowMark)
+    playlist.songCount = 3
+    playlist.duration = 960
+    XCTAssertEqual(playlist.rowLine, "3 songs · 16 min")
+    playlist.rules = SmartRules(SmartRules.Tree())
+    XCTAssertEqual(playlist.rowLine, "3 songs")
+    XCTAssertEqual(playlist.rowMark, Glyph.smartPlaylist)
+    playlist.songCount = 0
+    XCTAssertEqual(playlist.rowLine, "Smart playlist")
   }
 
   func testStoredOrderFallsBackToTheInitialOne() {

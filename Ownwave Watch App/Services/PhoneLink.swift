@@ -73,11 +73,9 @@ import WatchKit
       .sink { _ in PhoneLink.shared.publishState() }
     // Files of the old account are dropped from now on. The login change
     // itself is published by WatchContentView.
-    NotificationCenter.default.addObserver(forName: .didLogout, object: nil, queue: .main) { _ in
-      Task { @MainActor in
-        PhoneLink.shared.forgetSends()
-        PhoneLink.shared.handoff.cancel()
-      }
+    SessionEvents.onLogout {
+      PhoneLink.shared.forgetSends()
+      PhoneLink.shared.handoff.cancel()
     }
   }
 
@@ -216,9 +214,8 @@ import WatchKit
   }
 
   private func recountIncoming() {
-    incoming = sending.reduce(into: [:]) { left, album in
-      let here = DownloadStore.storedMediaFileIds(collectionId: album.key).count
-      if album.value > here { left[album.key] = album.value - here }
+    incoming = Link.incoming(sending: sending) {
+      DownloadStore.storedMediaFileIds(collectionId: $0).count
     }
   }
 

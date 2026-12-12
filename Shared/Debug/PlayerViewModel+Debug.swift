@@ -50,9 +50,11 @@
       }
       if let pauseAfter = env["FLO_DEBUG_PAUSE_AFTER"].flatMap(Double.init) {
         Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] timer in
-          guard let self, self.isPlaying, self.secondsListened >= pauseAfter else { return }
+          guard let self, self.isPlaying, self.songProgress.secondsListened >= pauseAfter else {
+            return
+          }
           timer.invalidate()
-          debugLog("pausing after \(self.secondsListened)s")
+          debugLog("pausing after \(self.songProgress.secondsListened)s")
           self.pause()
         }
       }
@@ -86,11 +88,12 @@
         // Posts the failure notification AVPlayer sends for a broken stream,
         // so the real recovery path runs.
         Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] timer in
-          guard let self, self.lastObservedTime >= resumeAt, self.currentSourceIsRemote,
+          guard let self, self.songProgress.lastObservedTime >= resumeAt,
+            self.attached?.isRemote == true,
             let item = self.playerItem
           else { return }
           timer.invalidate()
-          debugLog("simulating stream failure at \(self.lastObservedTime)")
+          debugLog("simulating stream failure at \(self.songProgress.lastObservedTime)")
           NotificationCenter.default.post(
             name: .AVPlayerItemFailedToPlayToEndTime, object: item,
             userInfo: [
@@ -103,12 +106,13 @@
         let after = stall.first.flatMap({ Double($0) })
       {
         DispatchQueue.main.asyncAfter(deadline: .now() + 5 + after) { [weak self] in
-          guard let self, self.isPlaying, self.currentSourceIsRemote, let item = self.playerItem
+          guard let self, self.isPlaying, self.attached?.isRemote == true,
+            let item = self.playerItem
           else {
             debugLog("stall: no remote item playing")
             return
           }
-          debugLog("simulating stall at \(self.lastObservedTime)")
+          debugLog("simulating stall at \(self.songProgress.lastObservedTime)")
           if stall.last == "offline" {
             self.enterConnectionWait(cause: "debug")
           } else {
@@ -119,9 +123,9 @@
 
       if let skipAfter = env["FLO_DEBUG_SKIP_AFTER"].flatMap(Double.init) {
         Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] timer in
-          guard let self, self.secondsListened >= skipAfter else { return }
+          guard let self, self.songProgress.secondsListened >= skipAfter else { return }
           timer.invalidate()
-          debugLog("skipping after \(self.secondsListened)s")
+          debugLog("skipping after \(self.songProgress.secondsListened)s")
           self.nextSong(userInitiated: true)
         }
       }
@@ -158,7 +162,7 @@
         debugLog(
           "queue=\(self.queue.count) idx=\(self.activeQueueIdx) playing=\(self.isPlaying) "
             + "song=\(song.id ?? "") progress=\(String(format: "%.2f", self.progress)) "
-            + "session=\(self.sessionStartedAt.map { "\(Int(-$0.timeIntervalSinceNow))s" } ?? "none")"
+            + "session=\(self.session.startedAt.map { "\(Int(-$0.timeIntervalSinceNow))s" } ?? "none")"
         )
       }
     }

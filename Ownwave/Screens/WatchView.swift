@@ -52,10 +52,7 @@ struct WatchView: View {
     .onChange(of: scene.tour == .send && !suggestions.isEmpty, initial: true) {
       if $1 { withAnimation { position.scrollTo(id: TourStep.send, anchor: .top) } }
     }
-    .onChange(of: shareSettings) {
-      UserDefaultsManager.shareWatchSettings = $1
-      link.updateWatch()
-    }
+    .onChange(of: shareSettings) { UserDefaultsManager.shareWatchSettings = $1 }
     .task {
       albumViewModel.fetchDownloadedAlbums()
       await albumViewModel.loadRecentAlbums()
@@ -133,8 +130,8 @@ struct WatchView: View {
           Text("Playing here")
             .capsLabel()
             .foregroundStyle(palette.accent)
-          Text(song.songName ?? "Unknown").font(.rowTitle.weight(.semibold))
-          Text(song.artistName ?? "Unknown")
+          Text(song.title).font(.rowTitle.weight(.semibold))
+          Text(song.artist)
             .font(.rowSubtitle)
             .foregroundStyle(palette.secondary)
         }

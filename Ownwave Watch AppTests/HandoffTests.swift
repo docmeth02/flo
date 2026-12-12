@@ -44,27 +44,12 @@ final class HandoffTests: XCTestCase {
   }
 
   /// An older build reads a handoff and its answers as nothing, so it
-  /// answers with an empty reply instead of a wrong one; the newer fields of
-  /// the states it leaves out read as nil here.
-  func testOlderBuildsReadHandoffsAsNothing() throws {
+  /// answers with an empty reply instead of a wrong one.
+  func testOlderBuildsReadHandoffsAsNothing() {
     let handoff = Link.Handoff(id: UUID(), accountKey: "k", snapshot: snapshot([entry("a")]))
     XCTAssertNil(Link.decode(OldMessage.self, from: Link.encode(Link.Message.play(handoff))))
     XCTAssertNil(Link.decode(OldReply.self, from: Link.encode(Link.Reply.unavailable)))
     XCTAssertNil(Link.decode(Link.Message.self, from: ["payload": Data(#"{"later":{}}"#.utf8)]))
-
-    let olderWatch = #"""
-      {"downloadBitRate":"192","collections":[],"incoming":{},"musicBytes":0,"freeBytes":0}
-      """#
-    let watch = try XCTUnwrap(
-      Link.decode(Link.WatchState.self, from: ["payload": Data(olderWatch.utf8)]))
-    XCTAssertNil(watch.handoff)
-    let olderPhone = #"""
-      {"share":true,"streamingBitRate":"192","downloadBitRate":"0","keepPlaying":true,"sending":{}}
-      """#
-    let phone = try XCTUnwrap(
-      Link.decode(Link.PhoneState.self, from: ["payload": Data(olderPhone.utf8)]))
-    XCTAssertNil(phone.handoff)
-    XCTAssertNil(phone.syncQueue)
   }
 
   func testReplyMessagesNameTheOtherDevice() {

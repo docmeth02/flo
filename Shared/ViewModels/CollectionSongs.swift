@@ -36,9 +36,13 @@ final class CollectionSongs: ObservableObject {
   /// Counts the loads: one a newer load took over from changes nothing more.
   private var loads = 0
 
+  /// What a song loader's stream yields: the device's songs, then, with
+  /// `isListed`, the server's list.
+  typealias List = (songs: [Song], isListed: Bool)
+
   /// Shows each list `makeStream`'s stream yields. Once loaded the stream is
   /// not made at all, since a song loader asks the server as soon as it is.
-  func load(_ makeStream: () -> AsyncStream<[Song]>) async {
+  func load(_ makeStream: () -> AsyncStream<List>) async {
     guard !isLoaded else { return }
     loads += 1
     askedAt = Date()
@@ -47,18 +51,17 @@ final class CollectionSongs: ObservableObject {
     isRefresh = false
     isLoading = songs.isEmpty
     isUnavailable = false
-    // A song loader's stream gives the device's songs, then the server's.
-    var lists = 0
-    for await songs in makeStream() {
+    var gotServerList = false
+    for await list in makeStream() {
       guard load == loads else { return }
-      lists += 1
       // A refresh keeps what is shown until the server's list is here.
-      if refreshes, lists == 1 { continue }
-      self.songs = songs
-      isListed = lists > 1
+      if refreshes, !list.isListed { continue }
+      gotServerList = list.isListed
+      songs = list.songs
+      isListed = list.isListed
       // Nothing on the device, as after a removed download: the server's
       // list is still on its way.
-      isLoading = songs.isEmpty && lists == 1
+      isLoading = songs.isEmpty && !isListed
     }
     guard load == loads else { return }
     // Cancelled, as by the push of a screen or a reload, it leaves both to
@@ -68,7 +71,7 @@ final class CollectionSongs: ObservableObject {
       isUnavailable = songs.isEmpty && !isListed
     }
     // Cut short before the server's list, the next load is a refresh still.
-    if refreshes, lists < 2, Task.isCancelled { isRefresh = true }
+    if refreshes, !gotServerList, Task.isCancelled { isRefresh = true }
     isLoaded = !Task.isCancelled && !songs.isEmpty
   }
 

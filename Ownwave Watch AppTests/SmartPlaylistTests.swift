@@ -67,6 +67,105 @@ final class SmartRulesTests: XCTestCase {
     XCTAssertEqual(tree.match.depth, 3)
   }
 
+  /// Removing a group's last rule removes the group, and the group over it
+  /// when that held nothing else: an empty one could not be saved.
+  func testAGroupGoesWithItsLastRule() {
+    let last = Rule(.genre, .is, .text("Metal"))
+    let kept = Rule(.artist, .is, .text("A"))
+    let inner = Group(matchesAll: true, [.rule(last)])
+    let middle = Group(matchesAll: false, [.group(inner)])
+    var tree = SmartRules.Tree(match: Group([.rule(kept), .group(middle)]))
+    XCTAssertEqual(tree.match.depth, 3)
+    tree.remove(last.id)
+    XCTAssertEqual(tree.match, Group([.rule(kept)]))
+
+    // A rule beside others leaves its group in place.
+    let other = Rule(.year, .is, .number(1999))
+    let pair = Group(matchesAll: false, [.rule(last), .rule(other)])
+    tree = SmartRules.Tree(match: Group([.rule(kept), .group(pair)]))
+    tree.remove(last.id)
+    XCTAssertEqual(
+      tree.match, Group([.rule(kept), .group(Group(matchesAll: false, [.rule(other)]))]))
+    // A nested group goes as a whole, and an id nothing has changes nothing.
+    tree.remove(pair.id)
+    tree.remove(UUID())
+    XCTAssertEqual(tree.match, Group([.rule(kept)]))
+    // The outermost group stays, also without rules.
+    tree.remove(kept.id)
+    XCTAssertEqual(tree.match, Group())
+  }
+
+  /// A rule or group is found by its id at any depth and changed in place.
+  func testEditsReachTheThirdLayer() {
+    let deep = Rule(.playCount, .is, .number(0))
+    let inner = Group(matchesAll: true, [.rule(deep)])
+    let middle = Group(matchesAll: false, [.rule(Rule(.artist, .is, .text("A"))), .group(inner)])
+    var tree = SmartRules.Tree(match: Group([.group(middle)]))
+    XCTAssertEqual(tree.rule(deep.id), deep)
+    XCTAssertNil(tree.rule(inner.id))
+
+    tree.editRule(deep.id) { $0.value = .number(3) }
+    XCTAssertEqual(tree.rule(deep.id)?.value, .number(3))
+    tree.editGroup(inner.id) {
+      $0.matchesAll = false
+      $0.nodes.append(.rule(Rule(.year, .is, .number(2001))))
+    }
+    let expected = Group(
+      matchesAll: false,
+      [.rule(Rule(.playCount, .is, .number(3))), .rule(Rule(.year, .is, .number(2001)))])
+    XCTAssertEqual(
+      tree.match,
+      Group([
+        .group(
+          Group(matchesAll: false, [.rule(Rule(.artist, .is, .text("A"))), .group(expected)]))
+      ]))
+    // A rule's id is no group's, and the other way round.
+    let before = tree
+    tree.editGroup(deep.id) { $0.nodes = [] }
+    tree.editRule(inner.id) { $0.value = .number(9) }
+    XCTAssertEqual(tree, before)
+  }
+
+  /// The outermost group is edited by its id like any other.
+  func testTheOutermostGroupIsEditedByItsId() {
+    var tree = SmartRules.Tree(startingWith: Rule(.artist, .is, .text("A")))
+    tree.editGroup(tree.match.id) {
+      $0.matchesAll = false
+      $0.nodes.append(.rule(Rule(.genre, .is, .text("Metal"))))
+    }
+    XCTAssertEqual(
+      tree.match,
+      Group(
+        matchesAll: false,
+        [.rule(Rule(.artist, .is, .text("A"))), .rule(Rule(.genre, .is, .text("Metal")))]))
+  }
+
+  /// Every rule the editor can build reads back as itself after a save: one
+  /// the reader refused would show its playlist as made in another app.
+  func testEveryEditorRuleReadsBackAsItself() throws {
+    for field in SmartRules.Field.allCases {
+      for comparison in field.comparisons {
+        let values: [SmartRules.Value] =
+          switch (field.kind, comparison) {
+          case (.text, _): [.text("x")]
+          case (.number, .range): [.range(2, 5)]
+          case (.number, _): [.number(3)]
+          case (.stars, _): [.number(0), .number(5)]
+          case (.flag, _): [.flag(true), .flag(false)]
+          case (.days, _): [.number(30)]
+          case (.playlist, _): [.playlist("p1")]
+          }
+        for value in values {
+          let tree = SmartRules.Tree(startingWith: Rule(field, comparison, value))
+          XCTAssertTrue(tree.isComplete, "\(field) \(comparison) \(value)")
+          let saved = try JSONDecoder().decode(
+            SmartRules.self, from: JSONEncoder().encode(SmartRules(tree)))
+          XCTAssertEqual(saved.tree, tree, "\(field) \(comparison) \(value)")
+        }
+      }
+    }
+  }
+
   /// The server has no "at least": 4 stars and up is "more than 3".
   func testStarsBecomeTheServersComparisons() throws {
     let tree = SmartRules.Tree(
@@ -216,16 +315,6 @@ final class SmartRulesTests: XCTestCase {
     let cached = try JSONDecoder().decode([Playlist].self, from: JSONEncoder().encode(lists))
     XCTAssertEqual(cached, lists)
   }
-
-  /// A phone from before smart playlists says nothing of their sync.
-  func testAnOlderPhoneSaysNothingOfTheSyncSetting() throws {
-    let old = try JSONDecoder().decode(
-      Link.PhoneState.self,
-      from: Data(
-        #"{"share": true, "streamingBitRate": "192", "downloadBitRate": "192", "keepPlaying": true, "sending": {}}"#
-          .utf8))
-    XCTAssertNil(old.syncSmartPlaylists)
-  }
 }
 
 @MainActor final class PlaylistSyncTests: XCTestCase {
@@ -236,6 +325,8 @@ final class SmartRulesTests: XCTestCase {
     var enabled = true
     var now = Date(timeIntervalSince1970: 1_800_000_000)
     var playing: String?
+    /// The stored queue cannot be read and no player holds one.
+    var queueUnread = false
     var lists: Result<[Playlist], Error> = .success([])
     /// The server's songs per playlist; a playlist missing here fails.
     var server: [String: [String]] = [:]
@@ -243,8 +334,8 @@ final class SmartRulesTests: XCTestCase {
     var whileAsking: () -> Void = {}
     var stored: [String: Set<String>] = [:]
     var downloads: Set<String> = []
-    /// Playlists with songs still on their way.
-    var arriving: Set<String> = []
+    /// The songs still on their way, per playlist.
+    var arriving: [String: Set<String>] = [:]
     var queued: [[String]] = []
     /// Lists whose missing songs were queued without a target.
     var added: [[String]] = []
@@ -266,14 +357,15 @@ final class SmartRulesTests: XCTestCase {
           return ids.map { Song.fixture("row-\($0)", mediaFileId: $0) }
         },
         hasDownload: { self.downloads.contains($0) },
-        isArriving: { self.arriving.contains($0) },
+        isArriving: { !(self.arriving[$0] ?? []).isEmpty },
         stored: { self.stored[$0] ?? [] },
         queue: { playlist, songs in
-          self.arriving.insert(playlist.id)
+          // The downloads of other songs are cancelled.
+          self.arriving[playlist.id] = self.missing(songs, of: playlist.id)
           self.queued.append(songs.map(\.mediaFileId))
         },
         add: { playlist, songs in
-          self.arriving.insert(playlist.id)
+          self.arriving[playlist.id, default: []].formUnion(self.missing(songs, of: playlist.id))
           self.added.append(songs.map(\.mediaFileId))
         },
         remove: { id, keeping, order in
@@ -283,9 +375,17 @@ final class SmartRulesTests: XCTestCase {
           // With nothing to keep the whole download goes.
           if keeping.isEmpty { self.downloads.remove(id) }
         },
-        playing: { self.playing },
+        playing: {
+          if self.queueUnread { throw Failure() }
+          return self.playing
+        },
         now: { self.now },
         settleDelay: .zero)
+    }
+
+    /// Only a song that is not here downloads.
+    private func missing(_ songs: [Song], of id: String) -> Set<String> {
+      Set(songs.map(\.mediaFileId)).subtracting(stored[id] ?? [])
     }
   }
 
@@ -293,11 +393,7 @@ final class SmartRulesTests: XCTestCase {
   private var folder: URL!
 
   override func setUp() async throws {
-    folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-  }
-
-  override func tearDown() async throws {
-    try? FileManager.default.removeItem(at: folder)
+    folder = try makeTemporaryFolder()
   }
 
   private var playlist: Playlist {
@@ -307,13 +403,15 @@ final class SmartRulesTests: XCTestCase {
     return playlist
   }
 
+  private var stateFile: JSONFile<PlaylistSync.State> {
+    JSONFile(
+      fileURL: folder.appendingPathComponent("playlist-sync.json"), label: "test",
+      empty: PlaylistSync.State())
+  }
+
   /// A sync over the test's file, as a launch makes it.
-  private func makeSync(at url: URL? = nil) -> PlaylistSync {
-    PlaylistSync(
-      store: JSONFile(
-        fileURL: url ?? folder.appendingPathComponent("playlist-sync.json"), label: "test",
-        empty: PlaylistSync.State()),
-      environment: world.environment)
+  private func makeSync() -> PlaylistSync {
+    PlaylistSync(store: stateFile, environment: world.environment)
   }
 
   private func download(_ ids: String...) {
@@ -321,9 +419,18 @@ final class SmartRulesTests: XCTestCase {
     world.stored["p"] = Set(ids)
   }
 
+  /// Songs of the playlist finished downloading.
+  private func land(_ ids: String...) {
+    world.stored["p", default: []].formUnion(ids)
+    world.arriving["p"]?.subtract(ids)
+  }
+
   /// Waits, two seconds at most, for work started in a task of its own.
-  private func until(_ done: () -> Bool) async {
+  private func until(
+    _ done: () -> Bool, file: StaticString = #filePath, line: UInt = #line
+  ) async {
     for _ in 0..<400 where !done() { try? await Task.sleep(for: .milliseconds(5)) }
+    XCTAssertTrue(done(), "timed out", file: file, line: line)
   }
 
   func testCountsWhatDiffers() {
@@ -391,12 +498,12 @@ final class SmartRulesTests: XCTestCase {
     XCTAssertEqual(world.queued, [["b", "c", "d", "c"]])
     XCTAssertTrue(sync.isPending("p"))
 
-    world.stored["p"]?.insert("c")
+    land("c")
     sync.settle("p")
     XCTAssertTrue(world.removals.isEmpty)
     XCTAssertTrue(sync.isPending("p"))
 
-    world.stored["p"]?.insert("d")
+    land("d")
     sync.settle("p")
     XCTAssertEqual(world.removals.map(\.keeping), [["b", "c", "d"]])
     // The order keeps a song where the list names it again.
@@ -447,11 +554,12 @@ final class SmartRulesTests: XCTestCase {
     world.server["p"] = ["b", "c"]
     let sync = makeSync()
     await sync.update(playlist)
-    world.stored["p"]?.insert("b")
+    land("b")
     sync.settleAll()
     XCTAssertTrue(sync.isPending("p"))
 
-    world.arriving = []
+    // The other song failed for good.
+    world.arriving = [:]
     sync.settleAll()
     XCTAssertFalse(sync.isPending("p"))
     XCTAssertTrue(world.removals.isEmpty)
@@ -469,7 +577,7 @@ final class SmartRulesTests: XCTestCase {
     let outcome = await sync.update(playlist)
     XCTAssertEqual(outcome, .empty)
 
-    world.stored["p"]?.insert("b")
+    land("b")
     sync.settleAll()
     XCTAssertTrue(world.removals.isEmpty)
     XCTAssertEqual(world.stored["p"], ["a", "b"])
@@ -539,7 +647,7 @@ final class SmartRulesTests: XCTestCase {
     download("a")
     world.server["p"] = ["b"]
     await makeSync().update(playlist)
-    world.stored["p"]?.insert("b")
+    land("b")
 
     let relaunched = makeSync()
     XCTAssertTrue(relaunched.isPending("p"))
@@ -548,13 +656,42 @@ final class SmartRulesTests: XCTestCase {
     XCTAssertFalse(makeSync().isPending("p"))
   }
 
+  /// The state file as build 59 wrote it, and as build 57 did before a run
+  /// kept when it was last tried. A file that no longer reads blocks every
+  /// update and removal.
+  func testStateFilesOfEarlierBuildsStillRead() throws {
+    let file = stateFile
+    var account = PlaylistSync.State.Account(
+      enrolled: ["p", "q"], checkedAt: Date(timeIntervalSinceReferenceDate: 812_000_000),
+      triedAt: Date(timeIntervalSinceReferenceDate: 812_003_600),
+      targets: ["p": ["m1", "m2", "m1"]])
+
+    try Data(
+      #"""
+      {"accounts":{"server|me":{"checkedAt":812000000,"enrolled":["p","q"],
+        "targets":{"p":["m1","m2","m1"]},"triedAt":812003600}}}
+      """#.utf8
+    ).write(to: file.fileURL)
+    XCTAssertEqual(try file.read(), PlaylistSync.State(accounts: ["server|me": account]))
+    XCTAssertTrue(makeSync().isPending("p"))
+
+    try Data(
+      #"""
+      {"accounts":{"server|me":{"checkedAt":812000000,"enrolled":["p","q"],
+        "targets":{"p":["m1","m2","m1"]}}}}
+      """#.utf8
+    ).write(to: file.fileURL)
+    account.triedAt = nil
+    XCTAssertEqual(try file.read(), PlaylistSync.State(accounts: ["server|me": account]))
+    XCTAssertTrue(makeSync().isPending("p"))
+  }
+
   /// A target that could not be kept on disk would be lost by a relaunch,
   /// with its new songs already on their way.
   func testStartsNothingWhenTheTargetCannotBeKept() async throws {
     download("a")
     world.server["p"] = ["b"]
     // A folder that can be read but not written to.
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
     addTeardownBlock { [folder] in
       try? FileManager.default.setAttributes(
@@ -566,6 +703,79 @@ final class SmartRulesTests: XCTestCase {
     XCTAssertEqual(outcome, .notSaved)
     XCTAssertTrue(world.queued.isEmpty)
     XCTAssertFalse(sync.isPending("p"))
+  }
+
+  /// A state file that cannot be read, as at a launch before the device was
+  /// first unlocked, starts and removes nothing and is left as it is; once
+  /// it reads, the sync goes on.
+  func testAnUnreadableStateStartsAndRemovesNothing() async throws {
+    let file = stateFile
+    try Data("not json".utf8).write(to: file.fileURL)
+    download("a")
+    world.server["p"] = ["b"]
+    let sync = makeSync()
+
+    let outcome = await sync.update(playlist)
+    XCTAssertEqual(outcome, .unavailable)
+    sync.enrol("p")
+    sync.settleAll()
+    sync.stop("p")
+    sync.forgetRemoved()
+    sync.dropTargets()
+    XCTAssertTrue(world.queued.isEmpty)
+    XCTAssertTrue(world.removals.isEmpty)
+    XCTAssertEqual(try Data(contentsOf: file.fileURL), Data("not json".utf8))
+
+    try FileManager.default.removeItem(at: file.fileURL)
+    let later = await sync.update(playlist)
+    XCTAssertEqual(later, .started)
+    XCTAssertEqual(world.queued, [["b"]])
+  }
+
+  /// A download removed, alone or with all the others, ends its update and
+  /// its place in the daily run; a playlist still downloaded keeps both.
+  func testARemovedDownloadIsFollowedNoLonger() async throws {
+    var other = Playlist(id: "z", name: "Other")
+    other.rules = playlist.rules
+    world.downloads = ["p", "z"]
+    world.stored = ["p": ["a"], "z": ["a"]]
+    world.server = ["p": ["b"], "z": ["y"]]
+    let sync = makeSync()
+    await sync.update(playlist)
+    await sync.update(other)
+
+    world.downloads = ["z"]
+    sync.forgetRemoved()
+    XCTAssertFalse(sync.isPending("p"))
+    XCTAssertTrue(sync.isPending("z"))
+    let account = try XCTUnwrap(stateFile.read().accounts["server|me"])
+    XCTAssertEqual(account.enrolled, ["z"])
+    XCTAssertEqual(account.targets, ["z": ["y"]])
+  }
+
+  /// A logout cancelled every download, so no update can still finish: each
+  /// ends, an answer on its way does nothing, and the playlists stay in the
+  /// daily run.
+  func testALogoutEndsEveryUpdate() async throws {
+    download("a")
+    world.server["p"] = ["b"]
+    let sync = makeSync()
+    await sync.update(playlist)
+    XCTAssertTrue(sync.isPending("p"))
+
+    sync.dropTargets()
+    XCTAssertFalse(sync.isPending("p"))
+    land("b")
+    sync.settleAll()
+    XCTAssertTrue(world.removals.isEmpty)
+    let account = try XCTUnwrap(stateFile.read().accounts["server|me"])
+    XCTAssertEqual(account.enrolled, ["p"])
+    XCTAssertEqual(account.targets, [:])
+
+    world.whileAsking = { sync.dropTargets() }
+    let outcome = await sync.update(playlist)
+    XCTAssertEqual(outcome, .superseded)
+    XCTAssertEqual(world.queued.count, 1)
   }
 
   /// Remove Download while the server is asked: nothing is queued again.
@@ -584,7 +794,7 @@ final class SmartRulesTests: XCTestCase {
     let sync = makeSync()
     await sync.update(playlist)
     sync.stop("p")
-    world.stored["p"]?.insert("b")
+    land("b")
     sync.settleAll()
     XCTAssertTrue(world.removals.isEmpty)
     XCTAssertFalse(makeSync().isPending("p"))
@@ -618,7 +828,7 @@ final class SmartRulesTests: XCTestCase {
     world.server["p"] = ["b"]
     let sync = makeSync()
     await sync.update(playlist)
-    world.stored["p"]?.insert("b")
+    land("b")
 
     world.account = "server|other"
     sync.settleAll()
@@ -636,7 +846,7 @@ final class SmartRulesTests: XCTestCase {
     world.playing = "x"
     let sync = makeSync()
     await sync.update(playlist)
-    world.stored["p"]?.insert("b")
+    land("b")
     sync.settleAll()
     XCTAssertEqual(world.stored["p"], ["b", "x"])
     XCTAssertEqual(world.removals.map(\.order), [["b"]])
@@ -655,12 +865,117 @@ final class SmartRulesTests: XCTestCase {
     let more = await sync.update(playlist)
     XCTAssertEqual(more, .started)
     XCTAssertTrue(sync.isPending("p"))
-    world.stored["p"]?.insert("c")
+    land("c")
     sync.settle("p")
     XCTAssertFalse(sync.isPending("p"))
     world.playing = nil
     sync.playbackMoved()
     XCTAssertEqual(world.stored["p"], ["b", "c"])
+    XCTAssertFalse(sync.isPending("p"))
+  }
+
+  /// An update that has everything but the file of the song in the player.
+  private func heldUpdate() async -> PlaylistSync {
+    download("b", "x")
+    world.server["p"] = ["b"]
+    world.playing = "x"
+    let sync = makeSync()
+    await sync.update(playlist)
+    return sync
+  }
+
+  func testAHeldFileGoesWhenAnotherSongTakesThePlayer() async {
+    let sync = await heldUpdate()
+    XCTAssertEqual(world.stored["p"], ["b", "x"])
+    XCTAssertFalse(sync.isPending("p"))
+
+    world.playing = "b"
+    sync.playbackMoved()
+    XCTAssertEqual(world.stored["p"], ["b"])
+    // The update is over: a launch finds nothing left of it.
+    let removals = world.removals.count
+    makeSync().settleAll()
+    XCTAssertEqual(world.removals.count, removals)
+  }
+
+  /// The song of a queue restored at launch waits in the player: Play starts
+  /// it from its file, so the file stays although nothing plays.
+  func testARestoredQueuesSongKeepsItsFile() async {
+    let sync = await heldUpdate()
+    // Returns to the app, with the queue still paused on that song.
+    sync.settleAll()
+    sync.playbackMoved()
+    XCTAssertEqual(world.stored["p"], ["b", "x"])
+    XCTAssertFalse(sync.isPending("p"))
+    let listed = [Song.fixture("row-b", mediaFileId: "b")]
+    XCTAssertNil(
+      sync.notice(for: "p", isSmart: true, listed: listed, here: ["b", "x"], status: .idle))
+  }
+
+  /// What waits for the song is kept on disk, so the next launch holds the
+  /// file again for as long as its restored queue is on that song.
+  func testARelaunchKeepsTheFileItsQueueStillPointsAt() async {
+    _ = await heldUpdate()
+
+    let relaunched = makeSync()
+    relaunched.settleAll()
+    XCTAssertEqual(world.stored["p"], ["b", "x"])
+    XCTAssertFalse(relaunched.isPending("p"))
+    // And the launch after that one.
+    makeSync().settleAll()
+    XCTAssertEqual(world.stored["p"], ["b", "x"])
+
+    world.playing = "elsewhere"
+    relaunched.playbackMoved()
+    XCTAssertEqual(world.stored["p"], ["b"])
+    XCTAssertFalse(makeSync().isPending("p"))
+  }
+
+  /// A station is no song of any download.
+  func testAStationInThePlayerHoldsNothing() async {
+    let sync = await heldUpdate()
+    world.playing = nil
+    sync.playbackMoved()
+    XCTAssertEqual(world.stored["p"], ["b"])
+    XCTAssertFalse(sync.isPending("p"))
+  }
+
+  /// A logout ends the update with the download as it is, before its
+  /// cleared queue could let the file go: the playlist's next update does.
+  func testALogoutLeavesAHeldFileToTheNextUpdate() async {
+    let sync = await heldUpdate()
+    sync.dropTargets()
+    world.playing = nil
+    sync.playbackMoved()
+    XCTAssertEqual(world.stored["p"], ["b", "x"])
+    XCTAssertFalse(sync.isPending("p"))
+
+    let listed = [Song.fixture("row-b", mediaFileId: "b")]
+    XCTAssertEqual(
+      sync.notice(for: "p", isSmart: true, listed: listed, here: ["b", "x"], status: .idle),
+      .differs(PlaylistSync.Drift(server: ["b"], here: ["b", "x"])))
+    let next = await sync.update(playlist)
+    XCTAssertEqual(next, .updated)
+    XCTAssertEqual(world.stored["p"], ["b"])
+  }
+
+  /// A launch without a player that cannot read its stored queue does not
+  /// know which file is in use.
+  func testNothingGoesWhileTheQueueCannotBeRead() async {
+    download("a", "b")
+    world.server["p"] = ["b"]
+    world.queueUnread = true
+    let sync = makeSync()
+    let outcome = await sync.update(playlist)
+    XCTAssertEqual(outcome, .started)
+    XCTAssertTrue(world.removals.isEmpty)
+    XCTAssertTrue(sync.isPending("p"))
+    makeSync().settleAll()
+    XCTAssertEqual(world.stored["p"], ["a", "b"])
+
+    world.queueUnread = false
+    sync.settleAll()
+    XCTAssertEqual(world.stored["p"], ["b"])
     XCTAssertFalse(sync.isPending("p"))
   }
 
@@ -820,12 +1135,9 @@ final class SmartRulesTests: XCTestCase {
     await until {
       RequestLog.shared.entries.contains { $0.text.contains("Smart lists 3 songs, 6 here") }
     }
-    XCTAssertTrue(
-      RequestLog.shared.entries.contains { $0.text.contains("Smart lists 3 songs, 6 here") })
 
     // Nothing goes when the new song is here; the screen offers the rest.
-    world.stored["p"]?.insert("x")
-    world.arriving = []
+    land("x")
     sync.settleAll()
     XCTAssertTrue(world.removals.isEmpty)
     let here: Set<String> = ["a", "b", "c", "d", "e", "f", "x"]
@@ -861,7 +1173,7 @@ final class SmartRulesTests: XCTestCase {
     XCTAssertEqual(world.added, [["a", "f"]])
     XCTAssertTrue(sync.isPending("p"))
 
-    world.stored["p"]?.formUnion(["e", "f"])
+    land("e", "f")
     sync.settle("p")
     XCTAssertEqual(world.removals.map(\.keeping), [["a", "b", "c", "d", "e"]])
     XCTAssertEqual(world.removals.map(\.order), [["a", "b", "c", "d", "e"]])

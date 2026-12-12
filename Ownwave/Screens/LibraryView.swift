@@ -76,7 +76,9 @@ struct LibraryView: View {
         }
         if !isSection || barPlacement != .sidebar {
           ChipBar(
-            options: LibraryChip.allCases.map { ($0, $0.title, $0 == .liked ? "heart.fill" : nil) },
+            options: LibraryChip.allCases.map {
+              ($0, $0.title, $0 == .liked ? ("heart.fill", Color.liked) : nil)
+            },
             selection: $chip)
         }
         content
@@ -96,7 +98,7 @@ struct LibraryView: View {
       if !albumViewModel.downloadedAlbums.contains(where: { $0.id == id }) {
         albumViewModel.fetchDownloadedAlbums()
       } else if chip == .downloads {
-        songCounts[id] = DownloadStore.downloadedMediaFileIds(collectionId: id).count
+        songCounts[id] = DownloadStore.storedMediaFileIds(collectionId: id).count
       }
       if chip == .downloads { measureDownloads() }
     }
@@ -112,7 +114,7 @@ struct LibraryView: View {
     case .albums:
       listed(
         albumViewModel.state(.albums), isEmpty: albumViewModel.albums.isEmpty,
-        empty: "No albums yet"
+        empty: AlbumViewModel.Library.albums.emptyText
       ) {
         ListHeader(
           count: counted(albumViewModel.albums.count, "album"),
@@ -123,7 +125,7 @@ struct LibraryView: View {
     case .artists:
       listed(
         albumViewModel.state(.artists), isEmpty: albumViewModel.artists.isEmpty,
-        empty: "No artists yet"
+        empty: AlbumViewModel.Library.artists.emptyText
       ) {
         let artists = shownArtists
         ListHeader(
@@ -163,14 +165,15 @@ struct LibraryView: View {
         }
       }
       if playlists.isEmpty {
-        placeholder(albumViewModel.state(.playlists), empty: "No playlists yet")
+        placeholder(
+          albumViewModel.state(.playlists), empty: AlbumViewModel.Library.playlists.emptyText)
       }
       ListFooter(
         "Playlists are kept on your server.\n"
           + "Make and change them here or in Navidrome.")
     case .radios:
       listed(
-        radios.state, isEmpty: radios.radios.isEmpty, empty: "No radios on the server"
+        radios.state, isEmpty: radios.radios.isEmpty, empty: RadiosViewModel.emptyText
       ) {
         ListHeader(count: counted(radios.radios.count, "station"))
         LazyPlatter(count: radios.radios.count) {
@@ -179,7 +182,7 @@ struct LibraryView: View {
               scene.play(radio)
             } label: {
               ItemRow(
-                art: .glyph(.radio), title: radio.name, subtitle: "Internet radio", artSize: 46)
+                art: .glyph(.radio), title: radio.name, subtitle: .internetRadio, artSize: 46)
             }
             .buttonStyle(.plain)
             .itemMenu(.radio(radio))
@@ -246,8 +249,7 @@ struct LibraryView: View {
       VStack(spacing: 26) {
         if !songs.isEmpty {
           VStack(spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-              SectionTitle("Songs")
+            SectionTitle("Songs", spacing: 10) {
               SongsButtons(collection: .liked(songs))
             }
             LazyPlatter(count: songs.count) {
@@ -315,11 +317,9 @@ struct LibraryView: View {
           }
           .buttonStyle(.plain)
         }
-        let playlists = Dictionary(
-          albumViewModel.playlists.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         ForEach(Array(albums.enumerated()), id: \.element.id) { index, album in
           DownloadRow(
-            album: album, playlist: album.isPlaylist ? playlists[album.id] : nil,
+            album: album, playlist: albumViewModel.playlist(ofDownload: album),
             songCount: songCounts[album.id, default: 0]
           )
           .platterRow(cachedRows + index)
@@ -345,15 +345,8 @@ struct LibraryView: View {
 
   /// An empty list's loading, failed or empty state.
   private func placeholder(_ state: ListState, empty: String) -> some View {
-    Group {
-      if state.isLoading {
-        StateView(kind: .loading)
-      } else if state.failed {
-        StateView(
-          kind: .error("The server could not be reached.", retry: { Task { await refresh() } }))
-      } else {
-        StateView(kind: .empty(empty), systemImage: chip.systemImage)
-      }
+    StateView(state: state, empty: empty, systemImage: chip.systemImage) {
+      Task { await refresh() }
     }
     .pagePlaceholder()
   }
@@ -448,30 +441,21 @@ private struct DownloadRow: View {
 
   private var row: some View {
     let status = self.status
-    return HStack(spacing: 12) {
-      CoverArt(albumId: album.id, radius: 7).frame(width: 46, height: 46)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(album.name).font(.rowTitle).foregroundStyle(palette.text)
-        Group {
-          switch status {
-          case .failed:
-            Text("Failed · tap to retry or remove").foregroundStyle(Color.destructive)
-          case .downloading(let percent):
-            Text("Downloading · \(percent)%")
-          case .idle:
-            Text(counted(songCount, "song"))
-          }
-        }
-        .font(.rowSubtitle)
-        .foregroundStyle(palette.secondary)
-        if case .downloading(let percent) = status {
-          ProgressView(value: Double(percent), total: 100)
-            .tint(palette.accent)
-            .padding(.top, 5)
-        }
+    return ItemRow(art: .cover(albumId: album.id), title: album.name, artSize: 46) {
+      switch status {
+      case .failed:
+        Text("Failed · tap to retry or remove").foregroundStyle(Color.destructive)
+      case .downloading(let percent):
+        Text(String.downloading(percent: percent))
+      case .idle:
+        Text(counted(songCount, "song"))
       }
-      .lineLimit(1)
-      Spacer(minLength: 0)
+      if case .downloading(let percent) = status {
+        ProgressView(value: Double(percent), total: 100)
+          .tint(palette.accent)
+          .padding(.top, 5)
+      }
+    } trailing: {
       Group {
         switch status {
         case .failed:
@@ -484,8 +468,6 @@ private struct DownloadRow: View {
       }
       .font(.system(size: 20))
     }
-    .padding(.vertical, 8)
-    .contentShape(Rectangle())
   }
 }
 

@@ -69,9 +69,7 @@ import Foundation
         Task { @MainActor in self?.edits.flush() }
       }
     }
-    center.addObserver(forName: .didLogout, object: nil, queue: .main) { [weak self] _ in
-      Task { @MainActor in self?.forgetAccount() }
-    }
+    SessionEvents.onLogout { [weak self] in self?.forgetAccount() }
 
     publish()
     edits.flush()
@@ -155,6 +153,8 @@ import Foundation
     defaults.set(Array(pendingSongs), forKey: UserDefaultsKeys.pendingStarSongs)
   }
 
+  /// Drops the stars the server has not taken; they are the account's on
+  /// record in `PendingWork`, which says when they go.
   func forgetPendingEdits() {
     edits.forgetAccount()
     pendingSongs = []
@@ -162,11 +162,13 @@ import Foundation
     publish()
   }
 
+  /// The unsent edits stay: a logout that does not keep them drops them
+  /// itself, before its actions run.
   private func forgetAccount() {
     // A list asked for by the previous account is not this one's.
     listRevision += 1
     confirmed = [:]
     songIds = []
-    if UserDefaultsManager.pendingWorkAccount == nil { forgetPendingEdits() } else { publish() }
+    publish()
   }
 }

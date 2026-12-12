@@ -14,8 +14,10 @@
     /// FLO_DEBUG_MENU=song|album|artist|playlist|radio opens the hold menu for
     /// the first track of the first album, or the first album, artist,
     /// playlist or station over its screen, for screenshots;
-    /// FLO_DEBUG_MENU_SCREEN=home|search opens a song or album menu over Home
-    /// or Search instead. FLO_DEBUG_MENU_ACTION=boost|avoid|album|artist then
+    /// FLO_DEBUG_MENU_SCREEN=home|search|liked|liked-songs|cached|artist|playlist
+    /// opens it over Home, Search, Liked, Liked Songs, Cached (the song
+    /// alone), the first artist or the first playlist instead.
+    /// FLO_DEBUG_MENU_ACTION=boost|avoid|album|artist then
     /// runs that row a second later; a comma list runs the next on the
     /// screen the row opened, on the same item (song over Home with
     /// album,artist pushes its album, then its artist on top).
@@ -88,6 +90,20 @@
       switch env["FLO_DEBUG_MENU_SCREEN"] {
       case "home": screen = AnyView(WatchHomeView())
       case "search": screen = AnyView(WatchSearchView(query: target.title))
+      case "liked": screen = AnyView(WatchLikedView())
+      case "liked-songs": screen = AnyView(WatchStarredSongsView())
+      case "cached":
+        if case .song(let song, _, _) = target {
+          screen = AnyView(WatchCachedSongsView(songs: [song]))
+        }
+      case "artist":
+        guard let artist = artists.first else { return debugLog("menu hook: no artists") }
+        screen = AnyView(WatchArtistDetailView(artist: artist))
+      case "playlist":
+        guard let playlist = try? await LibraryAPI.getPlaylists().first else {
+          return debugLog("menu hook: no playlists")
+        }
+        screen = AnyView(WatchPlaylistDetailView(playlist: playlist))
       default: break
       }
       let rating = MenuActions(player: playerViewModel, pins: .shared, stars: .shared)

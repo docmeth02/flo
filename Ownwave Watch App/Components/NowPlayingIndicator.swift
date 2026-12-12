@@ -28,9 +28,9 @@ struct NowPlayingIndicator: View {
             RoundedRectangle(cornerRadius: WatchLayout.thumbnailRadius, style: .continuous))
         VStack(alignment: .leading, spacing: 1) {
           CapsLabel(playerViewModel.isPlaying ? "Now Playing" : "Paused", tint: tint)
-          Text(song.songName ?? "Unknown")
+          Text(song.title)
             .font(.song)
-          Text(song.artistName ?? "Unknown")
+          Text(song.artist)
             .font(.meta)
             .foregroundStyle(tint)
         }

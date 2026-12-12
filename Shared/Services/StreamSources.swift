@@ -62,9 +62,7 @@ class StreamSources {
   private static let decisionLifetime: TimeInterval = 24 * 3600
 
   private init() {
-    NotificationCenter.default.addObserver(
-      forName: .didLogout, object: nil, queue: .main
-    ) { [weak self] _ in
+    SessionEvents.onLogout { [weak self] in
       // A pending request must not retry for the next account.
       self?.transcodeDecisions.values.forEach { $0.task.cancel() }
       self?.transcodeDecisions = [:]
@@ -94,7 +92,7 @@ class StreamSources {
 
   /// Asks for the next song's decision ahead of time. Main thread.
   func prefetchTranscodeDecision(songId: String) {
-    guard ConnectivityMonitor.shared.isServerReachable,
+    guard ConnectivityMonitor.shared.canReachServer,
       DownloadStore.downloadedFileURL(mediaFileId: songId) == nil,
       StreamCacheManager.shared.cachedFileURL(mediaFileId: songId, touch: false) == nil,
       let bitRate = TranscodingSettings.streamingBitRate
@@ -118,7 +116,7 @@ class StreamSources {
 
   /// The stream a decision allows, the original file first; nil when it
   /// allows none.
-  private static func streamSource(
+  static func streamSource(
     _ decision: TranscodeDecision, songId: String, originalSuffix: String?, offset: Int
   ) -> StreamSource? {
     guard let token = decision.transcodeParams, !token.isEmpty else { return nil }
@@ -191,7 +189,8 @@ class StreamSources {
     if let error = subsonicError {
       // A failed decision (ffprobe on a damaged file, a database hiccup)
       // concerns this song only.
-      debugLog("transcode decision for \(songId) failed: \(error.code) \(error.message ?? "")")
+      RequestLog.shared.trace(
+        "transcode decision for \(songId) failed: \(error.code) \(error.message ?? "")")
     }
     guard let decision = response.value?.subsonicResponse.data, subsonicError == nil else {
       return .failure(
@@ -202,7 +201,8 @@ class StreamSources {
     guard
       Self.streamSource(decision, songId: songId, originalSuffix: nil, offset: 0) != nil
     else {
-      debugLog("transcode decision for \(songId) allows no stream: \(decision.errorReason ?? "")")
+      RequestLog.shared.trace(
+        "transcode decision for \(songId) allows no stream: \(decision.errorReason ?? "")")
       return .failure(.unplayable)
     }
     return .success(decision)

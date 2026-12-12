@@ -24,6 +24,13 @@ struct ItemMenu: View {
     var opens: Bool { self == .goToAlbum || self == .goToArtist }
   }
 
+  /// The album and artist a screen pushes, from its own taps or from Go to
+  /// Album and Go to Artist.
+  struct Opened {
+    var album: Album?
+    var artist: Artist?
+  }
+
   let target: MenuTarget
   let actions: MenuActions
   let canDownload: Bool
@@ -178,18 +185,22 @@ struct PlatterRows: View {
 
 extension View {
   /// Presents the hold menu for `target` while it is set and shows the
-  /// action's result as a toast on this view. Go to Album and Go to Artist
-  /// are offered where the screen passes the state of its own
-  /// `navigationDestination`, so they push onto the stack rather than
-  /// replace a screen; `showing` is the album or artist this screen shows,
-  /// which those rows leave out.
+  /// action's result as a toast on this view.
+  func itemMenu(_ target: Binding<MenuTarget?>) -> some View {
+    modifier(ItemMenuPresenter(target: target, showing: nil, opened: nil))
+  }
+
+  /// The hold menu with Go to Album and Go to Artist, which push onto this
+  /// screen's stack rather than replace a screen, through the same
+  /// destinations as the screen's own taps; `showing` is the album or artist
+  /// this screen shows, which those rows leave out.
   func itemMenu(
     _ target: Binding<MenuTarget?>, showing: String? = nil,
-    openedAlbum: Binding<Album?>? = nil, openedArtist: Binding<Artist?>? = nil
+    opening opened: Binding<ItemMenu.Opened>
   ) -> some View {
-    modifier(
-      ItemMenuPresenter(
-        target: target, showing: showing, openedAlbum: openedAlbum, openedArtist: openedArtist))
+    navigationDestination(item: opened.album) { WatchAlbumDetailView(album: $0) }
+      .navigationDestination(item: opened.artist) { WatchArtistDetailView(artist: $0) }
+      .modifier(ItemMenuPresenter(target: target, showing: showing, opened: opened))
   }
 }
 
@@ -198,8 +209,7 @@ extension View {
 private struct ItemMenuPresenter: ViewModifier {
   @Binding var target: MenuTarget?
   let showing: String?
-  let openedAlbum: Binding<Album?>?
-  let openedArtist: Binding<Artist?>?
+  let opened: Binding<ItemMenu.Opened>?
 
   @EnvironmentObject private var playerViewModel: PlayerViewModel
   @EnvironmentObject private var albumViewModel: AlbumViewModel
@@ -265,9 +275,10 @@ private struct ItemMenuPresenter: ViewModifier {
   /// Go to Album for a song, Go to Artist for a song or album, unless it
   /// leads to what this screen shows.
   private func goTo(_ target: MenuTarget) -> [ItemMenu.Choice] {
+    guard opened != nil else { return [] }
     var choices: [ItemMenu.Choice] = []
-    if openedAlbum != nil, target.offersAlbum(except: showing) { choices.append(.goToAlbum) }
-    if openedArtist != nil, target.offersArtist(except: showing) { choices.append(.goToArtist) }
+    if target.offersAlbum(except: showing) { choices.append(.goToAlbum) }
+    if target.offersArtist(except: showing) { choices.append(.goToArtist) }
     return choices
   }
 
@@ -276,12 +287,12 @@ private struct ItemMenuPresenter: ViewModifier {
     case (.goToArtist, _):
       guard let artist = await target.artistToOpen() else { return MenuActions.artistNotFound }
       debugLog("menu opens artist \(artist.id) \(artist.name)")
-      openedArtist?.wrappedValue = artist
+      opened?.wrappedValue.artist = artist
     case (.goToAlbum, .song(let song, _, _)):
       let album = await albumViewModel.album(
         id: song.albumId, name: song.albumName, artist: song.artist)
       debugLog("menu opens album \(album.id) \(album.name)")
-      openedAlbum?.wrappedValue = album
+      opened?.wrappedValue.album = album
     default: break
     }
     return nil
@@ -306,7 +317,7 @@ private struct ItemMenuPresenter: ViewModifier {
 
   private func lookUpDownload(_ target: MenuTarget?) {
     absentCollection = target.flatMap(collection).flatMap {
-      DownloadStore.checkIfAlbumDownloaded(albumID: $0.id) ? nil : $0.id
+      DownloadStore.isDownloaded(collectionId: $0.id) ? nil : $0.id
     }
   }
 
@@ -332,12 +343,6 @@ extension CollectionDownload {
     case .playlist(let playlist): outcome = await start(playlist, underway: isReceiving)
     case .song, .artist, .radio: return nil
     }
-    switch outcome {
-    case .ready: return "Downloading"
-    case .unavailable: return .notAvailableOffline
-    case .noSongs: return CollectionDownload.noSongsMessage
-    case .downloaded: return "Already on this watch"
-    case .accountChanged, .underway: return nil
-    }
+    return outcome == .ready ? "Downloading" : outcome.message(device: AppPlatform.deviceName)
   }
 }

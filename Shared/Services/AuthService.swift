@@ -13,12 +13,19 @@ struct AuthSessionSnapshot: Equatable {
 }
 
 class AuthService {
-  static let shared = AuthService()
+  #if DEBUG
+    // Signed out while tests run: code under test reaches this instance, and
+    // with the simulator's stored login it would ask the real server.
+    static let shared = AppLaunch.hostsTests ? AuthService(loadAuth: { .missing }) : AuthService()
+  #else
+    static let shared = AuthService()
+  #endif
 
   private var ndToken: String?
   private var subsonicParams: String?
   private var userId: String?
   private var credentialGeneration: UInt64 = 0
+  private var epoch = 0
   // Every request reads the credentials on Alamofire's queues.
   private let credentialsLock = NSLock()
   // A token renewed by the server since the stored login was last written.
@@ -35,15 +42,19 @@ class AuthService {
   /// What the read of the stored login at launch found.
   private(set) var launchLogin: KeychainRead<UserAuth> = .missing
 
-  private init() {
-    launchLogin = loadStoredLogin()
+  /// `loadAuth` is for tests; the app reads the Keychain.
+  init(loadAuth: () -> KeychainRead<UserAuth> = KeychainManager.loadAuth) {
+    launchLogin = adopt(loadAuth())
   }
 
   /// Reads the stored login and uses it when found. Anything else leaves the
   /// session as it is, so an unreadable Keychain never ends one.
   @discardableResult
   func loadStoredLogin() -> KeychainRead<UserAuth> {
-    let read = KeychainManager.loadAuth()
+    adopt(KeychainManager.loadAuth())
+  }
+
+  private func adopt(_ read: KeychainRead<UserAuth>) -> KeychainRead<UserAuth> {
     if case .found(let data) = read {
       setCreds(data)
     }
@@ -238,8 +249,25 @@ class AuthService {
     }
   #endif
 
+  /// Counts the logouts. Captured before an await and compared after, it
+  /// tells whether the account that asked is still the one signed in; the
+  /// snapshot's generation also moves with a silent re-login.
+  var sessionEpoch: Int { credentialsLock.withLock { epoch } }
+
+  /// The logout: the credentials go and `sessionEpoch` moves.
+  func endSession() {
+    clear(endingSession: true)
+  }
+
+  /// Drops credentials that were never a session: a stored login without a
+  /// server.
   func clearCreds() {
+    clear(endingSession: false)
+  }
+
+  private func clear(endingSession: Bool) {
     credentialsLock.lock()
+    if endingSession { epoch += 1 }
     credentialGeneration &+= 1
     ndToken = nil
     subsonicParams = nil

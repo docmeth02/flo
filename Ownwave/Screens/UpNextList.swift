@@ -371,10 +371,10 @@ private struct UpNextHeader: View {
       CoverArt(albumId: player.nowPlayingAlbumId, url: player.coverArt, radius: 8)
         .frame(width: 52, height: 52)
       VStack(alignment: .leading, spacing: 1) {
-        Text(song.songName ?? "Unknown")
+        Text(song.title)
           .font(.rowTitle.weight(.bold))
           .foregroundStyle(tint)
-        Text(song.artistName ?? "Unknown")
+        Text(song.artist)
           .font(.rowSubtitle)
           .foregroundStyle(palette.secondary)
         ProgressLine(clock: player.clock, tint: tint).padding(.top, 6)
@@ -437,9 +437,9 @@ struct UpNextRow: View {
       CoverArt(albumId: entry.albumId ?? "", radius: 7)
         .frame(width: Self.coverSize, height: Self.coverSize)
       VStack(alignment: .leading, spacing: 2) {
-        Text(entry.songName ?? "Unknown").font(.rowTitle.weight(.semibold))
+        Text(entry.title).font(.rowTitle.weight(.semibold))
         HStack(spacing: 4) {
-          Text(entry.artistName ?? "Unknown").layoutPriority(1)
+          Text(entry.artist).layoutPriority(1)
           if let why = mixes.shownReason(for: entry) {
             Text("·").opacity(0.5)
             ReasonLabel(reason: why)

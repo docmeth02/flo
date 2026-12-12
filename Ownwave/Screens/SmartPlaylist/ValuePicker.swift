@@ -17,6 +17,9 @@ struct ValuePicker: View {
   @Environment(\.palette) private var palette
   @State private var query: String
   @FocusState private var isFocused: Bool
+  /// The library's names for the rule's field, sorted when the field's list
+  /// arrives or changes size rather than at every keystroke.
+  @State private var listed: [String]?
 
   init(tree: Binding<SmartRules.Tree>, ruleId: UUID, names: LibraryNames) {
     _tree = tree
@@ -40,10 +43,30 @@ struct ValuePicker: View {
     .navigationBarTitleDisplayMode(.inline)
     .containerBackground(palette.background, for: .navigation)
     .task { load() }
+    .onChange(
+      of: Lists(field: tree.rule(ruleId)?.field, albums: albums, names: names), initial: true
+    ) {
+      listed = $1.field.flatMap(library)
+    }
+  }
+
+  /// What the sorted names are made from: the field and the size of each
+  /// list it may pick from.
+  private struct Lists: Equatable {
+    let field: SmartRules.Field?
+    let artists: Int
+    let albums: Int
+    let genres: Int?
+
+    @MainActor init(field: SmartRules.Field?, albums: AlbumViewModel, names: LibraryNames) {
+      self.field = field
+      artists = albums.artists.count
+      self.albums = albums.albums.count
+      genres = names.genres?.count
+    }
   }
 
   private func content(_ rule: SmartRules.Rule) -> some View {
-    let listed = library(rule.field)
     let matches = listed?.filter(contains) ?? []
     return VStack(alignment: .leading, spacing: 18) {
       ChipBar(

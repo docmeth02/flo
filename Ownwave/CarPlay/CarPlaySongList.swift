@@ -61,8 +61,10 @@ import Combine
     screen.load(playlist, refreshing: false)
     let id = playlist.id
     let albums = controller.albums
-    let changes = albums.$playlists
-      .compactMap { $0.first { $0.id == id }?.songsStamp }
+    let changes = albums.$playlists.combineLatest(albums.$songsRevision)
+      .compactMap { playlists, revisions in
+        playlists.first { $0.id == id }?.songsStamp(revision: revisions[id] ?? 0)
+      }
       .removeDuplicates()
       .dropFirst()
       .map { _ in }
@@ -76,7 +78,7 @@ import Combine
     changes.merge(with: removals, updates)
       .debounce(for: CarPlayController.settle, scheduler: DispatchQueue.main)
       .sink { [weak screen] in
-        screen?.load(albums.playlists.first { $0.id == id } ?? playlist, refreshing: true)
+        screen?.load(albums.current(playlist), refreshing: true)
       }
       .store(in: &screen.subscriptions)
     return screen
@@ -178,22 +180,22 @@ import Combine
   /// `refreshing` skips the device's list, so the rows shown stay until the
   /// server answers, and stay when it cannot be asked.
   private func load(
-    _ stream: AsyncStream<[Song]>, numbered: Bool, empty: String? = nil,
+    _ stream: AsyncStream<CollectionSongs.List>, numbered: Bool, empty: String? = nil,
     refreshing: Bool = false, as playable: @escaping ([Song]) -> Album
   ) {
     if !refreshing { template.showsSpinnerWhileEmpty = true }
     let task = Task { [weak self] in
-      var lists = 0
-      for await songs in stream {
-        lists += 1
+      var isListed = false
+      for await list in stream {
         guard let self else { return }
-        if refreshing, lists == 1 { continue }
-        if songs.isEmpty, lists > 1, let empty {
+        isListed = list.isListed
+        if refreshing, !isListed { continue }
+        if list.songs.isEmpty, isListed, let empty {
           rows = []
           template.emptyViewTitleVariants = [empty]
           template.updateSections([])
         } else {
-          show(playable(songs), numbered: numbered)
+          show(playable(list.songs), numbered: numbered)
         }
       }
       guard let self, !Task.isCancelled else { return }
@@ -201,7 +203,7 @@ import Combine
       // Nothing to show and no list from the server, or one without songs
       // and nothing to say of it: there was no server to ask, also after a
       // refresh that cut the first load short, or the songs could not be had.
-      if rows.isEmpty, lists < 2 || empty == nil {
+      if rows.isEmpty, !isListed || empty == nil {
         template.emptyViewTitleVariants = [CollectionSongs.unavailableText]
       }
     }
@@ -242,10 +244,10 @@ import Combine
     var covers: [CarPlayImages.Cover] = []
     var rows: [Row] = []
     func row(_ entry: QueueEntity, at index: Int, isCurrent: Bool) -> CPListItem {
-      let artist = entry.artistName ?? "Unknown"
+      let artist = entry.artist
       let reason = isCurrent ? nil : RecommendationLog.shared.shownReason(for: entry)
       let item = CPListItem(
-        text: entry.songName ?? "Unknown",
+        text: entry.title,
         detailText: reason.map { "\(artist) · \($0.label)" } ?? artist,
         image: images.tile(Glyph.album, size: size))
       item.playingIndicatorLocation = .trailing

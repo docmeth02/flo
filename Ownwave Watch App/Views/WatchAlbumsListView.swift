@@ -11,8 +11,7 @@ struct WatchAlbumsListView: View {
   @AppStorage(AlbumOrder.storageKey) private var order = AlbumOrder.initial
   // The last sort, so a redraw sorts again only when the list or order changed.
   @State private var sort = SortMemo<AlbumOrder>()
-  @State private var openedAlbum: Album?
-  @State private var openedArtist: Artist?
+  @State private var opened = ItemMenu.Opened()
   @State private var menu: MenuTarget?
 
   var body: some View {
@@ -27,12 +26,10 @@ struct WatchAlbumsListView: View {
     ) {
       SortHeader(count: counted(albums.count, "album"), order: $order)
       PinnedList(items: albums, kind: .album, allLabel: "All Albums") { albums, _ in
-        AlbumGrid(albums: albums, menu: $menu) { openedAlbum = $0 }
+        AlbumGrid(albums: albums, menu: $menu) { opened.album = $0 }
       }
     }
-    .navigationDestination(item: $openedAlbum) { WatchAlbumDetailView(album: $0) }
-    .navigationDestination(item: $openedArtist) { WatchArtistDetailView(artist: $0) }
-    .itemMenu($menu, openedArtist: $openedArtist)
+    .itemMenu($menu, opening: $opened)
     .onAppear {
       albumViewModel.fetch(.albums)
     }

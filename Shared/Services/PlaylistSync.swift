@@ -21,7 +21,7 @@ import Foundation
 /// the daily run takes only the new songs, and leaves the rest to the
 /// playlist's Update, which its screen then offers.
 @MainActor final class PlaylistSync: ObservableObject {
-  static let shared = PlaylistSync(
+  static let shared: PlaylistSync = .init(
     store: JSONFile(
       fileURL: URL.applicationSupportDirectory.appendingPathComponent("playlist-sync.json"),
       label: "playlist sync", empty: State(),
@@ -71,8 +71,9 @@ import Foundation
     /// Removes the playlist's songs outside `keeping` and orders the rest;
     /// with nothing to keep, the whole download.
     var remove: (_ playlistId: String, _ keeping: Set<String>, _ order: [String]) throws -> Void
-    /// The media id of the song playing, whose file stays for now.
-    var playing: () -> String?
+    /// The media id of the song in the player, playing or waiting there,
+    /// whose file stays for now; nil for none. Throws while it cannot be told.
+    var playing: () throws -> String?
     var now: () -> Date
     /// How long the daily run waits, so the plays, likes and ratings still
     /// to be sent reach the server before it builds its lists.
@@ -173,9 +174,9 @@ import Foundation
 
   /// The playlists of the account signed in whose update is still arriving.
   @Published private(set) var pending: Set<String> = []
-  /// The playlists whose update has everything but waits for the song
-  /// playing to let go of a file that left, with that song's media id: done
-  /// as far as a screen shows.
+  /// The playlists whose update has everything but waits for the song in
+  /// the player to let go of a file that left, with that song's media id:
+  /// done as far as a screen shows.
   private var heldByPlayback: [String: String] = [:]
 
   private let store: JSONFile<State>
@@ -190,6 +191,9 @@ import Foundation
   /// A daily run is waiting or under way.
   private(set) var isChecking = false
   private var observers: Set<AnyCancellable> = []
+  /// The app's player once it exists, whose song the live `playing` answers.
+  fileprivate weak var player: PlayerViewModel?
+  private var songChanges: AnyCancellable?
 
   init(store: JSONFile<State>, environment: Environment) {
     self.store = store
@@ -209,20 +213,37 @@ import Foundation
       .sink { [weak self] _ in self?.settleAll() }.store(in: &observers)
     // A download removed, or all of them: its update and enrolment go too.
     session.downloadsRemoved.sink { [weak self] in self?.forgetRemoved() }.store(in: &observers)
-    for name: Notification.Name in [AppPlatform.didBecomeActive, .networkBecameOnline, .didLogin] {
-      center.publisher(for: name).receive(on: DispatchQueue.main)
-        .sink { [weak self] _ in
-          self?.settleAll()
-          self?.checkIfDue()
-        }.store(in: &observers)
+    let wake: @MainActor () -> Void = { [weak self] in
+      self?.settleAll()
+      self?.checkIfDue()
     }
+    for name: Notification.Name in [AppPlatform.didBecomeActive, .networkBecameOnline] {
+      center.publisher(for: name).receive(on: DispatchQueue.main)
+        .sink { _ in wake() }.store(in: &observers)
+    }
+    SessionEvents.onLogin(wake)
     // The logout cancelled every download, so no target can still arrive.
-    center.publisher(for: .didLogout).receive(on: DispatchQueue.main)
-      .sink { [weak self] _ in self?.dropTargets() }.store(in: &observers)
+    SessionEvents.onLogout { [weak self] in self?.dropTargets() }
     settleAll()
     #if DEBUG
       runDebugActions()
     #endif
+  }
+
+  /// Follows `player`, the app's one: a file an update left for its song
+  /// goes when another song takes its place. Again for the same player
+  /// changes nothing.
+  func attach(_ player: PlayerViewModel) {
+    guard player !== self.player else { return }
+    self.player = player
+    // Its song is the row of `queue` at `activeQueueIdx`, so these two tell
+    // every change of it: another song, a new queue, the queue cleared at a
+    // logout. Both publish before they change, and a new queue sets one
+    // after the other, so the song is asked for a turn later.
+    songChanges = player.$queue.map { _ in () }
+      .merge(with: player.$activeQueueIdx.map { _ in () })
+      .receive(on: DispatchQueue.main)
+      .sink { [weak self] in self?.playbackMoved() }
   }
 
   // MARK: - Update
@@ -289,12 +310,7 @@ import Foundation
     }
     publishPending()
 
-    var before = environment.stored(id)
-    // The song an earlier update left for playback is no news.
-    if wasHeld, let playing = environment.playing(), !target.contains(playing) {
-      before.remove(playing)
-    }
-    let drift = Drift(server: target, here: before)
+    let drift = difference(server: target, here: environment.stored(id), wasHeld: wasHeld)
     RequestLog.shared.note(
       "playlist sync: \(playlist.name) new=\(drift.new) gone=\(drift.gone)")
     environment.queue(playlist, songs)
@@ -335,16 +351,20 @@ import Foundation
     guard status == .idle || status == .failed, let listed, !(isSmart && listed.isEmpty) else {
       return nil
     }
-    let server = listed.map(\.mediaFileId)
+    let drift = difference(
+      server: listed.map(\.mediaFileId), here: here, wasHeld: heldByPlayback[playlistId] != nil)
+    return drift.isEmpty ? nil : .differs(drift)
+  }
+
+  /// How a download (`here`) differs from the list. The song an update left
+  /// for playback (`wasHeld`) is no news: it goes by itself when another
+  /// song takes its place.
+  private func difference(server: [String], here: Set<String>, wasHeld: Bool) -> Drift {
     var here = here
-    // The song an update left for playback goes by itself when it ends.
-    if heldByPlayback[playlistId] != nil, let playing = environment.playing(),
-      !server.contains(playing)
-    {
+    if wasHeld, let playing = try? environment.playing(), !server.contains(playing) {
       here.remove(playing)
     }
-    let drift = Drift(server: server, here: here)
-    return drift.isEmpty ? nil : .differs(drift)
+    return Drift(server: server, here: here)
   }
 
   // MARK: - Settling
@@ -355,8 +375,8 @@ import Foundation
     guard loadState(), let account = environment.account(),
       let target = state.accounts[account]?.targets[id]
     else { return }
-    // Nothing is left to do for it until that song stops playing.
-    if let held = heldByPlayback[id], held == environment.playing() { return }
+    // Nothing is left to do for it until another song takes that one's place.
+    if let held = heldByPlayback[id], held == (try? environment.playing()) { return }
     var keeping = Set(target)
     let stored = environment.stored(id)
     guard keeping.isSubset(of: stored) else {
@@ -364,8 +384,15 @@ import Foundation
       if !environment.isArriving(id) { drop(id, of: account) }
       return
     }
-    // Its file plays on, and the update stays open until it can go too.
-    let playing = environment.playing().flatMap { stored.contains($0) ? $0 : nil }
+    let inPlayer: String?
+    do {
+      inPlayer = try environment.playing()
+    } catch {
+      // Any of the files may be the one in use: none goes in this pass.
+      return RequestLog.shared.note("playlist sync: songs kept, the queue was not read: \(error)")
+    }
+    // Its file stays in use, and the update stays open until it can go too.
+    let playing = inPlayer.flatMap { stored.contains($0) ? $0 : nil }
     let waitsForPlayback = playing.map { keeping.insert($0).inserted } ?? false
     do {
       try environment.remove(id, keeping, target)
@@ -378,7 +405,8 @@ import Foundation
     publishPending()
   }
 
-  /// The song playing changed: a file an update left for it can go now.
+  /// Another song is in the player: a file an update left for the one before
+  /// can go now.
   func playbackMoved() {
     if !heldByPlayback.isEmpty { settleAll() }
   }
@@ -396,7 +424,8 @@ import Foundation
     publishPending()
   }
 
-  private func forgetRemoved() {
+  /// Stops following every playlist whose download is gone.
+  func forgetRemoved() {
     guard loadState() else { return }
     let ids = state.accounts.values.reduce(into: Set<String>()) {
       $0.formUnion($1.enrolled)
@@ -405,7 +434,9 @@ import Foundation
     for id in ids where !environment.hasDownload(id) { stop(id) }
   }
 
-  private func dropTargets() {
+  /// Ends every update, whichever account started it; the playlists stay
+  /// enrolled.
+  func dropTargets() {
     for id in generations.keys { bump(id) }
     heldByPlayback = [:]
     guard loadState() else { return }
@@ -450,8 +481,14 @@ import Foundation
   func check(_ account: String) async {
     state.accounts[account]?.triedAt = environment.now()
     save()
-    guard let playlists = try? await environment.playlists(), environment.account() == account
-    else { return }
+    let playlists: [Playlist]
+    do {
+      playlists = try await environment.playlists()
+    } catch {
+      return RequestLog.shared.note(
+        "playlist sync: playlists not read: \(error.localizedDescription)")
+    }
+    guard environment.account() == account else { return }
     var answered = true
     for id in state.accounts[account]?.enrolled.sorted() ?? [] {
       guard let playlist = playlists.first(where: { $0.id == id }), environment.hasDownload(id)
@@ -525,18 +562,24 @@ extension PlaylistSync.Environment {
     },
     remove: { id, keeping, order in
       // Nothing of it is wanted: the download goes whole, record and cover.
-      guard !keeping.isEmpty else {
-        var removal: Result<Void, Error> = .success(())
-        DownloadStore.removeDownloadedCollection(id: id) { removal = $0 }
-        return try removal.get()
-      }
+      guard !keeping.isEmpty else { return try DownloadStore.removeDownloadedCollection(id: id) }
       if try DownloadStore.removeSongs(collectionId: id, keeping: keeping) {
         // Its mosaic is of the albums it holds now.
-        DownloadSession.downloadCover(artId: Playlist.mosaicId(for: id), as: id)
+        DownloadSession.downloadCover(
+          artId: CollectionDownload.coverArtId(for: id, isPlaylist: true), as: id)
       }
       DownloadStore.setPlaylistPositions(playlistId: id, order: order)
     },
-    playing: { NowPlayingTarget.current.flatMap { $0.isLiveRadio ? nil : $0.playbackID } },
+    playing: {
+      // A restored queue's song too, which Play starts from its file. While
+      // the player holds none, or does not exist yet (a launch in the
+      // background, or its first moments), the stored queue's, which the next
+      // player restores.
+      guard let song = PlaylistSync.shared.player?.nowPlaying else {
+        return try PlayerViewModel.storedSongId()
+      }
+      return song.isLiveRadio ? nil : song.id
+    },
     now: Date.init,
     settleDelay: .seconds(5))
 }

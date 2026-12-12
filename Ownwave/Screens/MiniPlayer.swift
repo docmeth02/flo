@@ -129,9 +129,9 @@ struct MiniPlayer: View {
 
   private func titles(_ song: QueueEntity, isInline: Bool) -> some View {
     VStack(alignment: .leading, spacing: 0) {
-      Text(song.songName ?? "Unknown").font(.rowSubtitle.weight(.semibold))
+      Text(song.title).font(.rowSubtitle.weight(.semibold))
       if !isInline {
-        Text(song.artistName ?? "Unknown").font(.meta).foregroundStyle(palette.secondary)
+        Text(song.artist).font(.meta).foregroundStyle(palette.secondary)
       }
     }
     .lineLimit(1)
@@ -160,7 +160,7 @@ struct MiniPlayer: View {
     } label: {
       HStack(spacing: 10) {
         Image(systemName: "sparkles").foregroundStyle(palette.accent)
-        Text("Play Something").font(.buttonLabel)
+        Text(String.playSomething).font(.buttonLabel)
         if !isWide { Spacer(minLength: 0) }
         if player.isGeneratingMix { ProgressView() }
       }

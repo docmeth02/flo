@@ -15,7 +15,7 @@ struct WatchPlaylistDetailView: View {
   /// The playlist as the library lists it now, so a rename or new rules
   /// show without leaving the screen.
   private var current: Playlist {
-    albumViewModel.playlists.first { $0.id == playlist.id } ?? playlist
+    albumViewModel.current(playlist)
   }
 
   /// The playlist with the songs shown, as the player and downloads take it.
@@ -26,6 +26,7 @@ struct WatchPlaylistDetailView: View {
   }
 
   var body: some View {
+    let current = current
     CollectionDetailView(
       collectionId: playlist.id,
       artId: current.artId,
@@ -57,7 +58,7 @@ struct WatchPlaylistDetailView: View {
       loader.refreshIfStale()
     }
     // Saved again elsewhere: its songs may differ.
-    .onChange(of: current.songsStamp) { loader.refresh() }
+    .onChange(of: albumViewModel.songsStamp(of: current)) { loader.refresh() }
   }
 
   /// Brings the download to the songs the playlist has now and says how it

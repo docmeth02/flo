@@ -14,7 +14,7 @@ enum TourStep: CaseIterable {
 
   var title: String {
     switch self {
-    case .play: "Play Something"
+    case .play: .playSomething
     case .rate: "Rate as you listen"
     case .why: "Why this song"
     case .peek: "Up Next"

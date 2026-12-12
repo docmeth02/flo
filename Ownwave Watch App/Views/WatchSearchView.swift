@@ -18,8 +18,7 @@ struct WatchSearchView: View {
   @State private var library: Library?
   /// Nil while there is nothing to search.
   @State private var found: Found?
-  @State private var openedAlbum: Album?
-  @State private var openedArtist: Artist?
+  @State private var opened = ItemMenu.Opened()
   @State private var openedPlaylist: Playlist?
   @State private var menu: MenuTarget?
   @StateObject private var radio = ArtistRadio()
@@ -35,11 +34,7 @@ struct WatchSearchView: View {
   private struct Found {
     let query: String
     let results: LibrarySearch.Results
-    /// By name, which `LibrarySearch` does not search.
-    let playlists: [Playlist]
     let top: MenuTarget?
-
-    var isEmpty: Bool { results.isEmpty && playlists.isEmpty }
   }
 
   #if DEBUG
@@ -52,7 +47,7 @@ struct WatchSearchView: View {
   var body: some View {
     List {
       if let found {
-        if found.isEmpty {
+        if found.results.isEmpty {
           placeholder(
             tint: Dusk.secondary, title: "No results",
             message: "Nothing in your library matches \u{201C}\(found.query)\u{201D}.")
@@ -69,10 +64,8 @@ struct WatchSearchView: View {
     .environment(\.defaultMinListRowHeight, 1)
     .brandNavigationTitle("Search")
     .searchable(text: $query)
-    .navigationDestination(item: $openedArtist) { WatchArtistDetailView(artist: $0) }
-    .navigationDestination(item: $openedAlbum) { WatchAlbumDetailView(album: $0) }
     .navigationDestination(item: $openedPlaylist) { WatchPlaylistDetailView(playlist: $0) }
-    .itemMenu($menu, openedAlbum: $openedAlbum, openedArtist: $openedArtist)
+    .itemMenu($menu, opening: $opened)
     .artistRadio(radio)
     .task {
       // Once: the view reappears after every pushed album or artist.
@@ -95,16 +88,13 @@ struct WatchSearchView: View {
       let query = query
       let results = await Task.detached {
         LibrarySearch.search(
-          query, artists: library.artists, albums: library.albums, songs: library.songs,
-          limits: .watch)
+          query, artists: library.artists, albums: library.albums,
+          playlists: library.playlists, songs: library.songs, limits: .watch)
       }.value
       guard !Task.isCancelled else { return }
-      // Trimmed as the search trims it.
-      let name = query.trimmingCharacters(in: .whitespacesAndNewlines)
       found = results.map {
         Found(
           query: query, results: $0,
-          playlists: library.playlists.filter { $0.name.localizedStandardContains(name) },
           top: LibrarySearch.topResult(query, in: $0, isPinned: pinStore.isPinned))
       }
       if let results {
@@ -137,7 +127,7 @@ struct WatchSearchView: View {
     }
     rows("Artists", results.artists.map(MenuTarget.artist), without: top)
     rows("Albums", results.albums.map(MenuTarget.album), without: top)
-    rows("Playlists", found.playlists.map(MenuTarget.playlist), without: top)
+    rows("Playlists", results.playlists.map(MenuTarget.playlist), without: top)
 
     let songs = results.songs.filter { MenuTarget.searched($0).id != top?.id }
     if !songs.isEmpty {
@@ -197,8 +187,8 @@ struct WatchSearchView: View {
   private func open(_ target: MenuTarget) {
     switch target {
     case .song(let song, _, _): play(song)
-    case .album(let album): openedAlbum = album
-    case .artist(let artist): openedArtist = artist
+    case .album(let album): opened.album = album
+    case .artist(let artist): opened.artist = artist
     case .playlist(let playlist): openedPlaylist = playlist
     case .radio: break
     }

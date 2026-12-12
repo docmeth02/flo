@@ -182,8 +182,7 @@ struct TasteView: View {
         let part = rows.filter { $0.kind == kind }
         if !part.isEmpty {
           VStack(spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-              SectionTitle(heading)
+            SectionTitle(heading, spacing: 10) {
               if plays, kind == .song {
                 SongsButtons(collection: .boosted(part.compactMap(\.song)))
               }
@@ -469,7 +468,6 @@ private struct VarietyCard: View {
     }
     .padding(EdgeInsets(top: 18, leading: 16, bottom: 16, trailing: 16))
     .sensoryFeedback(.selection, trigger: variety)
-    .onChange(of: variety) { WatchLink.shared.updateWatch() }
   }
 
   private var index: Int { Self.stops.firstIndex(of: variety) ?? 1 }

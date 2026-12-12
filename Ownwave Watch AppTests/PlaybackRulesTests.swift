@@ -51,7 +51,7 @@ final class PlaybackRulesTests: XCTestCase {
 
   /// Only Navidrome's own answer to a login logs out; a bare 401 from a proxy
   /// and a lost connection keep the session.
-  func testLoginErrors() {
+  func testOnlyNavidromesOwnAnswerRejectsALogin() {
     let body = Data(#"{"error":"Invalid username or password"}"#.utf8)
     XCTAssertEqual(
       AuthError(login: status(401), body: body),
@@ -65,6 +65,66 @@ final class PlaybackRulesTests: XCTestCase {
       AuthError(login: .sessionTaskFailed(error: offline), body: nil),
       .server(message: offline.localizedDescription))
     XCTAssertEqual(AuthError(login: status(502), body: nil), .unknown)
+  }
+
+  private func decision(_ json: String) throws -> TranscodeDecision {
+    try JSONDecoder().decode(TranscodeDecision.self, from: Data(json.utf8))
+  }
+
+  private func source(_ json: String, suffix: String? = "m4a", offset: Int) throws -> StreamSource?
+  {
+    StreamSources.streamSource(
+      try decision(json), songId: "s1", originalSuffix: suffix, offset: offset)
+  }
+
+  /// The original file is preferred and always starts at 0: the player
+  /// seeks it, so a resume must not ask the server for an offset.
+  func testADirectPlayTakesNoOffset() throws {
+    let both = #"""
+      {"canDirectPlay":true,"canTranscode":true,"transcodeParams":"token",
+      "sourceStream":{"container":"flac"},"transcodeStream":{"container":"mp3"}}
+      """#
+    let direct = try XCTUnwrap(source(both, offset: 90))
+    XCTAssertFalse(direct.isTranscoded)
+    XCTAssertEqual(direct.suffix, "flac")
+    XCTAssertEqual(direct.parameters["mediaId"] as? String, "s1")
+    XCTAssertEqual(direct.parameters["transcodeParams"] as? String, "token")
+    XCTAssertNil(direct.parameters["offset"])
+
+    // Without a container named, the song's own suffix, else the source's.
+    let unnamed = #"{"canDirectPlay":true,"transcodeParams":"token"}"#
+    XCTAssertEqual(try source(unnamed, offset: 0)?.suffix, "m4a")
+    XCTAssertEqual(try source(unnamed, suffix: nil, offset: 0)?.suffix, "raw")
+    XCTAssertEqual(try source(unnamed, suffix: "", offset: 0)?.suffix, "raw")
+  }
+
+  /// A transcode cannot be seeked: it starts where the song broke off.
+  func testATranscodeTakesTheOffset() throws {
+    let transcode = #"""
+      {"canDirectPlay":false,"canTranscode":true,"transcodeParams":"token",
+      "transcodeStream":{"container":"opus"}}
+      """#
+    let resumed = try XCTUnwrap(source(transcode, offset: 90))
+    XCTAssertTrue(resumed.isTranscoded)
+    XCTAssertEqual(resumed.suffix, "opus")
+    XCTAssertEqual(resumed.parameters["offset"] as? Int, 90)
+    XCTAssertEqual(resumed.parameters["transcodeParams"] as? String, "token")
+    XCTAssertNil(try XCTUnwrap(source(transcode, offset: 0)).parameters["offset"])
+
+    let unnamed = #"{"canTranscode":true,"transcodeParams":"token","transcodeStream":{}}"#
+    XCTAssertEqual(try source(unnamed, offset: 0)?.suffix, "mp3")
+  }
+
+  /// Without a token, or with neither the file nor a transcode allowed, the
+  /// decision allows no stream.
+  func testADecisionWithoutATokenOrAStreamAllowsNone() throws {
+    XCTAssertNil(try source(#"{"canDirectPlay":true,"canTranscode":true}"#, offset: 0))
+    XCTAssertNil(try source(#"{"canDirectPlay":true,"transcodeParams":""}"#, offset: 0))
+    XCTAssertNil(
+      try source(
+        #"{"canDirectPlay":false,"canTranscode":false,"transcodeParams":"token"}"#, offset: 0))
+    XCTAssertNil(try source(#"{"canTranscode":true,"transcodeParams":"token"}"#, offset: 0))
+    XCTAssertNil(try source(#"{"transcodeParams":"token","errorReason":"no"}"#, offset: 0))
   }
 
   /// A dead zone is asked once more and then waited out; only the server's
@@ -194,6 +254,41 @@ final class PlaybackRulesTests: XCTestCase {
     XCTAssertEqual(Player.storedQueue(rows: 5, isRadio: false, volatileStore: true), .keep)
   }
 
+  /// The song a launch puts in the player is the row at the stored index,
+  /// the last row for an index past the end; no queue and a station name
+  /// none, and a queue that waits unread cannot say.
+  func testTheStoredQueueNamesTheSongALaunchRestores() throws {
+    typealias Player = PlayerViewModel
+    let service = PlaybackService(context: CoreDataManager.inMemoryContainer().viewContext)
+    func store(_ ids: String...) throws -> [QueueEntity] {
+      let rows = ids.map {
+        service.makeEntry(song: Song.fixture($0), context: "Album", isFromPlaylist: false)
+      }
+      XCTAssertTrue(service.store(order: rows))
+      return try service.fetchQueue()
+    }
+    func song(_ rows: [QueueEntity], at index: Int) throws -> String? {
+      try Player.storedSongId(rows: rows, index: index, volatileStore: false)
+    }
+
+    let queue = try store("a", "b", "c")
+    XCTAssertEqual(try song(queue, at: 1), "b")
+    // Shuffled and played as "cab" with "a" playing, the rows stay stored as
+    // "abc" and the index is "a"'s place among them.
+    XCTAssertEqual(try song(queue, at: 0), "a")
+    XCTAssertEqual(try song(queue, at: 7), "c")
+    XCTAssertEqual(Player.storedIndex(7, rows: 3), 2)
+    XCTAssertEqual(Player.storedIndex(1, rows: 3), 1)
+    // Without rows the index is left for a launch that can read them.
+    XCTAssertEqual(Player.storedIndex(4, rows: 0), 4)
+    XCTAssertThrowsError(try Player.storedSongId(rows: queue, index: 1, volatileStore: true))
+
+    XCTAssertNil(try song(try store(), at: 0))
+    let station = try store("s")
+    station[0].duration = .infinity
+    XCTAssertNil(try song(station, at: 0))
+  }
+
   /// The watch keeps a start through its output setup's interruptions, a
   /// bounded number of times; the phone pauses on every interruption.
   func testInterruptionKeepsOnlyAWatchStartUnderWay() {
@@ -240,5 +335,33 @@ final class PlaybackRulesTests: XCTestCase {
     for rate in TranscodingSettings.bitRates {
       XCTAssertEqual(TranscodingSettings.offeredBitRate(rate), rate)
     }
+  }
+
+  /// Back on the watch after more than a glance away, music playing shows
+  /// the player: from anywhere but the player page itself, which stays as
+  /// it is unless a queue was pushed over it and the app was left.
+  func testComingBackWhileMusicPlaysShowsThePlayer() {
+    func returns(
+      isPlaying: Bool = true, away: TimeInterval = 9, onPlayerPage: Bool = false,
+      leftTheApp: Bool = false, queueShown: Bool = false
+    ) -> Bool {
+      PlayerViewModel.returnsToPlayer(
+        isPlaying: isPlaying, away: away, onPlayerPage: onPlayerPage, leftTheApp: leftTheApp,
+        queueShown: queueShown)
+    }
+    XCTAssertTrue(returns())
+    XCTAssertTrue(returns(leftTheApp: true))
+    XCTAssertFalse(returns(isPlaying: false))
+    XCTAssertFalse(returns(away: 8))
+    XCTAssertFalse(returns(away: 2, leftTheApp: true))
+    // The player page: only a queue over it, after another app, gives way.
+    XCTAssertFalse(returns(onPlayerPage: true))
+    XCTAssertFalse(returns(onPlayerPage: true, leftTheApp: true))
+    XCTAssertFalse(returns(onPlayerPage: true, queueShown: true))
+    XCTAssertTrue(returns(onPlayerPage: true, leftTheApp: true, queueShown: true))
+    XCTAssertFalse(
+      returns(isPlaying: false, onPlayerPage: true, leftTheApp: true, queueShown: true))
+    // Browsing with the queue's flag left set is still not the player page.
+    XCTAssertTrue(returns(queueShown: true))
   }
 }

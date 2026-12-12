@@ -21,10 +21,14 @@ struct ItemMenuItems: View {
   @ObservedObject private var watch = WatchLink.shared
   @ObservedObject private var ratings = RatingStore.shared
   @ObservedObject private var genres = LibraryGenres.shared
+  @ObservedObject private var connectivity = ConnectivityMonitor.shared
   @Environment(\.openRoute) private var openRoute
   @Environment(\.shownItemId) private var shownItemId
 
   private var actions: MenuActions { MenuActions(player: app.player, pins: pins, stars: stars) }
+
+  /// Changing a playlist, adding to one and making one need the server.
+  private var isOffline: Bool { !connectivity.canReachServer }
 
   var body: some View {
     if let isPinned = actions.isPinned(target) {
@@ -83,8 +87,6 @@ struct ItemMenuItems: View {
 
   // MARK: - Playlists
 
-  // Each needs the server, so they wait while it cannot be reached.
-
   /// Edit Rules or Edit Playlist, Rename and Delete for a playlist of the
   /// user's.
   private func playlistChanges(_ playlist: Playlist) -> some View {
@@ -97,13 +99,12 @@ struct ItemMenuItems: View {
       Button("Rename", systemImage: "pencil") { scene.renaming = playlist }
       Button("Delete", systemImage: "trash", role: .destructive) { scene.deleting = playlist }
     }
-    .disabled(!ConnectivityMonitor.shared.canReachServer)
+    .disabled(isOffline)
   }
 
   /// Add to Playlist for a song or an album, and in Now Playing for the
   /// queue.
   @ViewBuilder private var addToPlaylist: some View {
-    let isOffline = !ConnectivityMonitor.shared.canReachServer
     switch target {
     case .song(let song, _, _):
       Button("Add to Playlist", systemImage: "text.badge.plus") {
@@ -130,7 +131,6 @@ struct ItemMenuItems: View {
   /// A new smart playlist that starts from the artist, or from a song's or
   /// an album's album, artist or genre.
   @ViewBuilder private var newSmartPlaylist: some View {
-    let isOffline = !ConnectivityMonitor.shared.canReachServer
     let starts = smartStarts
     if case .artist(let artist) = target, Self.isKnown(artist.name) {
       Button("New Smart Playlist", systemImage: Glyph.smartPlaylist) {
@@ -219,7 +219,7 @@ struct ItemMenuItems: View {
   private var isLoading = false
 
   private init() {
-    AppModel.onLogout { LibraryGenres.shared.forget() }
+    SessionEvents.onLogout { LibraryGenres.shared.forget() }
   }
 
   /// Nil until the library was read, and for a song it does not know.
@@ -237,13 +237,13 @@ struct ItemMenuItems: View {
     guard !isLoading else { return }
     isLoading = true
     let syncedAt = Self.librarySyncedAt
-    let generation = LibraryCacheManager.shared.generation
+    let epoch = AuthService.shared.sessionEpoch
     Task {
       let index = await SmartPlaybackService.shared.libraryIndex(allowSync: false)
       let genres = index.songs.compactMapValues(\.genres.first)
       isLoading = false
       // Read before a logout: the previous account's songs.
-      guard LibraryCacheManager.shared.generation == generation else { return }
+      guard AuthService.shared.sessionEpoch == epoch else { return }
       // A library not synced yet is read again on the next ask, which a
       // published empty answer would start at once.
       guard !genres.isEmpty else { return }

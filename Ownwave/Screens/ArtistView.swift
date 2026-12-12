@@ -137,8 +137,7 @@ struct ArtistView: View {
 
   private var topSongsSection: some View {
     VStack(spacing: 10) {
-      HStack(alignment: .firstTextBaseline) {
-        SectionTitle("Top Songs")
+      SectionTitle("Top Songs") {
         // Fewer than asked for are all there are.
         if topSongs.count >= Self.topSongCount {
           NavigationLink("See all", value: Route.topSongs(artist))
@@ -205,18 +204,11 @@ struct TopSongsView: View {
             }
           }
         } else {
-          Group {
-            if state.isLoading {
-              StateView(kind: .loading)
-            } else if state.failed {
-              StateView(
-                kind: .error("The server could not be reached.", retry: { Task { await load() } })
-              )
-            } else {
-              StateView(
-                kind: .empty("The server knows no top songs of this artist."),
-                systemImage: Glyph.playlist)
-            }
+          StateView(
+            state: state, empty: "The server knows no top songs of this artist.",
+            systemImage: Glyph.playlist
+          ) {
+            Task { await load() }
           }
           .pagePlaceholder()
         }
@@ -259,45 +251,6 @@ private struct TopSongRow: View {
     } trailing: {
       ItemMenuButton(target: menu)
     }
-  }
-}
-
-/// Play and Shuffle as an album's screen draws them: Play filled, Shuffle
-/// round, or in a wide column named and as wide as a header column, with
-/// what follows them on the row.
-private struct PlayShuffle<Trailing: View>: View {
-  var tint: Color?
-  let play: () -> Void
-  let shuffle: () -> Void
-  /// Takes the buttons' height.
-  @ViewBuilder var trailing: (CGFloat) -> Trailing
-
-  @Environment(\.contentWidth) private var width
-
-  var body: some View {
-    let isWide = PageLayout.isWide(width)
-    let size: CGFloat = isWide ? 44 : 50
-    HStack(spacing: 10) {
-      Button(action: play) { Label("Play", systemImage: "play.fill") }
-        .buttonStyle(FillButtonStyle(tint: tint, height: size))
-      if isWide {
-        Button(action: shuffle) { Label("Shuffle", systemImage: "shuffle") }
-          .buttonStyle(PlatterButtonStyle(height: size))
-      } else {
-        Button(action: shuffle) { Image(systemName: "shuffle") }
-          .buttonStyle(CircleButtonStyle(size: size))
-          .accessibilityLabel("Shuffle")
-      }
-      trailing(size)
-    }
-    .frame(maxWidth: isWide ? PageLayout.headerColumn : .infinity)
-    .frame(maxWidth: .infinity, alignment: .leading)
-  }
-}
-
-extension PlayShuffle where Trailing == EmptyView {
-  init(play: @escaping () -> Void, shuffle: @escaping () -> Void) {
-    self.init(play: play, shuffle: shuffle) { _ in EmptyView() }
   }
 }
 

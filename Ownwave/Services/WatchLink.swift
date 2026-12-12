@@ -3,6 +3,7 @@
 //  Ownwave
 //
 
+import Combine
 import WatchConnectivity
 
 /// The iPhone's side of the link with the watch app: it signs the watch in,
@@ -50,6 +51,7 @@ import WatchConnectivity
   private var signInDeadline: Task<Void, Never>?
   /// Transfers `cancelTransfers` ended whose finish has not come yet.
   private var cancelledTransfers: [WCSessionFileTransfer] = []
+  private var settingsChanges: AnyCancellable?
 
   /// A watch that fails to sign in after the wrist went down cannot say so.
   private static let signInTimeout: Duration = .seconds(60)
@@ -60,7 +62,8 @@ import WatchConnectivity
     guard Self.isSupported else { return }
     session.delegate = receiver
     session.activate()
-    AppModel.onLogout {
+    observeSettings()
+    SessionEvents.onLogout {
       WatchLink.shared.cancelSends()
       WatchLink.shared.handoff.cancel()
     }
@@ -130,6 +133,25 @@ import WatchConnectivity
   }
 
   // MARK: - Settings
+
+  /// Sends the state again whenever one of the settings in it is written,
+  /// wherever that happens. Each key on its own: the player writes other
+  /// defaults every second while playing.
+  private func observeSettings() {
+    let defaults = UserDefaults.standard
+    let keys: [KeyPath<UserDefaults, Any?>] = [
+      \.shareWatchSettings, \.cellularBitRate, \.downloadBitRate, \.keepPlaying,
+      \.downloadOverCellular, \.mixVariety, \.showMixReasons, \.syncQueue, \.syncSmartPlaylists,
+    ]
+    let writes =
+      keys.map { defaults.publisher(for: $0, options: .new).map { _ in }.eraseToAnyPublisher() }
+      + [
+        defaults.publisher(for: \.normalizeVolume, options: .new).map { _ in }.eraseToAnyPublisher()
+      ]
+    settingsChanges = Publishers.MergeMany(writes)
+      .receive(on: DispatchQueue.main)
+      .sink { WatchLink.shared.updateWatch() }
+  }
 
   /// Tells the watch the phone's settings, whether to follow them, and the
   /// albums on their way.
@@ -210,11 +232,7 @@ import WatchConnectivity
         sends.removeAll { $0.id == album.id }
         return app.show("Could not send \(album.name)")
       }
-      // A partly arrived album may go again; the songs already there are
-      // simply replaced.
-      if let there = watch.collections.first(where: { $0.id == album.id }),
-        there.songs >= songs.count
-      {
+      if watch.holds(album.id, songs: songs.count) {
         sends.removeAll { $0.id == album.id }
         return app.show("Already on the watch")
       }
@@ -250,12 +268,15 @@ import WatchConnectivity
       guard transfer !== finished, let info = Self.info(of: transfer) else { return false }
       return info.collectionId == collectionId && info.kind == .song
     }
-    guard downloading + transferring.count > 0 else {
+    guard
+      let progress = Link.sendProgress(
+        songs: songs, downloading: downloading,
+        unsent: transferring.map { 1 - $0.progress.fractionCompleted })
+    else {
       sends.remove(at: index)
       return
     }
-    let unsent = transferring.reduce(0) { $0 + 1 - $1.progress.fractionCompleted }
-    sends[index].progress = (Double(2 * songs - 2 * downloading) - unsent) / Double(2 * songs)
+    sends[index].progress = progress
   }
 
   /// Ends a send that cannot finish, with what is on the way.

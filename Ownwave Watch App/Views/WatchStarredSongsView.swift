@@ -13,8 +13,7 @@ struct WatchStarredSongsView: View {
   @ObservedObject private var starStore = StarStore.shared
 
   @Environment(\.showPlayer) private var showPlayer
-  @State private var openedAlbum: Album?
-  @State private var openedArtist: Artist?
+  @State private var opened = ItemMenu.Opened()
   @State private var menu: MenuTarget?
   @State private var toast: Toast.Message?
 
@@ -27,7 +26,8 @@ struct WatchStarredSongsView: View {
       title: "Liked Songs", state: albumViewModel.state(.starredSongs),
       isEmpty: songs.isEmpty,
       empty: .empty(
-        systemImage: "heart.fill", tint: .liked, title: "No liked songs yet",
+        systemImage: "heart.fill", tint: .liked,
+        title: AlbumViewModel.Library.starredSongs.emptyText,
         message: "Tap the heart on Now Playing to add a song here."),
       refresh: { await albumViewModel.refresh(.starredSongs) }
     ) {
@@ -46,9 +46,7 @@ struct WatchStarredSongsView: View {
         }
       }
     }
-    .navigationDestination(item: $openedAlbum) { WatchAlbumDetailView(album: $0) }
-    .navigationDestination(item: $openedArtist) { WatchArtistDetailView(artist: $0) }
-    .itemMenu($menu, openedAlbum: $openedAlbum, openedArtist: $openedArtist)
+    .itemMenu($menu, opening: $opened)
     .toast($toast)
     .onAppear {
       albumViewModel.fetch(.starredSongs)

@@ -95,13 +95,16 @@ final class SceneModel: ObservableObject {
   private var app: AppModel { .shared }
   private var player: PlayerViewModel { app.player }
   private var toastDismissal: Task<Void, Never>?
-  private var logout: AnyCancellable?
+
+  // Ends with the window.
+  private var logout: NSObjectProtocol?
 
   init() {
-    // Ends with the window, unlike `AppModel.onLogout`.
-    logout = NotificationCenter.default.publisher(for: .didLogout)
-      .receive(on: DispatchQueue.main)
-      .sink { [weak self] _ in MainActor.assumeIsolated { self?.signedOut() } }
+    logout = SessionEvents.onLogout { [weak self] in self?.signedOut() }
+  }
+
+  deinit {
+    if let logout { SessionEvents.remove(logout) }
   }
 
   /// A logout ends a tour; `tourSeen` is only set at its end, so it starts
@@ -114,8 +117,17 @@ final class SceneModel: ObservableObject {
   }
 
   /// A playlist draft or an addition is open: it is left only through its
-  /// own Cancel or its end, so nothing else may present or navigate.
+  /// own Cancel, its Save or a logout, so nothing else may present or
+  /// navigate.
   var holdsDraft: Bool { editing != nil || adding != nil }
+
+  /// Clears the window for something to present or navigate to, unless a
+  /// draft is open; false then, and nothing changed.
+  func takeOver() -> Bool {
+    guard !holdsDraft else { return false }
+    closePresentations()
+    return true
+  }
 
   /// Closes Now Playing, the Settings sheet and what a playlist asked.
   func closePresentations() {
@@ -148,8 +160,7 @@ final class SceneModel: ObservableObject {
   /// Opens Now Playing on the player, or with `queue` on Up Next, in place
   /// of Settings.
   func showNowPlaying(queue: Bool = false) {
-    guard !holdsDraft else { return }
-    isSettingsPresented = false
+    guard takeOver() else { return }
     showsQueue = queue
     isNowPlayingPresented = true
   }
@@ -257,7 +268,8 @@ final class SceneModel: ObservableObject {
     present(.songs(playlist, adding: adding))
   }
 
-  /// Opens Add to Playlist over whatever shows, Now Playing included.
+  /// Opens Add to Playlist over whatever shows, Now Playing included, so it
+  /// takes nothing over.
   func addToPlaylist(_ addition: PlaylistAddition) {
     guard ConnectivityMonitor.shared.canReachServer else { return show(.notAvailableOffline) }
     guard !holdsDraft else { return }
@@ -279,7 +291,7 @@ final class SceneModel: ObservableObject {
 
   private func present(_ editing: PlaylistEditing) {
     guard ConnectivityMonitor.shared.canReachServer else { return show(.notAvailableOffline) }
-    closePresentations()
+    guard takeOver() else { return }
     self.editing = editing
   }
 
@@ -299,8 +311,17 @@ final class SceneModel: ObservableObject {
     do {
       try await change()
     } catch {
-      show(ConnectivityMonitor.shared.canReachServer ? failure : .notAvailableOffline)
+      showFailure(failure, for: error)
     }
+  }
+
+  /// Says why a playlist change failed: `text`, that the server cannot be
+  /// reached, or that an album has no songs. A change cut off, by a logout
+  /// or its closed sheet, says nothing.
+  func showFailure(_ text: String, for error: Error) {
+    if error is CancellationError { return }
+    if let empty = error as? Album.NoTracks { return show(empty.localizedDescription) }
+    show(ConnectivityMonitor.shared.canReachServer ? text : .notAvailableOffline)
   }
 
   /// Brings a playlist's download to the songs the server lists now and
@@ -311,23 +332,21 @@ final class SceneModel: ObservableObject {
 
   /// Stops a playlist's download and its update.
   func cancelDownload(of playlist: Playlist) {
-    PlaylistSync.shared.stop(playlist.id)
-    DownloadSession.shared.cancel(collectionId: playlist.id)
+    CollectionDownload.cancel(playlist.id)
   }
 
+  /// A download that started says how: at which bitrate, or that it waits
+  /// for Wi-Fi.
   private func announce(_ outcome: CollectionDownload.Outcome) {
-    switch outcome {
-    case .ready:
-      let bitRate = UserDefaultsManager.downloadBitRate
-      if AppPlatform.isOnCellular, !UserDefaultsManager.downloadOverCellular {
-        show("Downloads when on Wi-Fi")
-      } else {
-        show("Downloading \(TranscodingSettings.phrase(bitRate))")
-      }
-    case .unavailable: show(.notAvailableOffline)
-    case .noSongs: show(CollectionDownload.noSongsMessage)
-    case .downloaded: show("Already on this \(AppPlatform.deviceName)")
-    case .accountChanged, .underway: break
+    guard outcome == .ready else {
+      if let text = outcome.message(device: AppPlatform.deviceName) { show(text) }
+      return
+    }
+    let bitRate = UserDefaultsManager.downloadBitRate
+    if AppPlatform.isOnCellular, !UserDefaultsManager.downloadOverCellular {
+      show("Downloads when on Wi-Fi")
+    } else {
+      show("Downloading \(TranscodingSettings.phrase(bitRate))")
     }
   }
 }

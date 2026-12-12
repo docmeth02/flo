@@ -45,6 +45,14 @@ final class PlaylistEditingTests: XCTestCase {
       ["b", "a", "b", "x"])
   }
 
+  /// The file of those orders as build 59 wrote it.
+  func testTheRepeatsFileOfBuild59StillReads() throws {
+    let url = try makeTemporaryFolder().appendingPathComponent("playlist-repeats.json")
+    try Data(#"{"p":["m1","m2","m1"]}"#.utf8).write(to: url)
+    let file = JSONFile(fileURL: url, label: "test", empty: DownloadStore.repeats.empty)
+    XCTAssertEqual(try file.read(), ["p": ["m1", "m2", "m1"]])
+  }
+
   /// A list the server gave without songs is empty whatever was counted
   /// before.
   func testAnEmptyListSaysNoCount() {
@@ -55,6 +63,28 @@ final class PlaylistEditingTests: XCTestCase {
     XCTAssertEqual(playlist.meta(loaded: [], isListed: true), "Playlist")
   }
 
+  /// A save whose list could not be read again still reloads the playlist's
+  /// screen, and makes up no date for it; a list read again shows the change
+  /// by the server's date alone.
+  func testASaveWithAnUnreadListChangesTheStampNotTheDate() {
+    var saved = Playlist(id: "p", name: "Picked")
+    saved.updatedAt = "2026-12-01T10:00:00Z"
+    let before = saved.songsStamp(revision: 0)
+    let unread = AlbumViewModel.songsRevision(0, saved: saved, listed: saved)
+    XCTAssertNotEqual(saved.songsStamp(revision: unread), before)
+    XCTAssertEqual(saved.songsStamp(revision: unread).updatedAt, saved.updatedAt)
+
+    var listed = saved
+    listed.updatedAt = "2026-12-01T10:05:00Z"
+    XCTAssertEqual(AlbumViewModel.songsRevision(0, saved: saved, listed: listed), 0)
+    XCTAssertNotEqual(listed.songsStamp(revision: 0), before)
+
+    // A smart playlist's songs follow its rules alone.
+    var smart = saved
+    smart.rules = SmartRules(SmartRules.Tree())
+    XCTAssertEqual(smart.songsStamp(revision: 1), smart.songsStamp(revision: 0))
+  }
+
   /// A refresh keeps the songs on screen until the server's list is here,
   /// and what is shown when the server gave none.
   @MainActor func testARefreshKeepsWhatIsShown() async {
@@ -62,8 +92,8 @@ final class PlaylistEditingTests: XCTestCase {
     let first = [Song.fixture("a")]
     await loader.load {
       AsyncStream {
-        $0.yield([])
-        $0.yield(first)
+        $0.yield(([], false))
+        $0.yield((first, true))
         $0.finish()
       }
     }
@@ -75,8 +105,8 @@ final class PlaylistEditingTests: XCTestCase {
     let second = [Song.fixture("a"), Song.fixture("b")]
     await loader.load {
       AsyncStream {
-        $0.yield([])
-        $0.yield(second)
+        $0.yield(([], false))
+        $0.yield((second, true))
         $0.finish()
       }
     }
@@ -86,7 +116,7 @@ final class PlaylistEditingTests: XCTestCase {
     loader.refresh()
     await loader.load {
       AsyncStream {
-        $0.yield([])
+        $0.yield(([], false))
         $0.finish()
       }
     }
@@ -98,21 +128,25 @@ final class PlaylistEditingTests: XCTestCase {
   /// newer one's state alone.
   @MainActor func testALoadTakenOverChangesNothing() async {
     let loader = CollectionSongs()
-    var older: AsyncStream<[Song]>.Continuation!
-    let slow = AsyncStream<[Song]> { older = $0 }
+    var older: AsyncStream<CollectionSongs.List>.Continuation!
+    let slow = AsyncStream<CollectionSongs.List> { older = $0 }
     let first = Task { await loader.load { slow } }
-    await Task.yield()
+    // The older load is under way once the device's songs show.
+    let device = [Song.fixture("device")]
+    older.yield((device, false))
+    for _ in 0..<1000 where loader.songs != device { await Task.yield() }
+    XCTAssertEqual(loader.songs, device)
 
     loader.refresh()
     let newer = [Song.fixture("new")]
     await loader.load {
       AsyncStream {
-        $0.yield([])
-        $0.yield(newer)
+        $0.yield(([], false))
+        $0.yield((newer, true))
         $0.finish()
       }
     }
-    older.yield([Song.fixture("old")])
+    older.yield(([Song.fixture("old")], true))
     older.finish()
     await first.value
     XCTAssertEqual(loader.songs, newer)
@@ -127,13 +161,13 @@ final class PlaylistEditingTests: XCTestCase {
     // The screen's first frame, before its task runs.
     XCTAssertTrue(loader.isLoading)
     XCTAssertFalse(loader.isUnavailable)
-    var device: AsyncStream<[Song]>.Continuation!
-    let lists = AsyncStream<[Song]> { device = $0 }
+    var device: AsyncStream<CollectionSongs.List>.Continuation!
+    let lists = AsyncStream<CollectionSongs.List> { device = $0 }
     let loading = Task { await loader.load { lists } }
     for _ in 0..<10 { await Task.yield() }
     XCTAssertTrue(loader.isLoading)
     // None on the device, and the server did not answer.
-    device.yield([])
+    device.yield(([], false))
     for _ in 0..<10 { await Task.yield() }
     XCTAssertTrue(loader.isLoading)
     device.finish()
@@ -147,8 +181,8 @@ final class PlaylistEditingTests: XCTestCase {
     // The server lists none: empty, not unavailable.
     await loader.load {
       AsyncStream {
-        $0.yield([])
-        $0.yield([])
+        $0.yield(([], false))
+        $0.yield(([], true))
         $0.finish()
       }
     }
@@ -159,11 +193,12 @@ final class PlaylistEditingTests: XCTestCase {
     loader.reload()
     await loader.load {
       AsyncStream {
-        $0.yield([Song.fixture("a")])
+        $0.yield(([Song.fixture("a")], false))
         $0.finish()
       }
     }
     XCTAssertFalse(loader.isUnavailable)
+    XCTAssertFalse(loader.isListed)
   }
 
   /// After a removed download the device has no songs left: the screen
@@ -172,21 +207,21 @@ final class PlaylistEditingTests: XCTestCase {
     let loader = CollectionSongs()
     await loader.load {
       AsyncStream {
-        $0.yield([Song.fixture("a")])
+        $0.yield(([Song.fixture("a")], false))
         $0.finish()
       }
     }
     XCTAssertFalse(loader.isLoading)
 
     loader.reload()
-    var server: AsyncStream<[Song]>.Continuation!
-    let lists = AsyncStream<[Song]> { server = $0 }
+    var server: AsyncStream<CollectionSongs.List>.Continuation!
+    let lists = AsyncStream<CollectionSongs.List> { server = $0 }
     let loading = Task { await loader.load { lists } }
-    server.yield([])
+    server.yield(([], false))
     for _ in 0..<10 { await Task.yield() }
     XCTAssertTrue(loader.songs.isEmpty)
     XCTAssertTrue(loader.isLoading)
-    server.yield([Song.fixture("a")])
+    server.yield(([Song.fixture("a")], true))
     server.finish()
     await loading.value
     XCTAssertFalse(loader.isLoading)
@@ -197,8 +232,8 @@ final class PlaylistEditingTests: XCTestCase {
   /// says nothing about the songs and leaves loading to the next load.
   @MainActor func testACancelledLoadIsNotUnavailable() async {
     let loader = CollectionSongs()
-    var server: AsyncStream<[Song]>.Continuation!
-    let never = AsyncStream<[Song]> { server = $0 }
+    var server: AsyncStream<CollectionSongs.List>.Continuation!
+    let never = AsyncStream<CollectionSongs.List> { server = $0 }
     let loading = Task { await loader.load { never } }
     for _ in 0..<10 { await Task.yield() }
     loading.cancel()
@@ -206,5 +241,87 @@ final class PlaylistEditingTests: XCTestCase {
     XCTAssertTrue(loader.isLoading)
     XCTAssertFalse(loader.isUnavailable)
     server.finish()
+  }
+
+  /// One song the playlist holds already is asked about by its name, and
+  /// goes in again only on Add Anyway.
+  func testASongAlreadyInThePlaylistIsAskedAbout() throws {
+    let held = [Song.fixture("a"), Song.fixture("b")]
+    XCTAssertNil(DuplicateQuestion(adding: [Song.fixture("c")], to: held))
+    let question = try XCTUnwrap(
+      DuplicateQuestion(adding: [Song.fixture("a", title: "Alpha")], to: held, named: "Mix"))
+    XCTAssertEqual(question.title, "Already in “Mix”")
+    XCTAssertEqual(question.message, "“Alpha” is already in this playlist.")
+    XCTAssertEqual(question.choices.map(\.label), ["Add Anyway"])
+    XCTAssertEqual(question.choices[0].songs.map(\.id), ["a"])
+  }
+
+  /// Songs that are all in the playlist can only go in again as a whole.
+  func testSongsAllInThePlaylistGoInAgainOrNotAtAll() throws {
+    let held = [Song.fixture("a"), Song.fixture("b"), Song.fixture("c")]
+    let question = try XCTUnwrap(
+      DuplicateQuestion(adding: [Song.fixture("b"), Song.fixture("a")], to: held))
+    XCTAssertEqual(question.title, "Already in this playlist")
+    XCTAssertEqual(question.message, "All 2 songs are already in this playlist.")
+    XCTAssertEqual(question.choices.map(\.label), ["Add All 2"])
+    XCTAssertEqual(question.choices[0].songs.map(\.id), ["b", "a"])
+  }
+
+  /// Of songs partly in the playlist the new ones can go in alone, in their
+  /// order and as often as they were picked: a song that only repeats among
+  /// the new ones is no duplicate of the playlist's.
+  func testSomeSongsInThePlaylistOfferTheNewOnesAlone() throws {
+    let held = [Song.fixture("a")]
+    let adding = ["n", "a", "m", "n"].map { Song.fixture($0) }
+    let question = try XCTUnwrap(DuplicateQuestion(adding: adding, to: held))
+    XCTAssertEqual(question.message, "1 of these 4 songs is already in this playlist.")
+    XCTAssertEqual(question.choices.map(\.label), ["Add 3 New Songs", "Add All 4"])
+    XCTAssertEqual(question.choices[0].songs.map(\.id), ["n", "m", "n"])
+    XCTAssertEqual(question.choices[1].songs.map(\.id), ["n", "a", "m", "n"])
+    // A song the playlist knows by its media file is the same song.
+    XCTAssertNotNil(
+      DuplicateQuestion(
+        adding: [Song.fixture("x", mediaFileId: "m1")],
+        to: [Song.fixture("y", mediaFileId: "m1")]))
+    XCTAssertNil(DuplicateQuestion(adding: [Song.fixture("n"), Song.fixture("n")], to: held))
+  }
+
+  /// A Save takes out every row the playlist may hold, also songs added
+  /// elsewhere since it was read: the songs known or drafted, whichever is
+  /// more, and the margin.
+  func testASaveRemovesMoreRowsThanThePlaylistHolds() {
+    XCTAssertEqual(AlbumViewModel.rowsToRemove(known: 12, draft: 3), 512)
+    XCTAssertEqual(AlbumViewModel.rowsToRemove(known: 3, draft: 12), 512)
+    XCTAssertEqual(AlbumViewModel.rowsToRemove(known: 0, draft: 0), AlbumViewModel.replaceMargin)
+  }
+
+  /// Only its owner edits a playlist here, and none that a file brings: the
+  /// songs of one of picked songs, the rules of a smart one the editor
+  /// understands.
+  func testOnlyTheOwnerEditsAPlaylistThatIsNoFile() throws {
+    var picked = Playlist(id: "p", name: "Picked")
+    picked.ownerId = "u1"
+    XCTAssertTrue(picked.hasEditableSongs(by: "u1"))
+    XCTAssertFalse(picked.hasEditableRules(by: "u1"))
+    XCTAssertFalse(picked.hasEditableSongs(by: "u2"))
+    XCTAssertFalse(picked.hasEditableSongs(by: nil))
+
+    let rules = SmartRules(
+      SmartRules.Tree(startingWith: SmartRules.Rule(.artist, .is, .text("A"))))
+    var smart = picked
+    smart.rules = rules
+    XCTAssertTrue(smart.hasEditableRules(by: "u1"))
+    XCTAssertFalse(smart.hasEditableSongs(by: "u1"))
+    XCTAssertFalse(smart.hasEditableRules(by: "u2"))
+    // Rules made in another app are kept, not edited.
+    smart.rules = try JSONDecoder().decode(
+      SmartRules.self, from: Data(#"{"all": [{"gt": {"bpm": 1}}]}"#.utf8))
+    XCTAssertFalse(smart.hasEditableRules(by: "u1"))
+
+    picked.isImported = true
+    XCTAssertFalse(picked.hasEditableSongs(by: "u1"))
+    smart.rules = rules
+    smart.isImported = true
+    XCTAssertFalse(smart.hasEditableRules(by: "u1"))
   }
 }

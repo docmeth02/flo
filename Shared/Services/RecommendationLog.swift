@@ -58,12 +58,10 @@ struct MixRecord: Codable, Sendable {
     if let account = AuthService.shared.accountKey {
       played = Self.restore(Self.file.load(), account: account)
     }
-    NotificationCenter.default.addObserver(forName: .didLogout, object: nil, queue: .main) { _ in
-      Task { @MainActor in
-        RecommendationLog.shared.mixes = []
-        RecommendationLog.shared.played = []
-        Self.io.async { try? FileManager.default.removeItem(at: Self.file.fileURL) }
-      }
+    SessionEvents.onLogout {
+      RecommendationLog.shared.mixes = []
+      RecommendationLog.shared.played = []
+      Self.io.async { try? FileManager.default.removeItem(at: Self.file.fileURL) }
     }
   }
 
