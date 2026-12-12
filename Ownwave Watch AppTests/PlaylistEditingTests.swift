@@ -70,8 +70,8 @@ final class PlaylistEditingTests: XCTestCase {
     let first = [Song.fixture("a")]
     await loader.load {
       AsyncStream {
-        $0.yield([])
-        $0.yield(first)
+        $0.yield(([], false))
+        $0.yield((first, true))
         $0.finish()
       }
     }
@@ -83,8 +83,8 @@ final class PlaylistEditingTests: XCTestCase {
     let second = [Song.fixture("a"), Song.fixture("b")]
     await loader.load {
       AsyncStream {
-        $0.yield([])
-        $0.yield(second)
+        $0.yield(([], false))
+        $0.yield((second, true))
         $0.finish()
       }
     }
@@ -94,7 +94,7 @@ final class PlaylistEditingTests: XCTestCase {
     loader.refresh()
     await loader.load {
       AsyncStream {
-        $0.yield([])
+        $0.yield(([], false))
         $0.finish()
       }
     }
@@ -106,12 +106,12 @@ final class PlaylistEditingTests: XCTestCase {
   /// newer one's state alone.
   @MainActor func testALoadTakenOverChangesNothing() async {
     let loader = CollectionSongs()
-    var older: AsyncStream<[Song]>.Continuation!
-    let slow = AsyncStream<[Song]> { older = $0 }
+    var older: AsyncStream<CollectionSongs.List>.Continuation!
+    let slow = AsyncStream<CollectionSongs.List> { older = $0 }
     let first = Task { await loader.load { slow } }
     // The older load is under way once the device's songs show.
     let device = [Song.fixture("device")]
-    older.yield(device)
+    older.yield((device, false))
     for _ in 0..<1000 where loader.songs != device { await Task.yield() }
     XCTAssertEqual(loader.songs, device)
 
@@ -119,12 +119,12 @@ final class PlaylistEditingTests: XCTestCase {
     let newer = [Song.fixture("new")]
     await loader.load {
       AsyncStream {
-        $0.yield([])
-        $0.yield(newer)
+        $0.yield(([], false))
+        $0.yield((newer, true))
         $0.finish()
       }
     }
-    older.yield([Song.fixture("old")])
+    older.yield(([Song.fixture("old")], true))
     older.finish()
     await first.value
     XCTAssertEqual(loader.songs, newer)
@@ -139,13 +139,13 @@ final class PlaylistEditingTests: XCTestCase {
     // The screen's first frame, before its task runs.
     XCTAssertTrue(loader.isLoading)
     XCTAssertFalse(loader.isUnavailable)
-    var device: AsyncStream<[Song]>.Continuation!
-    let lists = AsyncStream<[Song]> { device = $0 }
+    var device: AsyncStream<CollectionSongs.List>.Continuation!
+    let lists = AsyncStream<CollectionSongs.List> { device = $0 }
     let loading = Task { await loader.load { lists } }
     for _ in 0..<10 { await Task.yield() }
     XCTAssertTrue(loader.isLoading)
     // None on the device, and the server did not answer.
-    device.yield([])
+    device.yield(([], false))
     for _ in 0..<10 { await Task.yield() }
     XCTAssertTrue(loader.isLoading)
     device.finish()
@@ -159,8 +159,8 @@ final class PlaylistEditingTests: XCTestCase {
     // The server lists none: empty, not unavailable.
     await loader.load {
       AsyncStream {
-        $0.yield([])
-        $0.yield([])
+        $0.yield(([], false))
+        $0.yield(([], true))
         $0.finish()
       }
     }
@@ -171,11 +171,12 @@ final class PlaylistEditingTests: XCTestCase {
     loader.reload()
     await loader.load {
       AsyncStream {
-        $0.yield([Song.fixture("a")])
+        $0.yield(([Song.fixture("a")], false))
         $0.finish()
       }
     }
     XCTAssertFalse(loader.isUnavailable)
+    XCTAssertFalse(loader.isListed)
   }
 
   /// After a removed download the device has no songs left: the screen
@@ -184,21 +185,21 @@ final class PlaylistEditingTests: XCTestCase {
     let loader = CollectionSongs()
     await loader.load {
       AsyncStream {
-        $0.yield([Song.fixture("a")])
+        $0.yield(([Song.fixture("a")], false))
         $0.finish()
       }
     }
     XCTAssertFalse(loader.isLoading)
 
     loader.reload()
-    var server: AsyncStream<[Song]>.Continuation!
-    let lists = AsyncStream<[Song]> { server = $0 }
+    var server: AsyncStream<CollectionSongs.List>.Continuation!
+    let lists = AsyncStream<CollectionSongs.List> { server = $0 }
     let loading = Task { await loader.load { lists } }
-    server.yield([])
+    server.yield(([], false))
     for _ in 0..<10 { await Task.yield() }
     XCTAssertTrue(loader.songs.isEmpty)
     XCTAssertTrue(loader.isLoading)
-    server.yield([Song.fixture("a")])
+    server.yield(([Song.fixture("a")], true))
     server.finish()
     await loading.value
     XCTAssertFalse(loader.isLoading)
@@ -209,8 +210,8 @@ final class PlaylistEditingTests: XCTestCase {
   /// says nothing about the songs and leaves loading to the next load.
   @MainActor func testACancelledLoadIsNotUnavailable() async {
     let loader = CollectionSongs()
-    var server: AsyncStream<[Song]>.Continuation!
-    let never = AsyncStream<[Song]> { server = $0 }
+    var server: AsyncStream<CollectionSongs.List>.Continuation!
+    let never = AsyncStream<CollectionSongs.List> { server = $0 }
     let loading = Task { await loader.load { never } }
     for _ in 0..<10 { await Task.yield() }
     loading.cancel()

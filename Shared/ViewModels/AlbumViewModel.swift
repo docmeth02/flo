@@ -81,7 +81,7 @@ class AlbumViewModel: ObservableObject {
   /// An album's songs for its screen: the downloaded ones at once, then the
   /// server's list with them in disc and track order. A downloaded playlist
   /// shown as an album loads as a playlist.
-  @MainActor func loadSongs(of album: Album) -> AsyncStream<[Song]> {
+  @MainActor func loadSongs(of album: Album) -> AsyncStream<CollectionSongs.List> {
     // Shown as an album it has no Update to offer, so the downloaded songs
     // that left the server's list stay in view after it.
     if album.isPlaylist { return loadPlaylistSongs(id: album.id, keepsDownload: true) }
@@ -95,13 +95,13 @@ class AlbumViewModel: ObservableObject {
   /// downloads in place. The download is a snapshot that `PlaylistSync`
   /// alone changes: a song that left the list stays on the device until its
   /// update, and is not shown.
-  @MainActor func loadSongs(of playlist: Playlist) -> AsyncStream<[Song]> {
+  @MainActor func loadSongs(of playlist: Playlist) -> AsyncStream<CollectionSongs.List> {
     loadPlaylistSongs(id: playlist.id, isSmart: playlist.isSmart)
   }
 
   private func loadPlaylistSongs(
     id: String, isSmart: Bool = false, keepsDownload: Bool = false
-  ) -> AsyncStream<[Song]> {
+  ) -> AsyncStream<CollectionSongs.List> {
     Self.downloadedThenServer(DownloadStore.getPlaylistSongs(playlistId: id)) { local in
       let remote = try await LibraryAPI.getSongsByPlaylist(id: id)
       // A playlist of picked songs plays offline in the order it has now. A
@@ -118,24 +118,24 @@ class AlbumViewModel: ObservableObject {
     }
   }
 
-  /// `local`, then what `merge` makes of it with the server's answer. The
-  /// request runs to its end when the screen leaves, so a playlist's
+  /// `local`, then as the server's list what `merge` makes of it with the
+  /// server's answer. The request runs to its end when the screen leaves, so a playlist's
   /// download positions are still written. Without the server the
   /// downloaded songs stay; with none of those and the server last known to
   /// be away, it is probed first and asked only if it answers, since the
   /// request would otherwise wait out its timeout.
   private static func downloadedThenServer(
     _ local: [Song], merge: @escaping @MainActor ([Song]) async throws -> [Song]
-  ) -> AsyncStream<[Song]> {
+  ) -> AsyncStream<CollectionSongs.List> {
     AsyncStream { continuation in
-      continuation.yield(local)
+      continuation.yield((local, false))
       Task { @MainActor in
         let monitor = ConnectivityMonitor.shared
         var canAsk = !local.isEmpty || monitor.canReachServer
         if !canAsk { canAsk = await monitor.canStream(maxAge: 0) }
         guard canAsk else { return continuation.finish() }
         do {
-          continuation.yield(try await merge(local))
+          continuation.yield((try await merge(local), true))
         } catch {
           debugLog("collection songs failed: \(error)")
         }
