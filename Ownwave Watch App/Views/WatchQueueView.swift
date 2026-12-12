@@ -78,6 +78,20 @@ struct WatchQueueView: View {
         } header: {
           CapsLabel(upNext.isEmpty ? "Next" : "Next · " + counted(upNext.count, "song"))
         }
+
+        // On its own platter under the songs, so it reads as an action.
+        if !upNext.isEmpty {
+          Button(role: .destructive, action: clear) {
+            IconRowLabel(
+              title: "Clear", systemImage: "xmark.circle", tint: .destructive,
+              label: .destructive
+            )
+            .frame(minHeight: WatchLayout.joinedRowHeight)
+          }
+          .joinedRow(.alone)
+          .accessibilityLabel("Clear Up Next")
+          .debugAnchor("clear")
+        }
       }
     }
     // Joined rows: the default style shrinks the rows at the screen's edges
@@ -85,6 +99,9 @@ struct WatchQueueView: View {
     .listStyle(.plain)
     // As low as their content; at 0 watchOS skips a section's edge rows.
     .environment(\.defaultMinListRowHeight, 1)
+    #if DEBUG
+      .modifier(DebugScroll(variable: "FLO_DEBUG_QUEUE_SCROLL"))
+    #endif
     .toast($toast)
     .onChange(of: handoff.phase) {
       if let message = handoff.message { toast = Toast.Message(text: message) }
@@ -170,6 +187,12 @@ struct WatchQueueView: View {
     toast = Toast.Message(text: "Removed \(removed.song.title)") {
       playerViewModel.undoRemove([removed])
     }
+  }
+
+  private func clear() {
+    let removed = playerViewModel.clearUpNext()
+    guard !removed.isEmpty else { return }
+    toast = Toast.Message(text: "Cleared Up Next") { playerViewModel.undoRemove(removed) }
   }
 }
 

@@ -41,6 +41,7 @@ struct WatchAlbumDetailView: View {
       shade: shades?.background.opacity(0.5),
       blursCover: true,
       artist: album.albumArtist,
+      groupsDiscs: true,
       trackNumber: { _, song in song.trackNumber },
       playable: { loadedAlbum },
       onDownload: { await CollectionDownload.startFromWatch(.album(loadedAlbum)) },
