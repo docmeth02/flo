@@ -22,8 +22,9 @@ struct WatchContentView: View {
   /// The stations for Home and Radios, kept when `showPlayer()` rebuilds the
   /// stack, so a play action asks for none.
   @StateObject private var radios = RadiosViewModel()
-  @ObservedObject private var connectivity = ConnectivityMonitor.shared
-  @ObservedObject private var phone = PhoneLink.shared
+  // Not observed: nothing here draws from the link, and its frequent
+  // changes would rebuild the whole app's view.
+  private let phone = PhoneLink.shared
   @Environment(\.scenePhase) private var scenePhase
 
   @State var selectedTab = Tab.home
@@ -73,6 +74,13 @@ struct WatchContentView: View {
     }
   }
 
+  /// Runs the iPhone's sign-in request unless the watch's own attempt is
+  /// under way, whose end takes it instead.
+  private func takeSignInRequest() {
+    guard let request = phone.signInRequest, !authViewModel.isSubmitting else { return }
+    runPhoneSignIn(request)
+  }
+
   /// Plays what Siri, Shortcuts or the Action Button asked for. Logged out,
   /// the request is dropped and the login screen stays.
   private func takePlayRequest() {
@@ -113,15 +121,7 @@ struct WatchContentView: View {
         WatchLoginView(viewModel: authViewModel)
       }
     }
-    // At the bottom, where it covers the least: the player's top holds the
-    // title.
-    .overlay(alignment: .bottom) {
-      if !connectivity.isOnline {
-        Badge(kind: .offline)
-          .padding(.bottom, WatchLayout.offlineBadgeLift)
-          .ignoresSafeArea(edges: .bottom)
-      }
-    }
+    .overlay(alignment: .bottom) { OfflineBadge() }
     .onChange(of: scenePhase) { _, phase in
       // Whether a stall happened in the background shows in Diagnostics.
       RequestLog.shared.note("app \(phase)")
@@ -147,11 +147,11 @@ struct WatchContentView: View {
     .onChange(of: playerViewModel.nowPlaying != nil) { _, hasNowPlaying in
       if !hasNowPlaying { selectedTab = .home }
     }
-    // The iPhone signs the watch in with the watch's own login. A request
-    // arriving while the watch's own attempt runs waits for its end.
-    .onChange(of: phone.signInRequest) { _, request in
-      guard let request, !authViewModel.isSubmitting else { return }
-      runPhoneSignIn(request)
+    // The iPhone signs the watch in with the watch's own login, also a
+    // request already waiting when this view appears. The publisher sends
+    // before the request is stored, so it is read on the next turn.
+    .onReceive(phone.$signInRequest) { _ in
+      DispatchQueue.main.async { takeSignInRequest() }
     }
     .onChange(of: authViewModel.isSubmitting) { _, submitting in
       guard !submitting else { return }
@@ -159,8 +159,8 @@ struct WatchContentView: View {
         runsPhoneSignIn = false
         phone.signInFinished(
           error: authViewModel.isLoggedIn ? nil : authViewModel.loginError?.loginMessage)
-      } else if let request = phone.signInRequest {
-        runPhoneSignIn(request)
+      } else {
+        takeSignInRequest()
       }
     }
     .onChange(of: authViewModel.isLoggedIn) { phone.publishState() }
@@ -186,5 +186,20 @@ struct WatchContentView: View {
       .sheet(isPresented: $showsDebugDiagnostics) { NavigationStack { WatchDiagnosticsView() } }
       .sheet(item: $debugLoginScreen) { $0.view }
     #endif
+  }
+}
+
+/// Over every screen, at the bottom, where it covers the least: the player's
+/// top holds the title. It observes the monitor itself, so a probe redraws
+/// only the badge.
+private struct OfflineBadge: View {
+  @ObservedObject private var connectivity = ConnectivityMonitor.shared
+
+  var body: some View {
+    if !connectivity.isOnline {
+      Badge(kind: .offline)
+        .padding(.bottom, WatchLayout.offlineBadgeLift)
+        .ignoresSafeArea(edges: .bottom)
+    }
   }
 }
