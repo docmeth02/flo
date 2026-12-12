@@ -94,7 +94,8 @@ extension PlayerViewModel {
     guard nowPlaying != nil, !isLiveRadio else { return nil }
     return QueueSnapshot(
       entries: queue[activeQueueIdx...].map(QueueEntry.init), activeIndex: 0,
-      position: currentPosition, qualified: hasQualified, listened: secondsListened,
+      position: currentPosition, qualified: songProgress.hasQualified,
+      listened: songProgress.secondsListened,
       playbackMode: playbackMode
     ).trimmed(toFit: budgetBytes)
   }
@@ -185,7 +186,7 @@ extension PlayerViewModel {
   func handOff() {
     dropPendingStarts()
     skippedSinceHandOff = false
-    handedOffSongId = nowPlayingId
+    songProgress.handedOffSongId = nowPlayingId
     queueEvents.send(.synced)
   }
 
@@ -193,13 +194,13 @@ extension PlayerViewModel {
   /// a queue that plays here is this device's to save again. A paused one
   /// changed nothing, and saving it could replace a newer save.
   func handOffEnded() {
-    handedOffSongId = nil
+    songProgress.handedOffSongId = nil
     if isPlaying { queueEvents.send(.changed) }
   }
 
   /// Whether the current song was handed over to the other device.
   var isHandedOff: Bool {
-    Self.isHandedOff(handedOffSongId, nowPlaying: nowPlayingId)
+    Self.isHandedOff(songProgress.handedOffSongId, nowPlaying: nowPlayingId)
   }
 
   static func isHandedOff(_ handedOffSongId: String?, nowPlaying: String?) -> Bool {

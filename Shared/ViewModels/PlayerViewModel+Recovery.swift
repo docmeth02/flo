@@ -108,7 +108,7 @@ extension PlayerViewModel {
     let dataAge =
       loadedRangesObservation != nil ? bufferGrewAt.map { Date().timeIntervalSince($0) } : nil
     RequestLog.shared.note(
-      "stall armed at \(Int(lastObservedTime)) s ahead=\(ahead)"
+      "stall armed at \(Int(songProgress.lastObservedTime)) s ahead=\(ahead)"
         + (dataAge.map { String(format: " data=%.0f s", $0) } ?? "")
         + " reason=" + (player?.reasonForWaitingToPlay?.rawValue ?? "-"))
     let deadline = DispatchWorkItem { [weak self, weak item] in
@@ -120,7 +120,7 @@ extension PlayerViewModel {
       }
       guard self.isPlaying, self.player?.timeControlStatus == .waitingToPlayAtSpecifiedRate
       else { return }
-      RequestLog.shared.note("stall fired at \(Int(self.lastObservedTime)) s")
+      RequestLog.shared.note("stall fired at \(Int(self.songProgress.lastObservedTime)) s")
       self.recoverStalledItem(item, trackId: trackId)
     }
     stallDeadline = deadline
@@ -149,7 +149,7 @@ extension PlayerViewModel {
         self.loadedRangesObservation != nil, self.bufferGrewAt == grewAt,
         self.player?.timeControlStatus == .waitingToPlayAtSpecifiedRate
       else { return }
-      RequestLog.shared.note("stall cut at \(Int(self.lastObservedTime)) s")
+      RequestLog.shared.note("stall cut at \(Int(self.songProgress.lastObservedTime)) s")
       self.cancelStall()
       self.handleStreamFailure(trackId: trackId, item: item)
     }
@@ -201,7 +201,7 @@ extension PlayerViewModel {
     itemHasPlayed = true
     finishStartWatch(.heard)
     consecutiveFailures = 0
-    reloadedFailedTrackId = nil
+    songProgress.reloadedFailedTrackId = nil
     loadWatchdog?.cancel()
     cancelStall()
     endConnectionWait(because: "playing")
@@ -214,7 +214,7 @@ extension PlayerViewModel {
   func enterConnectionWait(cause: String) {
     let position = resumePosition
     detachItem()
-    pendingStartPosition = position
+    songProgress.pendingStartPosition = position
     isMediaLoading = false
     isMediaFailed = false
     // The system's elapsed clock stops with the song.
@@ -247,8 +247,8 @@ extension PlayerViewModel {
   /// load is already under way.
   func reloadAfterConnectionWait() {
     guard let wait = connectionWait, !wait.isReloading else { return }
-    RequestLog.shared.note("connection wait reload at \(Int(pendingStartPosition)) s")
-    loadItem(at: pendingStartPosition)
+    RequestLog.shared.note("connection wait reload at \(Int(songProgress.pendingStartPosition)) s")
+    loadItem(at: songProgress.pendingStartPosition)
     connectionWait?.probedLoad = loadGeneration
   }
 
@@ -318,7 +318,7 @@ extension PlayerViewModel {
     guard let song = nowPlaying, !isLiveRadio else { return }
     detachItem()
     replacePlayerIfFailed()
-    pendingStartPosition = position
+    songProgress.pendingStartPosition = position
     isMediaLoading = true
     isMediaFailed = false
     isStreamingBlocked = false
@@ -441,7 +441,7 @@ extension PlayerViewModel {
         guard let self, let item, item === self.playerItem else { return }
         // A transcode whose encoder died ends cleanly, far short of the song.
         if self.currentSourceIsTranscoded, self.totalDuration.isFinite,
-          self.lastObservedTime < self.totalDuration - 10
+          self.songProgress.lastObservedTime < self.totalDuration - 10
         {
           self.handleStreamFailure(trackId: trackId, item: item)
           return
@@ -491,13 +491,13 @@ extension PlayerViewModel {
     let failure = StreamFailure(
       evictedCachedCopy: evicted, isCurrent: isCurrentTrack(trackId), isLiveRadio: isLiveRadio,
       isRemote: currentSourceIsRemote, isPlaying: isPlaying,
-      wasRestarted: restartedTrackId == trackId,
+      wasRestarted: songProgress.restartedTrackId == trackId,
       canReachServer: environment.reachability.canReachServer(),
       mayStream: TranscodingSettings.streamingBitRate != nil,
       isConnectionError: ConnectivityMonitor.isConnectionError(error ?? item.error),
       isServerReachable: environment.reachability.isServerReachable(),
-      position: lastObservedTime,
-      heardSinceResume: resumedAtListened.map { secondsListened - $0 })
+      position: songProgress.lastObservedTime,
+      heardSinceResume: songProgress.resumedAtListened.map { songProgress.secondsListened - $0 })
     // The server may no longer accept the decision's token.
     if failure.isRemoteSong, let trackId {
       environment.forgetDecision(trackId)
@@ -505,24 +505,24 @@ extension PlayerViewModel {
 
     switch Self.failureAction(failure) {
     case .streamInstead:
-      restartedTrackId = trackId
+      songProgress.restartedTrackId = trackId
       loadItem(at: resumePosition)
     case .wait:
       enterConnectionWait(cause: "stream error")
     case .keepForPlay:
-      pendingStartPosition = resumePosition
+      songProgress.pendingStartPosition = resumePosition
       detachItem()
       isMediaFailed = true
-      reloadedFailedTrackId = nil
+      songProgress.reloadedFailedTrackId = nil
     case .startAgain:
-      restartedTrackId = trackId
-      loadItem(at: pendingStartPosition)
+      songProgress.restartedTrackId = trackId
+      loadItem(at: songProgress.pendingStartPosition)
     case .skip:
       isMediaFailed = true
       skipFailedTrack(trackId: trackId)
     case .resume:
-      let position = floor(lastObservedTime)
-      resumedAtListened = secondsListened
+      let position = floor(songProgress.lastObservedTime)
+      songProgress.resumedAtListened = songProgress.secondsListened
       RequestLog.shared.note("stream resume at \(Int(position)) s")
       loadItem(at: position)
     }

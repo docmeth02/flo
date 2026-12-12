@@ -15,11 +15,11 @@ extension PlayerViewModel {
     guard let song = self.nowPlaying, !self.isLiveRadio else { return }
     guard
       Self.isAbandoned(
-        listened: secondsListened, duration: totalDuration, progress: progress,
-        mode: playbackMode, queueCount: queue.count, qualified: hasQualified)
+        listened: songProgress.secondsListened, duration: totalDuration, progress: progress,
+        mode: playbackMode, queueCount: queue.count, qualified: songProgress.hasQualified)
     else { return }
 
-    environment.recordSkip(song, song.playbackOrigin, self.secondsListened)
+    environment.recordSkip(song, song.playbackOrigin, self.songProgress.secondsListened)
   }
 
   /// Whether leaving the song now is an early skip (see
@@ -49,15 +49,15 @@ extension PlayerViewModel {
   /// on main: journal writes stay on the view context's queue and the
   /// submission is asynchronous inside the service.
   func qualifyIfDue() {
-    guard !hasQualified, let song = nowPlaying,
-      Self.qualifies(listened: secondsListened, duration: totalDuration)
+    guard !songProgress.hasQualified, let song = nowPlaying,
+      Self.qualifies(listened: songProgress.secondsListened, duration: totalDuration)
     else { return }
-    hasQualified = true
+    songProgress.hasQualified = true
     environment.defaults.nowPlayingQualified = true
     debugLog(
-      "qualified after \(String(format: "%.1f", secondsListened))s of "
+      "qualified after \(String(format: "%.1f", songProgress.secondsListened))s of "
         + "\(String(format: "%.0f", totalDuration))s")
-    environment.recordHeard(song, song.playbackOrigin, secondsListened)
+    environment.recordHeard(song, song.playbackOrigin, songProgress.secondsListened)
     environment.submit(song)
     acceptNowPlaying()
   }

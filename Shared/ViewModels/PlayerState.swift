@@ -19,6 +19,51 @@ extension PlayerViewModel {
     var anchorGenres: Set<String> = []
   }
 
+  /// What the player keeps of the song in place: what was heard of it,
+  /// where it stands and how its stream was helped along. A fresh one takes
+  /// its place when another song does.
+  struct SongProgress {
+    var hasQualified = false
+    /// Audible playback of the song; unlike the playhead position, seeking
+    /// cannot inflate or erase it.
+    var secondsListened: Double = 0
+    var lastObservedTime: Double = 0
+    /// Where Play starts the song while no item is attached (restored queue,
+    /// stop, a load still waiting for its stream source).
+    var pendingStartPosition: Double = 0
+    var hasTriggeredCache = false
+    /// The song handed over to the other device, which counts it from the
+    /// handover on; this one stops counting it (PlayerViewModel+Adoption).
+    var handedOffSongId: String?
+    /// Listening time at the last mid-song resume; a stream that breaks
+    /// again before 30 s more were heard is skipped rather than resumed over
+    /// and over. Listening time, not position: a seek back must not block
+    /// the next resume.
+    var resumedAtListened: Double?
+    /// The song whose stream was asked for a second time after failing
+    /// before it got going, or that streams because its cached copy could
+    /// not be read; unlike reloadedFailedTrackId it survives the new item
+    /// playing, so a stream that keeps dying right after its start is not
+    /// reloaded forever.
+    var restartedTrackId: String?
+    /// The song whose failed item Play already reloaded once; a second
+    /// failure goes through the capped skip instead of reloading again.
+    /// Cleared once the song plays.
+    var reloadedFailedTrackId: String?
+    /// The server has not been told yet that the song plays.
+    var needsNowPlayingAnnouncement = false
+
+    /// The song from its start as a new listen, which may count again. What
+    /// a stop keeps: the song stays handed over, its reloads stay counted
+    /// and songs cached ahead of it stay so.
+    mutating func startOver() {
+      pendingStartPosition = 0
+      hasQualified = false
+      secondsListened = 0
+      lastObservedTime = 0
+    }
+  }
+
   // A start the system may still interrupt while it sets up the output. On
   // watchOS 26 the activation succeeds without an output; the speaker or the
   // headphones are only brought up once the player renders, and bringing them
