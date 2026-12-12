@@ -14,8 +14,7 @@ struct WatchArtistDetailView: View {
   @State private var isLoadingTopSongs = false
   /// Ends with the screen, like Artist Radio.
   @State private var topSongs: Task<Void, Never>?
-  @State private var openedAlbum: Album?
-  @State private var openedArtist: Artist?
+  @State private var opened = ItemMenu.Opened()
   @State private var menu: MenuTarget?
 
   private static let glyphSize: CGFloat = 44
@@ -74,7 +73,7 @@ struct WatchArtistDetailView: View {
             subtitle: album.minYear > 0 ? String(album.minYear) : "",
             tileSize: WatchLayout.smallThumbnail
           )
-          .holdable(onTap: { openedAlbum = album }, onHold: { menu = .album(album) })
+          .holdable(onTap: { opened.album = album }, onHold: { menu = .album(album) })
           .joinedRow(RowPosition(index: index, count: albums.count))
         }
       } header: {
@@ -85,10 +84,8 @@ struct WatchArtistDetailView: View {
     // Rows as low as their content, so the joined albums sit tight; 0 made
     // watchOS skip rows.
     .environment(\.defaultMinListRowHeight, 1)
-    .navigationDestination(item: $openedAlbum) { WatchAlbumDetailView(album: $0) }
     // Go to Artist of another album artist's album, such as a compilation.
-    .navigationDestination(item: $openedArtist) { WatchArtistDetailView(artist: $0) }
-    .itemMenu($menu, showing: artist.id, openedArtist: $openedArtist)
+    .itemMenu($menu, showing: artist.id, opening: $opened)
     .onAppear {
       albumViewModel.fetchAlbumsByArtist(id: artist.id)
     }

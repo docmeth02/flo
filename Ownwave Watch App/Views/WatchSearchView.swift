@@ -18,8 +18,7 @@ struct WatchSearchView: View {
   @State private var library: Library?
   /// Nil while there is nothing to search.
   @State private var found: Found?
-  @State private var openedAlbum: Album?
-  @State private var openedArtist: Artist?
+  @State private var opened = ItemMenu.Opened()
   @State private var openedPlaylist: Playlist?
   @State private var menu: MenuTarget?
   @StateObject private var radio = ArtistRadio()
@@ -65,10 +64,8 @@ struct WatchSearchView: View {
     .environment(\.defaultMinListRowHeight, 1)
     .brandNavigationTitle("Search")
     .searchable(text: $query)
-    .navigationDestination(item: $openedArtist) { WatchArtistDetailView(artist: $0) }
-    .navigationDestination(item: $openedAlbum) { WatchAlbumDetailView(album: $0) }
     .navigationDestination(item: $openedPlaylist) { WatchPlaylistDetailView(playlist: $0) }
-    .itemMenu($menu, openedAlbum: $openedAlbum, openedArtist: $openedArtist)
+    .itemMenu($menu, opening: $opened)
     .artistRadio(radio)
     .task {
       // Once: the view reappears after every pushed album or artist.
@@ -190,8 +187,8 @@ struct WatchSearchView: View {
   private func open(_ target: MenuTarget) {
     switch target {
     case .song(let song, _, _): play(song)
-    case .album(let album): openedAlbum = album
-    case .artist(let artist): openedArtist = artist
+    case .album(let album): opened.album = album
+    case .artist(let artist): opened.artist = artist
     case .playlist(let playlist): openedPlaylist = playlist
     case .radio: break
     }
