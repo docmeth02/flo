@@ -306,7 +306,7 @@ private struct ItemMenuPresenter: ViewModifier {
 
   private func lookUpDownload(_ target: MenuTarget?) {
     absentCollection = target.flatMap(collection).flatMap {
-      DownloadStore.checkIfAlbumDownloaded(albumID: $0.id) ? nil : $0.id
+      DownloadStore.isDownloaded(collectionId: $0.id) ? nil : $0.id
     }
   }
 
@@ -332,12 +332,6 @@ extension CollectionDownload {
     case .playlist(let playlist): outcome = await start(playlist, underway: isReceiving)
     case .song, .artist, .radio: return nil
     }
-    switch outcome {
-    case .ready: return "Downloading"
-    case .unavailable: return .notAvailableOffline
-    case .noSongs: return CollectionDownload.noSongsMessage
-    case .downloaded: return "Already on this watch"
-    case .accountChanged, .underway: return nil
-    }
+    return outcome == .ready ? "Downloading" : outcome.message(device: AppPlatform.deviceName)
   }
 }

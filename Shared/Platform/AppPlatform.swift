@@ -20,6 +20,8 @@ enum AppPlatform {
     /// The name queue sync saves under, so each kind of device tells its
     /// saves from another's.
     static let syncClient = "watchOS"
+    /// This device inside a sentence: "on this watch".
+    static let deviceName = "watch"
     static let didBecomeActive = WKApplication.didBecomeActiveNotification
     static let willResignActive = WKApplication.willResignActiveNotification
     /// Cover tiles are 36 to 100 points at 2x, so 200 px is the largest the

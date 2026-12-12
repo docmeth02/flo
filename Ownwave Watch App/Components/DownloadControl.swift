@@ -8,21 +8,7 @@ import SwiftUI
 /// Download, progress, a playlist's update, missing songs, a failed download
 /// and removal of an album or playlist.
 struct DownloadControl: View {
-  enum State: Equatable {
-    case none
-    case downloading(percent: Int)
-    /// The new songs of a playlist's update arriving.
-    case updating(percent: Int)
-    /// Sent by the iPhone, which alone can stop it, so it has no Cancel.
-    case receiving(percent: Int)
-    case partial(missing: Int)
-    /// Songs the server would not deliver after their retries; Download
-    /// queues them again.
-    case failed
-    case done
-  }
-
-  let state: State
+  let state: CollectionDownload.State
   var onDownload: () -> Void
   var onCancel: () -> Void
   var onRemove: () -> Void
@@ -50,6 +36,7 @@ struct DownloadControl: View {
         }
         ProgressView(value: Double(percent), total: 100)
           .tint(Dusk.fill)
+        // The iPhone alone can stop what it sends.
         if state != .receiving(percent: percent) {
           Button("Cancel", action: onCancel)
             .buttonStyle(

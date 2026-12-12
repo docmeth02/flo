@@ -442,15 +442,13 @@ class AlbumViewModel: ObservableObject {
   /// Removes a downloaded album or playlist, then calls `removed` on the
   /// main thread so its screen can load the server's songs instead.
   func removeDownload(id: String, removed: @escaping () -> Void = {}) {
-    DownloadStore.removeDownloadedCollection(id: id) { result in
-      DispatchQueue.main.async {
-        switch result {
-        case .success:
-          removed()
-        case .failure(let error):
-          RequestLog.shared.note("download not removed: \(error.localizedDescription)")
-        }
-      }
+    do {
+      try DownloadStore.removeDownloadedCollection(id: id)
+      // A turn later, when the list of downloads was read again
+      // (`downloadRemovals`).
+      DispatchQueue.main.async(execute: removed)
+    } catch {
+      RequestLog.shared.note("download not removed: \(error.localizedDescription)")
     }
   }
 
@@ -550,12 +548,9 @@ class AlbumViewModel: ObservableObject {
   }
 
   func fetchDownloadedAlbums() {
-    // One row per album is enough to tell it still has songs.
-    downloadedAlbums = DownloadStore.downloadedAlbums().filter { album in
-      !CoreDataManager.shared.getRecordByKey(
-        entity: SongEntity.self, key: \SongEntity.albumId, value: album.id, limit: 1
-      ).isEmpty
-    }
+    // Listed only with a song whose file is here.
+    let here = DownloadStore.downloadedSongCounts()
+    downloadedAlbums = DownloadStore.downloadedAlbums().filter { here[$0.id] != nil }
   }
 }
 

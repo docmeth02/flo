@@ -169,14 +169,8 @@ final class QueueSyncTests: XCTestCase {
   /// Repeated ids in the form, the client name the only change to the
   /// credentials, whose encoded "+" stays.
   func testSaveRequestBytes() throws {
-    let entries = ["s1", "s2", "s1"].map {
-      QueueEntry(song: .fixture($0, mediaFileId: $0), contextName: "A", isFromPlaylist: false)
-    }
-    let snapshot = QueueSnapshot(
-      entries: entries, activeIndex: 1, position: 12.4996, qualified: true, listened: 8,
-      playbackMode: PlaybackMode.defaultPlayback)
     let request = try PlayQueueSync.saveRequest(
-      snapshot, server: "https://music.lan/nd",
+      ids: ["s1", "s2", "s1"], currentIndex: 1, position: 12.4996, server: "https://music.lan/nd",
       credentials: "?u=a%2Bb&t=tok&s=salt&v=1.16.1&c=Ownwave&f=json", client: phone)
 
     XCTAssertEqual(request.httpMethod, "POST")

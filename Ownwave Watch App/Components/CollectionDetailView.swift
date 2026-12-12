@@ -58,53 +58,38 @@ struct CollectionDetailView: View {
   var playlist: PlaylistParts?
 
   @Environment(\.showPlayer) private var showPlayer
-  @State private var downloaded = false
-  @State private var downloadedIds: Set<String> = []
+  @State private var stored = CollectionDownload.Stored()
   @State private var isUpdating = false
   @State private var openedAlbum: Album?
   @State private var openedArtist: Artist?
   @State private var menu: MenuTarget?
   @State private var toast: Toast.Message?
 
-  // From the songs whose files are here, read again as soon as a download
-  // ends.
-  private var missingTrackCount: Int {
-    songs.filter { !downloadedIds.contains($0.playbackID) }.count
-  }
-
-  private func downloadState(notice: PlaylistSync.Notice?) -> DownloadControl.State {
-    let status = downloads.status(collectionId: collectionId)
-    if case .downloading(let percent) = status {
-      return notice == .updating ? .updating(percent: percent) : .downloading(percent: percent)
-    }
-    // Songs the iPhone is still sending are on their way, not missing.
-    if phone.isReceiving(collectionId: collectionId) {
-      return .receiving(
-        percent: phone.progress(collectionId: collectionId, songs: downloadedIds.count))
-    }
-    if status == .failed { return .failed }
-    // An interrupted download leaves some tracks behind; offer the rest. A
-    // playlist's songs missing here are new ones, which Update brings.
-    if downloaded && playlist == nil && missingTrackCount > 0 {
-      return .partial(missing: missingTrackCount)
-    }
-    return downloaded ? .done : .none
+  /// From the songs whose files are here, read again as soon as a download
+  /// ends, and what the iPhone still sends.
+  private func downloadState(notice: PlaylistSync.Notice?) -> CollectionDownload.State {
+    let receiving =
+      phone.isReceiving(collectionId: collectionId)
+      ? phone.progress(collectionId: collectionId, songs: stored.ids.count) : nil
+    return CollectionDownload.state(
+      status: downloads.status(collectionId: collectionId), receiving: receiving, stored: stored,
+      songs: songs, isPlaylist: playlist != nil, isUpdating: notice == .updating)
   }
 
   /// What a playlist's download shows besides its state: how it differs
   /// from the songs the server lists now, or that an update's songs are
-  /// arriving. Nil for an album, and while a first download or a send from
-  /// the iPhone is under way.
+  /// arriving. Nil for an album, without the record an update follows, and
+  /// while a first download or a send from the iPhone is under way.
   private var notice: PlaylistSync.Notice? {
     #if DEBUG
       if playlist != nil, let drift = Self.debugDrift { return .differs(drift) }
     #endif
-    guard let playlist, downloaded, !phone.isReceiving(collectionId: collectionId) else {
+    guard let playlist, stored.hasRecord, !phone.isReceiving(collectionId: collectionId) else {
       return nil
     }
     return sync.notice(
       for: collectionId, isSmart: playlist.isSmart, listed: playlist.isListed ? songs : nil,
-      here: downloadedIds, status: downloads.status(collectionId: collectionId))
+      here: stored.ids, status: downloads.status(collectionId: collectionId))
   }
 
   /// What shows in place of the tracks when there are none: the playlist's
@@ -171,10 +156,7 @@ struct CollectionDetailView: View {
               if let text = await onDownload() { toast = Toast.Message(text: text) }
             }
           },
-          onCancel: {
-            downloads.cancel(collectionId: collectionId)
-            if playlist != nil { PlaylistSync.shared.stop(collectionId) }
-          },
+          onCancel: { CollectionDownload.cancel(collectionId) },
           onRemove: onRemove)
 
         if isLoading {
@@ -203,13 +185,7 @@ struct CollectionDetailView: View {
     )
     .toast($toast)
     .onAppear { refreshDownloadState() }
-    .onReceive(downloads.downloadFinished.merge(with: downloads.songsRemoved)) { id in
-      if id == collectionId { refreshDownloadState() }
-    }
-    // Sent only when a removal went through: Remove Download, or an emptied
-    // playlist's update taking its whole download. One that failed kept the
-    // records, and with them the state shown.
-    .onReceive(downloads.downloadsRemoved) { refreshDownloadState() }
+    .onReceive(downloads.changes(of: collectionId)) { refreshDownloadState() }
   }
 
   /// "Update" with what it changes: "3 new · 2 removed", or "3 new · 2 no
@@ -264,8 +240,7 @@ struct CollectionDetailView: View {
   }
 
   private func refreshDownloadState() {
-    downloaded = DownloadStore.checkIfAlbumDownloaded(albumID: collectionId)
-    downloadedIds = DownloadStore.storedMediaFileIds(collectionId: collectionId)
+    stored = CollectionDownload.Stored(collectionId: collectionId)
   }
 }
 

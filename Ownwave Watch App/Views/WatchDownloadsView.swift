@@ -42,7 +42,7 @@ struct WatchDownloadsView: View {
     // An album being downloaded shows up here with its first song.
     .onReceive(downloads.downloadFinished) { id in
       if albumViewModel.downloadedAlbums.contains(where: { $0.id == id }) {
-        songCounts[id] = DownloadStore.downloadedMediaFileIds(collectionId: id).count
+        songCounts[id] = DownloadStore.storedMediaFileIds(collectionId: id).count
       } else {
         albumViewModel.fetchDownloadedAlbums()
       }
@@ -51,7 +51,7 @@ struct WatchDownloadsView: View {
     .onReceive(downloads.downloadsRemoved) { storageChanges += 1 }
     // An update took songs that left a playlist out of its download.
     .onReceive(downloads.songsRemoved) { id in
-      songCounts[id] = DownloadStore.downloadedMediaFileIds(collectionId: id).count
+      songCounts[id] = DownloadStore.storedMediaFileIds(collectionId: id).count
     }
   }
 
