@@ -7,7 +7,8 @@ import Foundation
 
 /// The one Download of an album or playlist, from a menu or its screen: its
 /// songs are asked first, then `DownloadSession` takes the ones still
-/// missing here. Each app says the outcome its own way.
+/// missing here. Each app says a download that started its own way and the
+/// other outcomes alike (`Outcome.message`).
 enum CollectionDownload {
   enum Outcome {
     /// Handed to the download session.
@@ -79,8 +80,12 @@ enum CollectionDownload {
     return missing > 0 ? .partial(missing: missing) : .done
   }
 
-  /// What `.noSongs` tells the user on either device.
-  static let noSongsMessage = "No songs to download"
+  /// Stops the collection's download: its jobs, and with them a playlist's
+  /// update and its place in the daily sync, of which an album has none.
+  @MainActor static func cancel(_ id: String) {
+    DownloadSession.shared.cancel(collectionId: id)
+    PlaylistSync.shared.stop(id)
+  }
 
   /// The art id a collection's download takes its cover from: an album's
   /// own, and a playlist's as the library lists it, a cover of its own
@@ -230,5 +235,18 @@ enum CollectionDownload {
     guard ConnectivityMonitor.shared.canReachServer else { return nil }
     let request = album.isPlaylist ? LibraryAPI.getSongsByPlaylist : LibraryAPI.getSongFromAlbum
     return try? await request(album.id)
+  }
+}
+
+extension CollectionDownload.Outcome {
+  /// What either app tells the user, with its word for the `device` it runs
+  /// on; nil for nothing, and for `.ready`, which each app says its own way.
+  func message(device: String) -> String? {
+    switch self {
+    case .unavailable: .notAvailableOffline
+    case .noSongs: "No songs to download"
+    case .downloaded: "Already on this \(device)"
+    case .ready, .accountChanged, .underway: nil
+    }
   }
 }

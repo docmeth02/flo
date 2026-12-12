@@ -156,10 +156,7 @@ struct CollectionDetailView: View {
               if let text = await onDownload() { toast = Toast.Message(text: text) }
             }
           },
-          onCancel: {
-            downloads.cancel(collectionId: collectionId)
-            if playlist != nil { PlaylistSync.shared.stop(collectionId) }
-          },
+          onCancel: { CollectionDownload.cancel(collectionId) },
           onRemove: onRemove)
 
         if isLoading {

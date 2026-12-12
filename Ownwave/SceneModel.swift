@@ -311,23 +311,21 @@ final class SceneModel: ObservableObject {
 
   /// Stops a playlist's download and its update.
   func cancelDownload(of playlist: Playlist) {
-    PlaylistSync.shared.stop(playlist.id)
-    DownloadSession.shared.cancel(collectionId: playlist.id)
+    CollectionDownload.cancel(playlist.id)
   }
 
+  /// A download that started says how: at which bitrate, or that it waits
+  /// for Wi-Fi.
   private func announce(_ outcome: CollectionDownload.Outcome) {
-    switch outcome {
-    case .ready:
-      let bitRate = UserDefaultsManager.downloadBitRate
-      if AppPlatform.isOnCellular, !UserDefaultsManager.downloadOverCellular {
-        show("Downloads when on Wi-Fi")
-      } else {
-        show("Downloading \(TranscodingSettings.phrase(bitRate))")
-      }
-    case .unavailable: show(.notAvailableOffline)
-    case .noSongs: show(CollectionDownload.noSongsMessage)
-    case .downloaded: show("Already on this \(AppPlatform.deviceName)")
-    case .accountChanged, .underway: break
+    guard outcome == .ready else {
+      if let text = outcome.message(device: AppPlatform.deviceName) { show(text) }
+      return
+    }
+    let bitRate = UserDefaultsManager.downloadBitRate
+    if AppPlatform.isOnCellular, !UserDefaultsManager.downloadOverCellular {
+      show("Downloads when on Wi-Fi")
+    } else {
+      show("Downloading \(TranscodingSettings.phrase(bitRate))")
     }
   }
 }
