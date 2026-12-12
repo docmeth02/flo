@@ -29,19 +29,32 @@ enum CollectionDownload {
   /// What `.noSongs` tells the user on either device.
   static let noSongsMessage = "No songs to download"
 
+  /// The art id a collection's download takes its cover from: an album's
+  /// own, and a playlist's as the library lists it, a cover of its own
+  /// before the mosaic of its albums. `playlist` is the listed one when the
+  /// caller has it; else the cached list is asked, and a playlist it does
+  /// not know gets its mosaic.
+  static func coverArtId(for id: String, isPlaylist: Bool, playlist: Playlist? = nil) -> String {
+    guard isPlaylist else { return Album.coverArtId(for: id) }
+    let listed =
+      playlist
+      ?? LibraryCacheManager.shared.load([Playlist].self, forKey: .playlists)?
+      .first { $0.id == id }
+    return listed?.artId ?? Playlist.mosaicId(for: id)
+  }
+
   /// Downloads the album; `underway` tells, once its songs are known,
   /// whether it is on its way already.
   @MainActor static func start(
     _ album: Album, underway: (String) -> Bool = { _ in false }
   ) async -> Outcome {
-    let cover =
-      album.isPlaylist ? Playlist.mosaicId(for: album.id) : Album.coverArtId(for: album.id)
+    let cover = coverArtId(for: album.id, isPlaylist: album.isPlaylist)
     return await start(album, cover: cover, underway: underway) {
       DownloadSession.shared.enqueue($0, complete: $1)
     }
   }
 
-  /// Downloads the playlist with its mosaic cover.
+  /// Downloads the playlist with its cover.
   @MainActor static func start(
     _ playlist: Playlist, underway: (String) -> Bool = { _ in false }
   ) async -> Outcome {
@@ -65,7 +78,8 @@ enum CollectionDownload {
       case .unavailable, .notSaved: break
       }
     }
-    let outcome = await start(Album(from: playlist), cover: playlist.artId, underway: underway) {
+    let cover = coverArtId(for: playlist.id, isPlaylist: true, playlist: playlist)
+    let outcome = await start(Album(from: playlist), cover: cover, underway: underway) {
       album, complete in
       var playlist = playlist
       playlist.songs = album.songs

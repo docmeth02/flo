@@ -154,6 +154,21 @@ final class DownloadSessionTests: XCTestCase {
       ])
   }
 
+  /// A download's cover is an album's own, and a playlist's as it is
+  /// listed: a cover of its own before the mosaic of its albums.
+  func testADownloadTakesAPlaylistsOwnCoverBeforeItsMosaic() throws {
+    XCTAssertEqual(CollectionDownload.coverArtId(for: "a1", isPlaylist: false), "al-a1")
+    let plain = Playlist(id: "p1", name: "Mix")
+    XCTAssertEqual(
+      CollectionDownload.coverArtId(for: "p1", isPlaylist: true, playlist: plain), "pl-p1")
+    let own = try JSONDecoder().decode(
+      Playlist.self,
+      from: Data(
+        #"{"id":"p1","name":"Mix","comment":"","ownerName":"","coverArtId":"pl-own"}"#.utf8))
+    XCTAssertEqual(
+      CollectionDownload.coverArtId(for: "p1", isPlaylist: true, playlist: own), "pl-own")
+  }
+
   func testBackgroundEventsCompleteOnce() {
     let events = BackgroundEventCompletions()
     var completed = 0

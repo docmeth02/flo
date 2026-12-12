@@ -187,8 +187,8 @@ final class DownloadSession: NSObject, ObservableObject {
     let id = album.id
     if !album.isPlaylist || !DownloadStore.hasRecord(collectionId: id) {
       DownloadStore.saveAlbum(album)
-      let artId = album.isPlaylist ? Playlist.mosaicId(for: id) : Album.coverArtId(for: id)
-      Self.downloadCover(artId: artId, as: id)
+      Self.downloadCover(
+        artId: CollectionDownload.coverArtId(for: id, isPlaylist: album.isPlaylist), as: id)
     }
     setOrder(of: album, complete: complete)
     queueSongs(of: album, complete: complete)
@@ -209,7 +209,8 @@ final class DownloadSession: NSObject, ObservableObject {
     let album = Album(from: playlist)
     DownloadStore.saveAlbum(album)
     setOrder(of: album, complete: complete)
-    Self.downloadCover(artId: playlist.artId, as: id)
+    Self.downloadCover(
+      artId: CollectionDownload.coverArtId(for: id, isPlaylist: true, playlist: playlist), as: id)
 
     // Once per album and one at a time, so they neither time out queued
     // behind each other nor crowd the songs; a stored one stays.

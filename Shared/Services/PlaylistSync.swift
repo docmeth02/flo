@@ -529,7 +529,8 @@ extension PlaylistSync.Environment {
       guard !keeping.isEmpty else { return try DownloadStore.removeDownloadedCollection(id: id) }
       if try DownloadStore.removeSongs(collectionId: id, keeping: keeping) {
         // Its mosaic is of the albums it holds now.
-        DownloadSession.downloadCover(artId: Playlist.mosaicId(for: id), as: id)
+        DownloadSession.downloadCover(
+          artId: CollectionDownload.coverArtId(for: id, isPlaylist: true), as: id)
       }
       DownloadStore.setPlaylistPositions(playlistId: id, order: order)
     },
