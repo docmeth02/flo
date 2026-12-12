@@ -160,9 +160,9 @@ final class RatingStoreTests: XCTestCase {
     let defaults = makeDefaults()
     let store = makeStore(defaults: defaults)
     store.setArtist(4, artistId: "ar1")
-    await settle()
+    await settle { answers.count == 1 }
     answers[0](.success(()))
-    await settle()
+    await settle { !store.isPending("ar1") }
     XCTAssertFalse(store.isPending("ar1"))
     XCTAssertEqual(store.artistRating("ar1"), 4)
 

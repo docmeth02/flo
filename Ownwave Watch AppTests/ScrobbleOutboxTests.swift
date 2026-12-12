@@ -91,6 +91,7 @@ final class ScrobbleOutboxTests: XCTestCase {
 
   /// Lets the outbox handle a send result, which it takes on the main actor.
   private func answer(_ index: Int, _ result: Result<Void, Error>) async {
+    await settle { sends.count > index }
     sends[index].complete(result)
     await settle()
   }
@@ -690,10 +691,11 @@ final class ScrobbleOutboxTests: XCTestCase {
       logged(listen, id: 1, offset: 60),
     ]
     triggers.send()
-    await settle()
+    await settle { sends.count == 2 }
     XCTAssertEqual(lookups.count, 1)
     XCTAssertEqual(sends.map(\.songId), ["a", "a"])
     await answer(1, .success(()))
+    await settle { storedRows.isEmpty }
     XCTAssertTrue(storedRows.isEmpty)
   }
 
@@ -869,7 +871,7 @@ final class ScrobbleOutboxTests: XCTestCase {
     outbox.enqueue(unanswered)
     reachable = true
     triggers.send()
-    await settle()
+    await settle { !sends.isEmpty }
     // The first is delivered but its delete fails, the second goes unanswered.
     store.failSaves = true
     await answer(0, .success(()))
@@ -891,7 +893,7 @@ final class ScrobbleOutboxTests: XCTestCase {
     // Read again, the delivered row is not sent and the other is looked up.
     makeOutbox()
     triggers.send()
-    await settle()
+    await settle { sends.count == 3 }
     XCTAssertEqual(lookups, [window(unanswered)])
     XCTAssertEqual(sends.map(\.songId), ["a", "b", "b"])
   }
