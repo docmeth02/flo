@@ -35,11 +35,7 @@ struct WatchSearchView: View {
   private struct Found {
     let query: String
     let results: LibrarySearch.Results
-    /// By name, which `LibrarySearch` does not search.
-    let playlists: [Playlist]
     let top: MenuTarget?
-
-    var isEmpty: Bool { results.isEmpty && playlists.isEmpty }
   }
 
   #if DEBUG
@@ -52,7 +48,7 @@ struct WatchSearchView: View {
   var body: some View {
     List {
       if let found {
-        if found.isEmpty {
+        if found.results.isEmpty {
           placeholder(
             tint: Dusk.secondary, title: "No results",
             message: "Nothing in your library matches \u{201C}\(found.query)\u{201D}.")
@@ -95,16 +91,13 @@ struct WatchSearchView: View {
       let query = query
       let results = await Task.detached {
         LibrarySearch.search(
-          query, artists: library.artists, albums: library.albums, songs: library.songs,
-          limits: .watch)
+          query, artists: library.artists, albums: library.albums,
+          playlists: library.playlists, songs: library.songs, limits: .watch)
       }.value
       guard !Task.isCancelled else { return }
-      // Trimmed as the search trims it.
-      let name = query.trimmingCharacters(in: .whitespacesAndNewlines)
       found = results.map {
         Found(
           query: query, results: $0,
-          playlists: library.playlists.filter { $0.name.localizedStandardContains(name) },
           top: LibrarySearch.topResult(query, in: $0, isPinned: pinStore.isPinned))
       }
       if let results {
@@ -137,7 +130,7 @@ struct WatchSearchView: View {
     }
     rows("Artists", results.artists.map(MenuTarget.artist), without: top)
     rows("Albums", results.albums.map(MenuTarget.album), without: top)
-    rows("Playlists", found.playlists.map(MenuTarget.playlist), without: top)
+    rows("Playlists", results.playlists.map(MenuTarget.playlist), without: top)
 
     let songs = results.songs.filter { MenuTarget.searched($0).id != top?.id }
     if !songs.isEmpty {

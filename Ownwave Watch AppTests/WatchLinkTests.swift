@@ -185,4 +185,75 @@ final class WatchLinkTests: XCTestCase {
         album: Album(id: "a1", name: "Album", albumArtist: "Artist", artist: "Artist"),
         song: nil, suffix: "png", kbps: 0))
   }
+
+  /// A send's songs count once downloaded and once transferred, a transfer
+  /// by its share sent, and the send is over when neither is left.
+  func testASendsProgressCountsDownloadsAndTransfers() throws {
+    XCTAssertEqual(Link.sendProgress(songs: 4, downloading: 4, unsent: []), 0)
+    // Two downloaded and handed over, one of them half sent.
+    XCTAssertEqual(
+      try XCTUnwrap(Link.sendProgress(songs: 4, downloading: 2, unsent: [1, 0.5])), 0.3125,
+      accuracy: 0.0001)
+    // Three delivered, the last on its way.
+    XCTAssertEqual(
+      try XCTUnwrap(Link.sendProgress(songs: 4, downloading: 0, unsent: [0.25])), 0.96875,
+      accuracy: 0.0001)
+    // A transfer that just finished may still be listed.
+    XCTAssertEqual(Link.sendProgress(songs: 4, downloading: 0, unsent: [0]), 1)
+    XCTAssertNil(Link.sendProgress(songs: 4, downloading: 0, unsent: []))
+  }
+
+  /// An album is on the watch only with as many songs as it has: a partly
+  /// arrived one may be sent again.
+  func testAnAlbumIsOnTheWatchOnlyWithAllItsSongs() {
+    var state = Link.WatchState()
+    state.collections = [.init(id: "a1", name: "Album", songs: 9, kbps: 192)]
+    XCTAssertTrue(state.holds("a1", songs: 9))
+    XCTAssertTrue(state.holds("a1", songs: 8))
+    XCTAssertFalse(state.holds("a1", songs: 10))
+    XCTAssertFalse(state.holds("a2", songs: 1))
+  }
+
+  /// The watch expects what the phone sends less what is here, and nothing
+  /// more of an album that has all its songs or more.
+  func testIncomingIsWhatThePhoneSendsLessWhatIsHere() {
+    let here = ["a1": 3, "a2": 9, "a3": 12]
+    let incoming = Link.incoming(sending: ["a1": 9, "a2": 9, "a3": 9, "a4": 5]) { here[$0] ?? 0 }
+    XCTAssertEqual(incoming, ["a1": 6, "a4": 5])
+    XCTAssertEqual(Link.incoming(sending: [:]) { _ in 0 }, [:])
+  }
+
+  /// A signed-out watch signs in with the phone's request; a signed-in one
+  /// keeps its login and tells the phone whether that is its account.
+  func testASignedInWatchKeepsItsLogin() {
+    let request = Link.SignIn(
+      server: "https://music.lan", user: "u", password: "p", accountKey: "music.lan|id")
+    let other = Link.WatchState.Account(user: "v", host: "music.lan", key: "music.lan|other")
+    func answer(isLoggedIn: Bool, key: String?) -> Link.SignInAnswer {
+      Link.signInAnswer(to: request, isLoggedIn: isLoggedIn, accountKey: key, account: other)
+    }
+    XCTAssertEqual(answer(isLoggedIn: false, key: nil), .signIn)
+    XCTAssertEqual(answer(isLoggedIn: true, key: "music.lan|id"), .finished(error: nil))
+    XCTAssertEqual(
+      answer(isLoggedIn: true, key: "music.lan|other"),
+      .finished(error: "The watch is signed in as v on music.lan. Log out there first."))
+    // A login the Keychain would not read has no account to compare.
+    XCTAssertEqual(
+      answer(isLoggedIn: true, key: nil),
+      .finished(error: "The watch cannot read its login right now. Try again later."))
+    // The account's name is asked for only to name another account.
+    var asked = 0
+    func account() -> Link.WatchState.Account? {
+      asked += 1
+      return nil
+    }
+    _ = Link.signInAnswer(
+      to: request, isLoggedIn: true, accountKey: "music.lan|id", account: account())
+    XCTAssertEqual(asked, 0)
+    XCTAssertEqual(
+      Link.signInAnswer(
+        to: request, isLoggedIn: true, accountKey: "music.lan|x", account: account()),
+      .finished(error: "The watch is signed in to another account. Log out there first."))
+    XCTAssertEqual(asked, 1)
+  }
 }

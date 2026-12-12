@@ -117,7 +117,9 @@ extension CarPlayController: @preconcurrency CPNowPlayingTemplateObserver {
         self?.dismiss(.rate)
       }
     }
-    var actions = [rate("Boost", .default, 5), rate("Avoid", .destructive, 1)]
+    var actions = [
+      rate("Boost", .default, RatingStore.boost), rate("Avoid", .destructive, RatingStore.avoid),
+    ]
     if RatingStore.shared.rating(for: songId) > 0 {
       actions.append(rate("Clear Rating", .default, 0))
     }

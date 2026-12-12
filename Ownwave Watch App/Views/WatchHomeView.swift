@@ -21,14 +21,12 @@ struct WatchHomeView: View {
   @State private var toast: Toast.Message?
 
   @EnvironmentObject private var radios: RadiosViewModel
-  // The lists pins are looked up in, loaded or cached, read again on every
-  // return so a pin made elsewhere shows up.
-  @State private var albums: [Album] = []
-  @State private var artists: [Artist] = []
-  @State private var playlists: [Playlist] = []
 
+  /// Looked up in the model's lists, loaded or cached.
   private var pinned: [MenuTarget] {
-    pinStore.targets(albums: albums, artists: artists, playlists: playlists, radios: radios.radios)
+    pinStore.targets(
+      albums: albumViewModel.albums, artists: albumViewModel.artists,
+      playlists: albumViewModel.playlists, radios: radios.radios)
   }
 
   var body: some View {
@@ -108,8 +106,7 @@ struct WatchHomeView: View {
         albumViewModel.playlists.isEmpty,
       ]
     ) {
-      guard let lists = await albumViewModel.loadHomeLists() else { return }
-      (albums, artists, playlists) = lists
+      guard await albumViewModel.loadHomeLists() else { return }
       // Stations have no cache; asked once while one is pinned.
       if !pinStore.pinned(.radio).isEmpty, radios.radios.isEmpty,
         ConnectivityMonitor.shared.canReachServer
@@ -117,8 +114,6 @@ struct WatchHomeView: View {
         radios.fetchAllRadios()
       }
     }
-    // A playlist renamed, given other rules or counted again while Home shows.
-    .onChange(of: albumViewModel.playlists) { _, loaded in playlists = loaded }
     .toolbar {
       ToolbarItem(placement: .topBarLeading) {
         Wordmark()
@@ -157,7 +152,7 @@ struct WatchHomeView: View {
         .font(.system(size: 20))
         .foregroundStyle(Dusk.fill)
       VStack(alignment: .leading, spacing: 1) {
-        Text(playerViewModel.isGeneratingMix ? "Building mix…" : "Play Something")
+        Text(playerViewModel.isGeneratingMix ? String.buildingMix : .playSomething)
           .font(.song)
           .lineLimit(1)
           // Whole on 41 and 42 mm too.

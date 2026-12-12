@@ -169,8 +169,8 @@ struct Song: Codable, Identifiable, Hashable {
 
   init(from queue: QueueEntity) {
     self.id = queue.id ?? ""
-    self.title = queue.songName ?? "Unknown"
-    self.artist = queue.artistName ?? "Unknown"
+    self.title = queue.title
+    self.artist = queue.artist
     self.albumId = queue.albumId ?? ""
     self.albumName = queue.albumName ?? ""
     self.trackNumber = 0

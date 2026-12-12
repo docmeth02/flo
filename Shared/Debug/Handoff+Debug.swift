@@ -14,7 +14,7 @@
         let songs = try? await LibraryAPI.getSongFromAlbum(id: albumId), let first = songs.first
       else { return nil }
       let snapshot = QueueSnapshot(
-        entries: songs.sorted(by: Song.albumOrder).map {
+        entries: songs.map {
           QueueEntry(song: $0, contextName: first.albumName, isFromPlaylist: false)
         },
         activeIndex: 0, position: 30, qualified: false, listened: 12,

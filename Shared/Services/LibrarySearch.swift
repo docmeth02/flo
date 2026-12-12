@@ -10,32 +10,38 @@ enum LibrarySearch {
   struct Results {
     let artists: [Artist]
     let albums: [Album]
+    let playlists: [Playlist]
     let songs: [Song]
 
-    var isEmpty: Bool { artists.isEmpty && albums.isEmpty && songs.isEmpty }
+    var isEmpty: Bool {
+      artists.isEmpty && albums.isEmpty && playlists.isEmpty && songs.isEmpty
+    }
   }
 
   /// How many results of each kind a screen lists.
   struct Limits {
     let artists: Int
     let albums: Int
+    let playlists: Int
     let songs: Int
 
-    static let watch = Limits(artists: 5, albums: 5, songs: 15)
-    static let phone = Limits(artists: 20, albums: 20, songs: 50)
+    static let watch = Limits(artists: 5, albums: 5, playlists: 5, songs: 15)
+    static let phone = Limits(artists: 20, albums: 20, playlists: 20, songs: 50)
   }
 
-  /// Artists by name, albums by name and album artist, songs by title,
-  /// artist and album, ignoring case and accents. Nil for a blank query,
-  /// which searches nothing.
+  /// Artists and playlists by name, albums by name and album artist, songs
+  /// by title, artist and album, ignoring case and accents. Nil for a blank
+  /// query, which searches nothing.
   static func search(
-    _ query: String, artists: [Artist], albums: [Album], songs: [Song], limits: Limits
+    _ query: String, artists: [Artist], albums: [Album], playlists: [Playlist], songs: [Song],
+    limits: Limits
   ) -> Results? {
     let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !query.isEmpty else { return nil }
     return Results(
       artists: matches(query, in: artists, limit: limits.artists, fields: [\.name]),
       albums: matches(query, in: albums, limit: limits.albums, fields: [\.name, \.albumArtist]),
+      playlists: matches(query, in: playlists, limit: limits.playlists, fields: [\.name]),
       songs: matches(
         query, in: songs, limit: limits.songs, fields: [\.title, \.artist, \.albumName]))
   }
@@ -68,9 +74,10 @@ enum LibrarySearch {
 }
 
 extension LibrarySearch {
-  /// The best match: an exact name beats a name that starts with the query,
-  /// which beats any other match; on a tie a pinned item, then an artist
-  /// before an album before a song, then the search's own order.
+  /// The best match among the artists, albums and songs: an exact name beats
+  /// a name that starts with the query, which beats any other match; on a
+  /// tie a pinned item, then an artist before an album before a song, then
+  /// the search's own order. A playlist is never the top result.
   static func topResult(
     _ query: String, in results: Results, isPinned: (MenuTarget) -> Bool
   ) -> MenuTarget? {

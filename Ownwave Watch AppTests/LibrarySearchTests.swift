@@ -19,9 +19,12 @@ final class LibrarySearchTests: XCTestCase {
   }
 
   private func search(
-    _ query: String, artists: [Artist] = [], albums: [Album] = [], songs: [Song] = []
+    _ query: String, artists: [Artist] = [], albums: [Album] = [], playlists: [Playlist] = [],
+    songs: [Song] = []
   ) -> LibrarySearch.Results? {
-    LibrarySearch.search(query, artists: artists, albums: albums, songs: songs, limits: .watch)
+    LibrarySearch.search(
+      query, artists: artists, albums: albums, playlists: playlists, songs: songs,
+      limits: .watch)
   }
 
   func testIgnoresCaseAndAccents() throws {
@@ -63,6 +66,38 @@ final class LibrarySearchTests: XCTestCase {
     XCTAssertEqual(results?.songs.count, LibrarySearch.Limits.watch.songs)
     // Within a rank the list's order is kept.
     XCTAssertEqual(results?.songs.first?.id, "s0")
+  }
+
+  /// Playlists match by name like the other groups: those starting with the
+  /// query first, then the others in the list's order, up to the limit.
+  func testPlaylistsMatchByNamePrefixFirstUpToTheLimit() {
+    let lists = [
+      Playlist(id: "p1", name: "Slow Run", comment: "morning"),
+      Playlist(id: "p2", name: "Morning Run"),
+      Playlist(id: "p3", name: "Running Late"),
+      Playlist(id: "p4", name: "Évening"),
+    ]
+    XCTAssertEqual(search("run", playlists: lists)?.playlists.map(\.id), ["p3", "p1", "p2"])
+    XCTAssertEqual(search("evening", playlists: lists)?.playlists.map(\.id), ["p4"])
+    // The name alone is searched.
+    XCTAssertEqual(search("morning", playlists: lists)?.playlists.map(\.id), ["p2"])
+
+    let many = (0..<30).map { Playlist(id: "p\($0)", name: "Mix \($0)") }
+    let capped = search("mix", playlists: many)?.playlists
+    XCTAssertEqual(capped?.count, LibrarySearch.Limits.watch.playlists)
+    XCTAssertEqual(capped?.first?.id, "p0")
+    let phone = LibrarySearch.search(
+      "mix", artists: [], albums: [], playlists: many, songs: [], limits: .phone)
+    XCTAssertEqual(phone?.playlists.count, LibrarySearch.Limits.phone.playlists)
+  }
+
+  /// A search that finds only a playlist is not empty, and has no top
+  /// result: that is an artist, an album or a song.
+  func testAPlaylistAloneIsAResultButNeverTheTopOne() throws {
+    let results = try XCTUnwrap(search("road", playlists: [Playlist(id: "p", name: "Road")]))
+    XCTAssertFalse(results.isEmpty)
+    XCTAssertNil(LibrarySearch.topResult("road", in: results) { _ in false })
+    XCTAssertEqual(search("nothing", playlists: [Playlist(id: "p", name: "Road")])?.isEmpty, true)
   }
 
   func testABlankQuerySearchesNothing() throws {

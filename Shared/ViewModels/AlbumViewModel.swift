@@ -7,13 +7,13 @@ import Combine
 import Foundation
 
 class AlbumViewModel: ObservableObject {
-  @Published var artists: [Artist] = []
-  @Published var playlists: [Playlist] = []
+  @Published private(set) var artists: [Artist] = []
+  @Published private(set) var playlists: [Playlist] = []
   /// Albums by artist id and when they came, so the screens of two artists
   /// (the phone's and the car's) never empty each other's.
   @Published private var artistAlbums: [String: (albums: [Album], loadedAt: Date)] = [:]
-  @Published var albums: [Album] = []
-  @Published var starredSongs: [Song] = []
+  @Published private(set) var albums: [Album] = []
+  @Published private(set) var starredSongs: [Song] = []
   @Published var downloadedAlbums: [Album] = []
   @Published private(set) var recentAlbums: [Album] = []
 
@@ -34,6 +34,16 @@ class AlbumViewModel: ObservableObject {
       case .starredSongs: .starredSongs
       }
     }
+
+    /// What a screen says of the list when the server has none of its kind.
+    var emptyText: String {
+      switch self {
+      case .albums: "No albums yet"
+      case .artists: "No artists yet"
+      case .playlists: "No playlists yet"
+      case .starredSongs: "No liked songs yet"
+      }
+    }
   }
 
   /// A whole library list from the server; run on the main actor so it can
@@ -44,6 +54,10 @@ class AlbumViewModel: ObservableObject {
   /// Counts the playlist changes made here: a list the server was asked for
   /// before one must not put the old playlists back.
   private var playlistRevision = 0
+  /// Counts, by playlist id, the changes to a playlist's songs made here
+  /// that its date in the list does not show: the list could not be read
+  /// again after them.
+  @Published private(set) var songsRevision: [String: Int] = [:]
   /// The playlist write under way or last made; the next waits for it.
   private var lastPlaylistWrite: Task<Void, Never>?
   private var downloadRemovals: AnyCancellable?
@@ -66,6 +80,7 @@ class AlbumViewModel: ObservableObject {
     starredSongs = []
     recentAlbums = []
     listStates = [:]
+    songsRevision = [:]
   }
 
   func state(_ library: Library) -> ListState {
@@ -81,7 +96,7 @@ class AlbumViewModel: ObservableObject {
   /// An album's songs for its screen: the downloaded ones at once, then the
   /// server's list with them in disc and track order. A downloaded playlist
   /// shown as an album loads as a playlist.
-  @MainActor func loadSongs(of album: Album) -> AsyncStream<[Song]> {
+  @MainActor func loadSongs(of album: Album) -> AsyncStream<CollectionSongs.List> {
     // Shown as an album it has no Update to offer, so the downloaded songs
     // that left the server's list stay in view after it.
     if album.isPlaylist { return loadPlaylistSongs(id: album.id, keepsDownload: true) }
@@ -95,13 +110,13 @@ class AlbumViewModel: ObservableObject {
   /// downloads in place. The download is a snapshot that `PlaylistSync`
   /// alone changes: a song that left the list stays on the device until its
   /// update, and is not shown.
-  @MainActor func loadSongs(of playlist: Playlist) -> AsyncStream<[Song]> {
+  @MainActor func loadSongs(of playlist: Playlist) -> AsyncStream<CollectionSongs.List> {
     loadPlaylistSongs(id: playlist.id, isSmart: playlist.isSmart)
   }
 
   private func loadPlaylistSongs(
     id: String, isSmart: Bool = false, keepsDownload: Bool = false
-  ) -> AsyncStream<[Song]> {
+  ) -> AsyncStream<CollectionSongs.List> {
     Self.downloadedThenServer(DownloadStore.getPlaylistSongs(playlistId: id)) { local in
       let remote = try await LibraryAPI.getSongsByPlaylist(id: id)
       // A playlist of picked songs plays offline in the order it has now. A
@@ -118,24 +133,24 @@ class AlbumViewModel: ObservableObject {
     }
   }
 
-  /// `local`, then what `merge` makes of it with the server's answer. The
-  /// request runs to its end when the screen leaves, so a playlist's
-  /// download positions are still written. Without the server the
-  /// downloaded songs stay; with none of those and the server last known to
-  /// be away, it is probed first and asked only if it answers, since the
-  /// request would otherwise wait out its timeout.
+  /// `local`, then as the server's list what `merge` makes of it with the
+  /// server's answer. The request runs to its end when the screen leaves,
+  /// so a playlist's download positions are still written. Without the
+  /// server the downloaded songs stay; with none of those and the server
+  /// last known to be away, it is probed first and asked only if it
+  /// answers, since the request would otherwise wait out its timeout.
   private static func downloadedThenServer(
     _ local: [Song], merge: @escaping @MainActor ([Song]) async throws -> [Song]
-  ) -> AsyncStream<[Song]> {
+  ) -> AsyncStream<CollectionSongs.List> {
     AsyncStream { continuation in
-      continuation.yield(local)
+      continuation.yield((local, false))
       Task { @MainActor in
         let monitor = ConnectivityMonitor.shared
         var canAsk = !local.isEmpty || monitor.canReachServer
         if !canAsk { canAsk = await monitor.canStream(maxAge: 0) }
         guard canAsk else { return continuation.finish() }
         do {
-          continuation.yield(try await merge(local))
+          continuation.yield((try await merge(local), true))
         } catch {
           debugLog("collection songs failed: \(error)")
         }
@@ -264,6 +279,12 @@ class AlbumViewModel: ObservableObject {
   /// whole playlist.
   static let replaceMargin = 500
 
+  /// The rows a Save takes out before it adds the draft: every song known
+  /// or drafted, whichever is more, and the margin.
+  static func rowsToRemove(known: Int, draft: Int) -> Int {
+    max(known, draft) + replaceMargin
+  }
+
   /// Runs `change` after the playlist write before it, so a Save never lands
   /// between another's request and its refresh. A logout while it waited
   /// ends it: the playlist is the previous account's. `change` gets the
@@ -346,8 +367,9 @@ class AlbumViewModel: ObservableObject {
     try await write { session in
       try await LibraryAPI.changePlaylist(
         id: playlist.id, name: name,
-        replacing: songs.map { max(self.knownCount(of: playlist), $0.count) + Self.replaceMargin }
-          ?? 0,
+        replacing: songs.map {
+          Self.rowsToRemove(known: self.knownCount(of: playlist), draft: $0.count)
+        } ?? 0,
         adding: songs?.map(\.playbackID) ?? [])
       var saved = self.current(playlist)
       saved.name = name
@@ -411,17 +433,27 @@ class AlbumViewModel: ObservableObject {
     if evaluates { _ = try? await LibraryAPI.getSongsByPlaylist(id: changed.id) }
     guard AuthService.shared.sessionEpoch == session else { throw CancellationError() }
     await refresh(.playlists)
-    // Its screen reloads on a new date; the list not read again has none.
-    if songsChanged, let index = playlists.firstIndex(where: { $0.id == changed.id }),
-      playlists[index].updatedAt == changed.updatedAt
-    {
-      playlists[index].updatedAt = Date().ISO8601Format()
-    }
     let current = playlists.first { $0.id == changed.id } ?? changed
+    if songsChanged {
+      songsRevision[changed.id] = Self.songsRevision(
+        songsRevision[changed.id] ?? 0, saved: changed, listed: current)
+    }
     // A logout meanwhile: the download is not the next account's to change.
     guard AuthService.shared.sessionEpoch == session else { return current }
     await followDownload(of: current, songsChanged: songsChanged)
     return current
+  }
+
+  /// A playlist's revision after a change to its songs here. Its screen
+  /// reloads on a new date; the list not read again has none, and the
+  /// revision counts on instead.
+  static func songsRevision(_ revision: Int, saved: Playlist, listed: Playlist) -> Int {
+    listed.updatedAt == saved.updatedAt ? revision + 1 : revision
+  }
+
+  /// What the playlist's screen reloads its songs on.
+  func songsStamp(of playlist: Playlist) -> Playlist.SongsStamp {
+    playlist.songsStamp(revision: songsRevision[playlist.id] ?? 0)
   }
 
   /// What a change made here means for the playlist's download on this
@@ -488,27 +520,29 @@ class AlbumViewModel: ObservableObject {
   }
 
   /// What Home shows on every return: the recent albums, and the lists pins
-  /// are looked up in, loaded or cached. While the server answers, a list
-  /// with no copy at all is asked for, and the artists are cached for Siri.
-  /// Nil after a logout meanwhile.
-  @MainActor func loadHomeLists() async -> (
-    albums: [Album], artists: [Artist], playlists: [Playlist]
-  )? {
+  /// are looked up in, each taken from its cached copy while none is
+  /// loaded. That leaves the list's state alone, so its Library screen still
+  /// asks the server. While the server answers, a list with no copy at all
+  /// is asked for, and the artists are cached for Siri. False after a logout
+  /// meanwhile.
+  @MainActor func loadHomeLists() async -> Bool {
     let epoch = AuthService.shared.sessionEpoch
     await loadRecentAlbums()
     let albums = await loadedOrCached(self.albums, .albums)
     let artists = await loadedOrCached(self.artists, .artists)
     let playlists = await loadedOrCached(self.playlists, .playlists)
-    guard AuthService.shared.sessionEpoch == epoch else { return nil }
-    // Kept, so the next return to Home does not read the cache again.
+    guard AuthService.shared.sessionEpoch == epoch else { return false }
+    // A list the server answered with meanwhile stays.
+    if self.albums.isEmpty, !albums.isEmpty { self.albums = albums }
     if self.artists.isEmpty, !artists.isEmpty { self.artists = artists }
+    if self.playlists.isEmpty, !playlists.isEmpty { self.playlists = playlists }
     // Not offline: a failed load would be asked again on every return.
     if ConnectivityMonitor.shared.canReachServer {
-      if albums.isEmpty { fetch(.albums) }
-      if artists.isEmpty { fetch(.artists) }
-      if playlists.isEmpty { fetch(.playlists) }
+      if self.albums.isEmpty { fetch(.albums) }
+      if self.artists.isEmpty { fetch(.artists) }
+      if self.playlists.isEmpty { fetch(.playlists) }
     }
-    return (albums, artists, playlists)
+    return true
   }
 
   /// The album with this id from the downloads or the library, else one made

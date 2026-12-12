@@ -141,8 +141,8 @@ enum MenuTarget: Identifiable {
       ?? Artist(id: id, name: carriedArtistName, albumCount: 0, mbzArtistID: nil)
   }
 
-  /// The songs an album or artist is queued from: offline only those that
-  /// play without the server, as the album screen and `playArtist` take.
+  /// The songs an album is queued from: offline only those that play
+  /// without the server, as the album screen takes.
   private static func library(serverReachable: Bool) async -> [Song] {
     let service = SmartPlaybackService.shared
     if serverReachable { return await service.loadCachedLibrary().songs }
@@ -151,8 +151,8 @@ enum MenuTarget: Identifiable {
 
   /// What Play Next and Add to Queue put in the queue, in play order, and
   /// the collection the queue names as their origin. Albums and artists come
-  /// from the cached library (synced first for an artist when it is empty;
-  /// offline only what plays here);
+  /// from the cached library (synced first for an artist it does not know,
+  /// as `playArtist` does; offline only what plays here);
   /// an album or playlist missing there from the server, or offline from its
   /// download. A downloaded playlist shown as an album queues as the
   /// playlist it is.
@@ -187,12 +187,8 @@ enum MenuTarget: Identifiable {
         album.name, false
       )
     case .artist(let artist):
-      var library = await Self.library(serverReachable: serverReachable)
-      if library.isEmpty, serverReachable {
-        library = await SmartPlaybackService.shared.syncSongLibrary()
-      }
-      let keys = await SmartPlaybackService.shared.libraryIndex(allowSync: false).artistKeys
-      let songs = library.filter { $0.isBy(artistId: artist.id, name: artist.name, keys: keys) }
+      let songs = await SmartPlaybackService.shared.songs(
+        byArtist: artist.id, name: artist.name, online: serverReachable)
       return (
         songs.sorted {
           ($0.year ?? 0, $0.albumName, $0.discNumber, $0.trackNumber)
@@ -293,14 +289,28 @@ struct MenuActions {
     return isSet(action, on: target) ? symbol + ".fill" : symbol
   }
 
-  /// Whether the target is what plays: the song, or the artist of the song,
-  /// as the player's Avoid skip matches it.
-  private func isPlaying(_ target: MenuTarget) -> Bool {
-    guard !player.isLiveRadio else { return false }
-    switch target {
-    case .song(let song, _, _): return player.nowPlayingId == song.playbackID
-    case .artist(let artist): return NowPlayingTarget.current?.artistId == artist.id
-    case .album, .playlist, .radio: return false
+  /// What a like or an unlike answers.
+  static func likedText(_ liked: Bool) -> String { liked ? "Liked" : "Removed from Liked" }
+
+  /// Rates a song and returns the confirmation to show: for a Boost and an
+  /// Avoid, nil for any other rating and for a cleared one.
+  func rate(_ rating: Int, songId: String) -> String? {
+    rate(rating, isPlaying: !player.isLiveRadio && player.nowPlayingId == songId) {
+      RatingStore.shared.set(rating, playbackID: songId)
+    }
+  }
+
+  /// Sets a rating through `set`. `isPlaying` says the rated item is what
+  /// plays: the song, or the artist of the song, as the player's Avoid skip
+  /// matches it.
+  private func rate(_ rating: Int, isPlaying: Bool, set: () -> Void) -> String? {
+    // Read before the rating: an Avoid of what plays skips it at once.
+    let skips = rating == RatingStore.avoid && isPlaying && player.leavesForAnotherSong
+    set()
+    switch rating {
+    case RatingStore.boost: return "Boosted"
+    case RatingStore.avoid: return skips ? "Avoided · skipped" : "Avoided"
+    default: return nil
     }
   }
 
@@ -334,23 +344,23 @@ struct MenuActions {
       case .artist(let artist): stars.set(starred, id: artist.id)
       case .playlist, .radio: return nil
       }
-      return starred ? "Liked" : "Removed from Liked"
+      return Self.likedText(starred)
     case .boost, .avoid:
       guard let current = ownRating(target) else { return nil }
       let value = Self.rating(of: action)
       let rating = current == value ? 0 : value
-      // Read before the rating: an Avoid of what plays skips it at once.
-      let skips = rating == RatingStore.avoid && isPlaying(target) && player.leavesForAnotherSong
+      let text: String?
       switch target {
-      case .song(let song, _, _): RatingStore.shared.set(rating, playbackID: song.playbackID)
-      case .artist(let artist): RatingStore.shared.setArtist(rating, artistId: artist.id)
+      case .song(let song, _, _):
+        text = rate(rating, songId: song.playbackID)
+      case .artist(let artist):
+        let plays = !player.isLiveRadio && NowPlayingTarget.current?.artistId == artist.id
+        text = rate(rating, isPlaying: plays) {
+          RatingStore.shared.setArtist(rating, artistId: artist.id)
+        }
       case .album, .playlist, .radio: return nil
       }
-      switch rating {
-      case RatingStore.boost: return "Boosted"
-      case RatingStore.avoid: return skips ? "Avoided · skipped" : "Avoided"
-      default: return action == .boost ? "Boost cleared" : "Avoid cleared"
-      }
+      return text ?? (action == .boost ? "Boost cleared" : "Avoid cleared")
     }
   }
 }

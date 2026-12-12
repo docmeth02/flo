@@ -112,7 +112,7 @@ struct LibraryView: View {
     case .albums:
       listed(
         albumViewModel.state(.albums), isEmpty: albumViewModel.albums.isEmpty,
-        empty: "No albums yet"
+        empty: AlbumViewModel.Library.albums.emptyText
       ) {
         ListHeader(
           count: counted(albumViewModel.albums.count, "album"),
@@ -123,7 +123,7 @@ struct LibraryView: View {
     case .artists:
       listed(
         albumViewModel.state(.artists), isEmpty: albumViewModel.artists.isEmpty,
-        empty: "No artists yet"
+        empty: AlbumViewModel.Library.artists.emptyText
       ) {
         let artists = shownArtists
         ListHeader(
@@ -163,14 +163,15 @@ struct LibraryView: View {
         }
       }
       if playlists.isEmpty {
-        placeholder(albumViewModel.state(.playlists), empty: "No playlists yet")
+        placeholder(
+          albumViewModel.state(.playlists), empty: AlbumViewModel.Library.playlists.emptyText)
       }
       ListFooter(
         "Playlists are kept on your server.\n"
           + "Make and change them here or in Navidrome.")
     case .radios:
       listed(
-        radios.state, isEmpty: radios.radios.isEmpty, empty: "No radios on the server"
+        radios.state, isEmpty: radios.radios.isEmpty, empty: RadiosViewModel.emptyText
       ) {
         ListHeader(count: counted(radios.radios.count, "station"))
         LazyPlatter(count: radios.radios.count) {
@@ -179,7 +180,7 @@ struct LibraryView: View {
               scene.play(radio)
             } label: {
               ItemRow(
-                art: .glyph(.radio), title: radio.name, subtitle: "Internet radio", artSize: 46)
+                art: .glyph(.radio), title: radio.name, subtitle: .internetRadio, artSize: 46)
             }
             .buttonStyle(.plain)
             .itemMenu(.radio(radio))

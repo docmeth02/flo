@@ -104,7 +104,7 @@ struct WatchNowPlayingView: View {
             // On 41 and 42 mm the round toolbar buttons reach down beside it.
             .padding(.horizontal, Self.compact ? 22 : 0)
         }
-        Text(song.songName ?? "Unknown")
+        Text(song.title)
           .font(.song)
           .foregroundStyle(.white)
         if playerViewModel.isWaitingForConnection {
@@ -112,7 +112,7 @@ struct WatchNowPlayingView: View {
             .font(.meta)
             .foregroundStyle(Dusk.warningText)
         } else {
-          Text(song.artistName ?? "Unknown")
+          Text(song.artist)
             .font(.meta)
             .foregroundStyle(accent)
         }

@@ -27,6 +27,14 @@ extension String {
   /// Core Data runs in memory (`CoreDataManager.isUsingVolatileStore`).
   static let storageUnavailable =
     "Storage unavailable: history, downloads and queued scrobbles are not saved until the app restarts."
+  /// The button that starts a smart mix, and what it reads while one is
+  /// being built.
+  static let playSomething = "Play Something"
+  static let buildingMix = "Building mix…"
+  /// The line under Play Something on the phone's Home and in the car.
+  static let playSomethingLine = "New mix from your whole taste"
+  /// The line under a station's name.
+  static let internetRadio = "Internet radio"
 
   /// The string cut to at most `length` characters, the last one an ellipsis.
   func truncated(to length: Int) -> String {
@@ -64,18 +72,21 @@ extension Playlist {
     return songCount > 0 ? "Smart · " + summary : "Smart playlist"
   }
 
+  /// Its line in a row too narrow for `markedSummary`, the watch's: a smart
+  /// playlist's reads "25 songs" after its mark, which stands for "Smart".
+  var rowLine: String { isSmart ? Self.smartLine(songs: songCount) : summary }
+
+  /// "25 songs" for the line after a smart playlist's mark, or "Smart
+  /// playlist" while the count is unknown.
+  static func smartLine(songs: Int) -> String {
+    songs > 0 ? counted(songs, "song") : "Smart playlist"
+  }
+
+  /// The glyph before `rowLine`: a smart playlist's mark.
+  var rowMark: String? { isSmart ? Glyph.smartPlaylist : nil }
+
   /// What its screen says when the server lists no songs for it.
   var emptyText: String { isSmart ? "No songs match these rules" : "No songs yet" }
-
-  /// What its songs follow from, for a screen that reloads them when it
-  /// changes: a smart playlist's rules, since the server stamps its date at
-  /// each build, and the date of a playlist of picked songs.
-  var songsStamp: SongsStamp { SongsStamp(rules: rules, updatedAt: isSmart ? "" : updatedAt) }
-
-  struct SongsStamp: Hashable {
-    let rules: SmartRules?
-    let updatedAt: String
-  }
 
   /// "Playlist · 3 songs · 16 min", or "Smart · …", for its screen, from the server's counts
   /// until `songs` are loaded.

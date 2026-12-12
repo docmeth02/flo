@@ -111,7 +111,7 @@
       case "watchalbums": pushOnHome(.watchAlbums)
       case "watch":
         // FLO_DEBUG_WATCH=demo takes its albums from the list a second later.
-        albums.albums = await albums.loadedOrCached(albums.albums, .albums)
+        _ = await albums.loadHomeLists()
         pushOnHome(.watch)
       case "album":
         let listed: [Album] = (try? await LibraryAPI.getAlbum()) ?? []

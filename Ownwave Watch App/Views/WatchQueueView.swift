@@ -104,10 +104,10 @@ struct WatchQueueView: View {
         .font(.system(size: 16, weight: .semibold))
         .foregroundStyle(tint)
       VStack(alignment: .leading, spacing: 1) {
-        Text(song.songName ?? "Unknown")
+        Text(song.title)
           .font(.song)
           .foregroundStyle(tint)
-        Text(song.artistName ?? "Unknown")
+        Text(song.artist)
           .font(.meta)
           .foregroundStyle(Dusk.secondary)
       }
@@ -132,7 +132,7 @@ struct WatchQueueView: View {
     HStack(spacing: WatchLayout.tileSpacing) {
       CoverTile.cover(albumId: item.albumId ?? "").view(size: WatchLayout.smallThumbnail)
       VStack(alignment: .leading, spacing: 1) {
-        Text(item.songName ?? "Unknown")
+        Text(item.title)
           .font(.rowTitle)
         subtitle(item)
           .font(.meta)
@@ -150,7 +150,7 @@ struct WatchQueueView: View {
 
   /// "Artist · ✦ Fits": why a mix picked the song, while that is shown.
   private func subtitle(_ item: QueueEntity) -> Text {
-    let artist = item.artistName ?? "Unknown"
+    let artist = item.artist
     guard let why = mixes.shownReason(for: item) else { return Text(artist) }
     let icon = Text(Image(systemName: why.kind.systemImage))
       .foregroundStyle(why.kind.color(.dark))

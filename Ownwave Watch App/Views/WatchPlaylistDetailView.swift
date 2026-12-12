@@ -57,7 +57,7 @@ struct WatchPlaylistDetailView: View {
       loader.refreshIfStale()
     }
     // Saved again elsewhere: its songs may differ.
-    .onChange(of: current.songsStamp) { loader.refresh() }
+    .onChange(of: albumViewModel.songsStamp(of: current)) { loader.refresh() }
   }
 
   /// Brings the download to the songs the playlist has now and says how it

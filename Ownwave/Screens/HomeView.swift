@@ -21,20 +21,18 @@ struct HomeView: View {
   @ObservedObject private var radios = AppModel.shared.radios
   @ObservedObject private var queueSync = PlayQueueSync.shared
   @ObservedObject private var connectivity = ConnectivityMonitor.shared
-  // The lists pins are looked up in, loaded or cached, read again on every
-  // return so a pin made elsewhere shows up. Home asks the server for them
-  // only while there is no cache.
-  @State private var albums: [Album] = []
-  @State private var artists: [Artist] = []
-  @State private var playlists: [Playlist] = []
   @AppStorage(PlaylistOrder.storageKey) private var playlistOrder = PlaylistOrder.initial
   // The albums newest first and the playlists in the Library's order,
   // sorted again only when a list or the order changes.
   @State private var addedSort = SortMemo<AlbumOrder>()
   @State private var playlistSort = SortMemo<PlaylistOrder>()
 
+  /// Looked up in the model's lists, loaded or cached; Home asks the server
+  /// for them only while there is no cache.
   private var pinned: [MenuTarget] {
-    pins.targets(albums: albums, artists: artists, playlists: playlists, radios: radios.radios)
+    pins.targets(
+      albums: albumViewModel.albums, artists: albumViewModel.artists,
+      playlists: albumViewModel.playlists, radios: radios.radios)
   }
 
   private var isWide: Bool { PageLayout.isWide(width) }
@@ -72,18 +70,13 @@ struct HomeView: View {
       ]
     ) {
       albumViewModel.fetch(.starredSongs, maxAge: ListState.reloadAfter)
-      guard let lists = await albumViewModel.loadHomeLists() else { return }
-      // A newer run took over while the lists were read; it may have newer ones.
+      guard await albumViewModel.loadHomeLists() else { return }
+      // Cancelled while the lists were read: the run after it asks.
       guard !Task.isCancelled else { return }
-      (albums, artists, playlists) = lists
       if isWide || !pins.pinned(.radio).isEmpty, ConnectivityMonitor.shared.canReachServer {
         radios.fetchAllRadios()
       }
     }
-    // A list the server answered with while Home shows replaces the copy
-    // read before: a playlist deleted there leaves its shelf.
-    .onChange(of: albumViewModel.albums) { albums = $1 }
-    .onChange(of: albumViewModel.playlists) { playlists = $1 }
   }
 
   private var header: some View {
@@ -148,7 +141,7 @@ struct HomeView: View {
           Text(playSomethingTitle)
             .font(.brand(16, relativeTo: .headline))
             .foregroundStyle(palette.text)
-          Text("New mix from your whole taste")
+          Text(String.playSomethingLine)
             .font(.meta)
             .foregroundStyle(palette.secondary)
         }
@@ -184,7 +177,7 @@ struct HomeView: View {
             Text(playSomethingTitle)
               .font(.brand(26, relativeTo: .title2))
               .foregroundStyle(palette.text)
-            Text("New mix from your whole taste")
+            Text(String.playSomethingLine)
               .font(.callout)
               .foregroundStyle(palette.secondary)
           }
@@ -217,7 +210,7 @@ struct HomeView: View {
   }
 
   private var playSomethingTitle: String {
-    player.isGeneratingMix ? "Building mix…" : "Play Something"
+    player.isGeneratingMix ? .buildingMix : .playSomething
   }
 
   @ViewBuilder private var playSomethingGlyph: some View {
@@ -270,12 +263,14 @@ struct HomeView: View {
   /// column, one row of them; a playlist opens, a station plays.
   @ViewBuilder private var playlistsSection: some View {
     let targets =
-      playlistSort.sorted(playlists, by: playlistOrder).map(MenuTarget.playlist)
+      playlistSort.sorted(albumViewModel.playlists, by: playlistOrder).map(MenuTarget.playlist)
       + radios.radios.map(MenuTarget.radio)
     if !targets.isEmpty {
       VStack(spacing: 12) {
         shelfTitle("Playlists & radios") {
-          Button("See all") { openLibrary(playlists.isEmpty ? .radios : .playlists) }
+          Button("See all") {
+            openLibrary(albumViewModel.playlists.isEmpty ? .radios : .playlists)
+          }
         }
         TileShelf { count in
           ForEach(targets.prefix(count)) { ShelfTile(target: $0) }
@@ -286,6 +281,7 @@ struct HomeView: View {
 
   /// The newest albums in a wide column, one row of them.
   @ViewBuilder private var addedSection: some View {
+    let albums = albumViewModel.albums
     if !albums.isEmpty {
       VStack(spacing: 12) {
         shelfTitle("Recently added") { Button("See all") { openLibrary(.albums) } }
@@ -621,7 +617,7 @@ private struct ShelfTile: View {
           if case .playlist(let playlist) = target {
             PlaylistLine(text: playlist.markedSummary, isSmart: playlist.isSmart)
           } else {
-            Text("Internet radio")
+            Text(String.internetRadio)
           }
         }
         .font(.meta)

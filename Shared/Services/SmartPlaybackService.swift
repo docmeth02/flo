@@ -315,6 +315,24 @@ final class SmartPlaybackService {
     return await syncSongLibrary()
   }
 
+  /// The artist's songs in the cached song library, or offline those that
+  /// are downloaded or cached, since only they can play. Online a cache
+  /// without the artist (a fresh login, an artist added since) is synced.
+  @MainActor func songs(byArtist id: String, name: String, online: Bool) async -> [Song] {
+    let keys = await libraryIndex(allowSync: false).artistKeys
+    let byArtist = { (library: [Song]) in
+      library.filter { $0.isBy(artistId: id, name: name, keys: keys) }
+    }
+    var songs = byArtist(
+      online ? await loadCachedLibrary().songs : await offlinePlayableSongs())
+    if online, songs.isEmpty {
+      songs = byArtist(await syncSongLibrary())
+      // The sync may have failed because the link went.
+      if songs.isEmpty { songs = byArtist(await offlinePlayableSongs()) }
+    }
+    return songs
+  }
+
   func loadCachedLibrary() async -> (songs: [Song], starredIds: Set<String>) {
     await LibraryCacheManager.read { cache in
       let songs = cache.load([Song].self, forKey: .songs) ?? []

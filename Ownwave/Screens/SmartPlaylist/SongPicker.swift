@@ -80,7 +80,8 @@ struct SongPicker: View {
       guard !Task.isCancelled else { return }
       let (query, albumList) = (query, albums.albums)
       let results = await Task.detached {
-        LibrarySearch.search(query, artists: [], albums: albumList, songs: library, limits: .phone)
+        LibrarySearch.search(
+          query, artists: [], albums: albumList, playlists: [], songs: library, limits: .phone)
       }.value
       guard !Task.isCancelled else { return }
       found = results
