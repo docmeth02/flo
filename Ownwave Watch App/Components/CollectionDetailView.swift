@@ -60,8 +60,7 @@ struct CollectionDetailView: View {
   @Environment(\.showPlayer) private var showPlayer
   @State private var stored = CollectionDownload.Stored()
   @State private var isUpdating = false
-  @State private var openedAlbum: Album?
-  @State private var openedArtist: Artist?
+  @State private var opened = ItemMenu.Opened()
   @State private var menu: MenuTarget?
   @State private var toast: Toast.Message?
 
@@ -177,12 +176,8 @@ struct CollectionDetailView: View {
     #if DEBUG
       .modifier(DebugScroll(variable: "FLO_DEBUG_DETAIL_SCROLL", position: .top))
     #endif
-    .navigationDestination(item: $openedAlbum) { WatchAlbumDetailView(album: $0) }
-    .navigationDestination(item: $openedArtist) { WatchArtistDetailView(artist: $0) }
     // An album's own songs offer no Go to Album; a playlist's do.
-    .itemMenu(
-      $menu, showing: collectionId, openedAlbum: $openedAlbum, openedArtist: $openedArtist
-    )
+    .itemMenu($menu, showing: collectionId, opening: $opened)
     .toast($toast)
     .onAppear { refreshDownloadState() }
     .onReceive(downloads.changes(of: collectionId)) { refreshDownloadState() }

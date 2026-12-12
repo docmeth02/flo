@@ -11,8 +11,7 @@ struct WatchCachedSongsView: View {
   let songs: [Song]
 
   @Environment(\.showPlayer) private var showPlayer
-  @State private var openedAlbum: Album?
-  @State private var openedArtist: Artist?
+  @State private var opened = ItemMenu.Opened()
   @State private var menu: MenuTarget?
 
   var body: some View {
@@ -28,8 +27,6 @@ struct WatchCachedSongsView: View {
     }
     .listStyle(.plain)
     .brandNavigationTitle("Cached")
-    .navigationDestination(item: $openedAlbum) { WatchAlbumDetailView(album: $0) }
-    .navigationDestination(item: $openedArtist) { WatchArtistDetailView(artist: $0) }
-    .itemMenu($menu, openedAlbum: $openedAlbum, openedArtist: $openedArtist)
+    .itemMenu($menu, opening: $opened)
   }
 }

@@ -13,8 +13,7 @@ struct WatchHomeView: View {
 
   @Environment(\.showPlayer) private var showPlayer
   @Environment(\.selectPlayerPage) private var selectPlayerPage
-  @State private var openedAlbum: Album?
-  @State private var openedArtist: Artist?
+  @State private var opened = ItemMenu.Opened()
   @State private var openedPlaylist: Playlist?
   @State private var openedScreen: LibraryScreen?
   @State private var menu: MenuTarget?
@@ -60,7 +59,7 @@ struct WatchHomeView: View {
               tile: .cover(albumId: album.id), title: album.name, subtitle: album.albumArtist,
               tileSize: WatchLayout.smallThumbnail
             )
-            .holdable(onTap: { openedAlbum = album }, onHold: { menu = .album(album) })
+            .holdable(onTap: { opened.album = album }, onHold: { menu = .album(album) })
             .joinedRow(RowPosition(index: index, count: recent.count))
           }
         } header: {
@@ -91,11 +90,9 @@ struct WatchHomeView: View {
           url: playerViewModel.coverArt, height: 190)
       }
     }
-    .navigationDestination(item: $openedAlbum) { WatchAlbumDetailView(album: $0) }
-    .navigationDestination(item: $openedArtist) { WatchArtistDetailView(artist: $0) }
     .navigationDestination(item: $openedPlaylist) { WatchPlaylistDetailView(playlist: $0) }
     .navigationDestination(item: $openedScreen) { $0.view }
-    .itemMenu($menu, openedAlbum: $openedAlbum, openedArtist: $openedArtist)
+    .itemMenu($menu, opening: $opened)
     .navigationTitle("")
     // Runs again on every return to Home, so a song just heard shows up, and
     // after a login fills the artist cache Siri and Shortcuts read. Again as
@@ -237,8 +234,8 @@ struct WatchHomeView: View {
     .holdable(
       onTap: {
         switch target {
-        case .album(let album): openedAlbum = album
-        case .artist(let artist): openedArtist = artist
+        case .album(let album): opened.album = album
+        case .artist(let artist): opened.artist = artist
         case .playlist(let playlist): openedPlaylist = playlist
         case .radio(let radio): if playerViewModel.playRadioItem(radio: radio) { showPlayer() }
         case .song: break

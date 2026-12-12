@@ -15,8 +15,7 @@ struct WatchLikedView: View {
 
   @Environment(\.showPlayer) private var showPlayer
   @State private var showsSongs = false
-  @State private var openedAlbum: Album?
-  @State private var openedArtist: Artist?
+  @State private var opened = ItemMenu.Opened()
   @State private var menu: MenuTarget?
   @State private var toast: Toast.Message?
 
@@ -49,16 +48,14 @@ struct WatchLikedView: View {
           .joinedRow(.alone)
       }
       section("Albums", albums) { album in
-        LibraryRow(target: .album(album), menu: $menu) { openedAlbum = album }
+        LibraryRow(target: .album(album), menu: $menu) { opened.album = album }
       }
       section("Artists", artists) { artist in
-        LibraryRow(target: .artist(artist), menu: $menu) { openedArtist = artist }
+        LibraryRow(target: .artist(artist), menu: $menu) { opened.artist = artist }
       }
     }
     .navigationDestination(isPresented: $showsSongs) { WatchStarredSongsView() }
-    .navigationDestination(item: $openedAlbum) { WatchAlbumDetailView(album: $0) }
-    .navigationDestination(item: $openedArtist) { WatchArtistDetailView(artist: $0) }
-    .itemMenu($menu, openedAlbum: $openedAlbum, openedArtist: $openedArtist)
+    .itemMenu($menu, opening: $opened)
     .toast($toast)
     .onAppear {
       // The cached lists show at once; their stars may predate a like made
