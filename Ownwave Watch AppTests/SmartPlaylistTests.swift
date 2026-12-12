@@ -252,6 +252,8 @@ final class SmartRulesTests: XCTestCase {
     var enabled = true
     var now = Date(timeIntervalSince1970: 1_800_000_000)
     var playing: String?
+    /// The stored queue cannot be read and no player holds one.
+    var queueUnread = false
     var lists: Result<[Playlist], Error> = .success([])
     /// The server's songs per playlist; a playlist missing here fails.
     var server: [String: [String]] = [:]
@@ -300,7 +302,10 @@ final class SmartRulesTests: XCTestCase {
           // With nothing to keep the whole download goes.
           if keeping.isEmpty { self.downloads.remove(id) }
         },
-        playing: { self.playing },
+        playing: {
+          if self.queueUnread { throw Failure() }
+          return self.playing
+        },
         now: { self.now },
         settleDelay: .zero)
     }
@@ -793,6 +798,111 @@ final class SmartRulesTests: XCTestCase {
     world.playing = nil
     sync.playbackMoved()
     XCTAssertEqual(world.stored["p"], ["b", "c"])
+    XCTAssertFalse(sync.isPending("p"))
+  }
+
+  /// An update that has everything but the file of the song in the player.
+  private func heldUpdate() async -> PlaylistSync {
+    download("b", "x")
+    world.server["p"] = ["b"]
+    world.playing = "x"
+    let sync = makeSync()
+    await sync.update(playlist)
+    return sync
+  }
+
+  func testAHeldFileGoesWhenAnotherSongTakesThePlayer() async {
+    let sync = await heldUpdate()
+    XCTAssertEqual(world.stored["p"], ["b", "x"])
+    XCTAssertFalse(sync.isPending("p"))
+
+    world.playing = "b"
+    sync.playbackMoved()
+    XCTAssertEqual(world.stored["p"], ["b"])
+    // The update is over: a launch finds nothing left of it.
+    let removals = world.removals.count
+    makeSync().settleAll()
+    XCTAssertEqual(world.removals.count, removals)
+  }
+
+  /// The song of a queue restored at launch waits in the player: Play starts
+  /// it from its file, so the file stays although nothing plays.
+  func testARestoredQueuesSongKeepsItsFile() async {
+    let sync = await heldUpdate()
+    // Returns to the app, with the queue still paused on that song.
+    sync.settleAll()
+    sync.playbackMoved()
+    XCTAssertEqual(world.stored["p"], ["b", "x"])
+    XCTAssertFalse(sync.isPending("p"))
+    let listed = [Song.fixture("row-b", mediaFileId: "b")]
+    XCTAssertNil(
+      sync.notice(for: "p", isSmart: true, listed: listed, here: ["b", "x"], status: .idle))
+  }
+
+  /// What waits for the song is kept on disk, so the next launch holds the
+  /// file again for as long as its restored queue is on that song.
+  func testARelaunchKeepsTheFileItsQueueStillPointsAt() async {
+    _ = await heldUpdate()
+
+    let relaunched = makeSync()
+    relaunched.settleAll()
+    XCTAssertEqual(world.stored["p"], ["b", "x"])
+    XCTAssertFalse(relaunched.isPending("p"))
+    // And the launch after that one.
+    makeSync().settleAll()
+    XCTAssertEqual(world.stored["p"], ["b", "x"])
+
+    world.playing = "elsewhere"
+    relaunched.playbackMoved()
+    XCTAssertEqual(world.stored["p"], ["b"])
+    XCTAssertFalse(makeSync().isPending("p"))
+  }
+
+  /// A station is no song of any download.
+  func testAStationInThePlayerHoldsNothing() async {
+    let sync = await heldUpdate()
+    world.playing = nil
+    sync.playbackMoved()
+    XCTAssertEqual(world.stored["p"], ["b"])
+    XCTAssertFalse(sync.isPending("p"))
+  }
+
+  /// A logout ends the update with the download as it is, before its
+  /// cleared queue could let the file go: the playlist's next update does.
+  func testALogoutLeavesAHeldFileToTheNextUpdate() async {
+    let sync = await heldUpdate()
+    sync.dropTargets()
+    world.playing = nil
+    sync.playbackMoved()
+    XCTAssertEqual(world.stored["p"], ["b", "x"])
+    XCTAssertFalse(sync.isPending("p"))
+
+    let listed = [Song.fixture("row-b", mediaFileId: "b")]
+    XCTAssertEqual(
+      sync.notice(for: "p", isSmart: true, listed: listed, here: ["b", "x"], status: .idle),
+      .differs(PlaylistSync.Drift(server: ["b"], here: ["b", "x"])))
+    let next = await sync.update(playlist)
+    XCTAssertEqual(next, .updated)
+    XCTAssertEqual(world.stored["p"], ["b"])
+  }
+
+  /// A launch without a player that cannot read its stored queue does not
+  /// know which file is in use.
+  func testNothingGoesWhileTheQueueCannotBeRead() async {
+    download("a", "b")
+    world.server["p"] = ["b"]
+    world.queueUnread = true
+    let sync = makeSync()
+    let outcome = await sync.update(playlist)
+    XCTAssertEqual(outcome, .started)
+    XCTAssertTrue(world.removals.isEmpty)
+    XCTAssertTrue(sync.isPending("p"))
+    makeSync().settleAll()
+    XCTAssertEqual(world.stored["p"], ["a", "b"])
+
+    world.queueUnread = false
+    sync.settleAll()
+    XCTAssertEqual(world.stored["p"], ["b"])
     XCTAssertFalse(sync.isPending("p"))
   }
 

@@ -280,13 +280,14 @@ class PlayerViewModel: ObservableObject {
     // the index of a longer queue, with the position and listening time of
     // its song. The queue is kept and restored at its last song, from the
     // start.
-    if !lastPlayData.isEmpty, UserDefaultsManager.queueActiveIdx >= lastPlayData.count {
-      UserDefaultsManager.queueActiveIdx = lastPlayData.count - 1
+    let queueActiveIdx = Self.storedIndex(
+      UserDefaultsManager.queueActiveIdx, rows: lastPlayData.count)
+    if queueActiveIdx != UserDefaultsManager.queueActiveIdx {
+      UserDefaultsManager.queueActiveIdx = queueActiveIdx
       UserDefaultsManager.nowPlayingProgress = 0
       UserDefaultsManager.nowPlayingQualified = false
       UserDefaultsManager.nowPlayingListened = 0
     }
-    let queueActiveIdx = UserDefaultsManager.queueActiveIdx
 
     // A radio station stays in the stored queue while it plays (its object
     // must stay alive for isLiveRadio and the metadata), but a live stream is
@@ -369,6 +370,39 @@ class PlayerViewModel: ObservableObject {
   static func storedQueue(rows: Int?, isRadio: Bool, volatileStore: Bool) -> StoredQueue {
     guard let rows, !volatileStore else { return .keep }
     return rows > 0 && !isRadio ? .restore : .clear
+  }
+
+  /// The stored index as a launch takes it: one past the end means the last
+  /// row (see `init`).
+  static func storedIndex(_ index: Int, rows: Int) -> Int {
+    rows > 0 ? min(index, rows - 1) : index
+  }
+
+  /// A stored queue that waits unread (`StoredQueue.keep`) names no song.
+  struct StoredQueueUnread: Error {}
+
+  /// The id of the song a launch puts in the player from the stored `rows`
+  /// and index, for whoever must know it while no player holds the queue.
+  /// The index counts in the stored order whatever order a shuffle plays the
+  /// rows in (`persistActiveIndex`). Nil for no queue and for a station.
+  static func storedSongId(rows: [QueueEntity], index: Int, volatileStore: Bool) throws -> String? {
+    switch storedQueue(
+      rows: rows.count, isRadio: rows.first?.isLiveRadio ?? false, volatileStore: volatileStore)
+    {
+    case .restore:
+      let index = storedIndex(index, rows: rows.count)
+      return rows.indices.contains(index) ? rows[index].id : nil
+    case .clear: return nil
+    case .keep: throw StoredQueueUnread()
+    }
+  }
+
+  /// That song of the queue in the store; throws also when the fetch fails.
+  static func storedSongId() throws -> String? {
+    let rows = try PlaybackService.shared.fetchQueue()
+    return try storedSongId(
+      rows: rows, index: UserDefaultsManager.queueActiveIdx,
+      volatileStore: CoreDataManager.shared.isUsingVolatileStore)
   }
 
   /// Stops playback and forgets the queue; its songs belong to the account

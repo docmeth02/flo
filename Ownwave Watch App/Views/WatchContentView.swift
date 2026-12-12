@@ -170,9 +170,11 @@ struct WatchContentView: View {
       }
     }
     .onChange(of: authViewModel.isLoggedIn) { phone.publishState() }
-    // The queue sync and handoffs from the iPhone use the player this view owns.
+    // The queue sync, the playlist downloads and handoffs from the iPhone use
+    // the player this view owns.
     .onAppear {
       PlayQueueSync.shared.attach(playerViewModel)
+      PlaylistSync.shared.attach(playerViewModel)
       phone.handoffHandler = HandoffReceiver(player: playerViewModel, here: .watch) { showPlayer() }
     }
     .onAppear(perform: takePlayRequest)
