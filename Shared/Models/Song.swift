@@ -224,6 +224,31 @@ extension Song {
     (lhs.discNumber, lhs.trackNumber) < (rhs.discNumber, rhs.trackNumber)
   }
 
+  /// A disc of an album: its number, and where its songs are in the
+  /// album's list.
+  struct Disc: Hashable {
+    let number: Int
+    let songs: Range<Int>
+  }
+
+  /// The discs of an album's `songs`, which are in `albumOrder`, each with
+  /// the range of its songs there, so a row still plays from its place in
+  /// the whole list. A song without a disc number counts to the first
+  /// disc. An album that names one disc or none is one disc: headings are
+  /// for more than one.
+  static func discs(of songs: [Song]) -> [Disc] {
+    var discs: [Disc] = []
+    for (index, song) in songs.enumerated() {
+      let number = max(song.discNumber, 1)
+      if let last = discs.last, last.number == number {
+        discs[discs.count - 1] = Disc(number: number, songs: last.songs.lowerBound..<index + 1)
+      } else {
+        discs.append(Disc(number: number, songs: index..<index + 1))
+      }
+    }
+    return discs
+  }
+
   /// Whether the song is by this artist: by id, or by the same artist as
   /// ArtistIdentity tells them apart. `keys` maps server artist ids to their
   /// identity keys (LibraryIndex.artistKeys, every artist with songs in the

@@ -119,6 +119,29 @@ final class ModelTests: XCTestCase {
     XCTAssertEqual(AlbumViewModel.mergeAlbumSongs(local: local, remote: []).map(\.id), ["b", "c"])
   }
 
+  /// An album's songs split into its discs, each with its songs' places in
+  /// the whole list; one disc, or no disc number at all, is a single disc,
+  /// a song without a number counts to the first, and a disc keeps its
+  /// number where one between is missing.
+  func testAnAlbumsSongsSplitIntoItsDiscs() {
+    func discs(_ numbers: Int...) -> [Song.Disc] {
+      Song.discs(
+        of: numbers.enumerated().map { Song.fixture("\($0.offset)", disc: $0.element) }
+          .sorted(by: Song.albumOrder))
+    }
+    XCTAssertEqual(discs(), [])
+    XCTAssertEqual(discs(1, 1, 1), [Song.Disc(number: 1, songs: 0..<3)])
+    XCTAssertEqual(discs(0, 0), [Song.Disc(number: 1, songs: 0..<2)])
+    XCTAssertEqual(
+      discs(1, 1, 2, 2, 2),
+      [Song.Disc(number: 1, songs: 0..<2), Song.Disc(number: 2, songs: 2..<5)])
+    XCTAssertEqual(discs(0, 1, 1), [Song.Disc(number: 1, songs: 0..<3)])
+    XCTAssertEqual(
+      discs(0, 2, 2), [Song.Disc(number: 1, songs: 0..<1), Song.Disc(number: 2, songs: 1..<3)])
+    XCTAssertEqual(
+      discs(3, 1, 3), [Song.Disc(number: 1, songs: 0..<1), Song.Disc(number: 3, songs: 1..<3)])
+  }
+
   /// A playlist keeps the server's order, a song it holds twice and its
   /// downloads in place; a download it no longer holds is not shown.
   func testPlaylistSongsKeepTheServerOrder() {
