@@ -1268,4 +1268,8 @@ extension PlayerViewModel {
 extension QueueEntity {
   /// A radio station, which has no length.
   var isLiveRadio: Bool { !duration.isFinite }
+
+  /// The song's name and its artist's as rows and players show them.
+  var title: String { songName ?? "Unknown" }
+  var artist: String { artistName ?? "Unknown" }
 }

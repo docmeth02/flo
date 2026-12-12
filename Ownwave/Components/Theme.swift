@@ -22,22 +22,24 @@ extension Font {
   /// The song on Now Playing.
   static let playerTitle = brand(24, relativeTo: .title2)
   static let buttonLabel = brand(17, relativeTo: .headline)
-  static let wordmark = familjen(26, relativeTo: .title)
   static let rowTitle = Font.system(.body, weight: .medium)
   static let rowSubtitle = Font.system(.subheadline)
   static let meta = Font.system(.footnote)
 }
 
-/// The app's name, "Own" in the text color and "wave" in the accent.
+/// The app's name, "Own" in the text color and "wave" in the accent, at
+/// Home's size unless the screen gives its own.
 struct Wordmark: View {
+  var size: CGFloat = 26
+  var textStyle: Font.TextStyle = .title
   @Environment(\.palette) private var palette
 
   var body: some View {
     let own = Text("Own").foregroundStyle(palette.text)
     let wave = Text("wave").foregroundStyle(palette.accent)
     Text("\(own)\(wave)")
-      .font(.wordmark)
-      .tracking(-0.035 * 26)
+      .font(.familjen(size, relativeTo: textStyle))
+      .tracking(-0.035 * size)
   }
 }
 

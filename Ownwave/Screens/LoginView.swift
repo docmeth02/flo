@@ -28,11 +28,7 @@ struct LoginView: View {
       ScrollView {
         VStack(spacing: 0) {
           VStack(spacing: 6) {
-            let own = Text("Own").foregroundStyle(palette.text)
-            let wave = Text("wave").foregroundStyle(palette.accent)
-            Text("\(own)\(wave)")
-              .font(.familjen(40, relativeTo: .largeTitle))
-              .tracking(-0.035 * 40)
+            Wordmark(size: 40, textStyle: .largeTitle)
             Text("Sign in to your Navidrome server")
               .foregroundStyle(palette.secondary)
           }

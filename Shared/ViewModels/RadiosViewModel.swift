@@ -12,6 +12,8 @@ import Foundation
 final class RadiosViewModel: ObservableObject {
   @Published private(set) var radios: [Radio] = []
   @Published private(set) var state = ListState()
+  /// What a screen says when the server has no stations.
+  nonisolated static let emptyText = "No radios on the server"
 
   private var loading: Task<Void, Never>?
   /// Bumped by `reset()`, so an answer for the previous account is dropped.

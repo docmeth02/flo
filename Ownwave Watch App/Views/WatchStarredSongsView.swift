@@ -27,7 +27,8 @@ struct WatchStarredSongsView: View {
       title: "Liked Songs", state: albumViewModel.state(.starredSongs),
       isEmpty: songs.isEmpty,
       empty: .empty(
-        systemImage: "heart.fill", tint: .liked, title: "No liked songs yet",
+        systemImage: "heart.fill", tint: .liked,
+        title: AlbumViewModel.Library.starredSongs.emptyText,
         message: "Tap the heart on Now Playing to add a song here."),
       refresh: { await albumViewModel.refresh(.starredSongs) }
     ) {

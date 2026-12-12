@@ -34,6 +34,16 @@ class AlbumViewModel: ObservableObject {
       case .starredSongs: .starredSongs
       }
     }
+
+    /// What a screen says of the list when the server has none of its kind.
+    var emptyText: String {
+      switch self {
+      case .albums: "No albums yet"
+      case .artists: "No artists yet"
+      case .playlists: "No playlists yet"
+      case .starredSongs: "No liked songs yet"
+      }
+    }
   }
 
   /// A whole library list from the server; run on the main actor so it can

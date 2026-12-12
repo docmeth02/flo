@@ -133,8 +133,8 @@ struct WatchView: View {
           Text("Playing here")
             .capsLabel()
             .foregroundStyle(palette.accent)
-          Text(song.songName ?? "Unknown").font(.rowTitle.weight(.semibold))
-          Text(song.artistName ?? "Unknown")
+          Text(song.title).font(.rowTitle.weight(.semibold))
+          Text(song.artist)
             .font(.rowSubtitle)
             .foregroundStyle(palette.secondary)
         }

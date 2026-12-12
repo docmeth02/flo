@@ -138,6 +138,23 @@ final class LibraryOrderingTests: XCTestCase {
     XCTAssertEqual(Playlist(id: "p", name: "Mix").summary, "Playlist")
   }
 
+  /// The narrow row's line is the summary, never "0 songs"; a smart
+  /// playlist's is its count alone, after its mark.
+  func testTheNarrowPlaylistRowReadsAsTheSummaryOrASmartCount() {
+    var playlist = Playlist(id: "p", name: "Mix", comment: "For the road")
+    XCTAssertEqual(playlist.rowLine, "For the road")
+    XCTAssertEqual(Playlist(id: "p", name: "Mix").rowLine, "Playlist")
+    XCTAssertNil(playlist.rowMark)
+    playlist.songCount = 3
+    playlist.duration = 960
+    XCTAssertEqual(playlist.rowLine, "3 songs · 16 min")
+    playlist.rules = SmartRules(SmartRules.Tree())
+    XCTAssertEqual(playlist.rowLine, "3 songs")
+    XCTAssertEqual(playlist.rowMark, Glyph.smartPlaylist)
+    playlist.songCount = 0
+    XCTAssertEqual(playlist.rowLine, "Smart playlist")
+  }
+
   func testStoredOrderFallsBackToTheInitialOne() {
     let defaults = UserDefaults.standard
     let key = AlbumOrder.storageKey

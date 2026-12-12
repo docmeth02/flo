@@ -141,7 +141,7 @@ struct HomeView: View {
           Text(playSomethingTitle)
             .font(.brand(16, relativeTo: .headline))
             .foregroundStyle(palette.text)
-          Text("New mix from your whole taste")
+          Text(String.playSomethingLine)
             .font(.meta)
             .foregroundStyle(palette.secondary)
         }
@@ -177,7 +177,7 @@ struct HomeView: View {
             Text(playSomethingTitle)
               .font(.brand(26, relativeTo: .title2))
               .foregroundStyle(palette.text)
-            Text("New mix from your whole taste")
+            Text(String.playSomethingLine)
               .font(.callout)
               .foregroundStyle(palette.secondary)
           }
@@ -210,7 +210,7 @@ struct HomeView: View {
   }
 
   private var playSomethingTitle: String {
-    player.isGeneratingMix ? "Building mix…" : "Play Something"
+    player.isGeneratingMix ? .buildingMix : .playSomething
   }
 
   @ViewBuilder private var playSomethingGlyph: some View {
@@ -617,7 +617,7 @@ private struct ShelfTile: View {
           if case .playlist(let playlist) = target {
             PlaylistLine(text: playlist.markedSummary, isSmart: playlist.isSmart)
           } else {
-            Text("Internet radio")
+            Text(String.internetRadio)
           }
         }
         .font(.meta)

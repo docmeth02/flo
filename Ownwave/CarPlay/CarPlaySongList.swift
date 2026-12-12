@@ -244,10 +244,10 @@ import Combine
     var covers: [CarPlayImages.Cover] = []
     var rows: [Row] = []
     func row(_ entry: QueueEntity, at index: Int, isCurrent: Bool) -> CPListItem {
-      let artist = entry.artistName ?? "Unknown"
+      let artist = entry.artist
       let reason = isCurrent ? nil : RecommendationLog.shared.shownReason(for: entry)
       let item = CPListItem(
-        text: entry.songName ?? "Unknown",
+        text: entry.title,
         detailText: reason.map { "\(artist) · \($0.label)" } ?? artist,
         image: images.tile(Glyph.album, size: size))
       item.playingIndicatorLocation = .trailing

@@ -364,8 +364,8 @@ private struct PlayerPage: View {
   private var titleRow: some View {
     HStack(spacing: 12) {
       VStack(alignment: .leading, spacing: 2) {
-        Text(song.songName ?? "Unknown").font(isPage ? .playerTitle : .heroTitle)
-        Text(song.artistName ?? "Unknown")
+        Text(song.title).font(isPage ? .playerTitle : .heroTitle)
+        Text(song.artist)
           .font(.rowTitle.weight(.regular))
           .foregroundStyle(tint)
       }
@@ -590,7 +590,7 @@ private struct PlayerPage: View {
 
   private var nextUp: String {
     guard let next = player.upNext.first else { return "End of queue" }
-    return "\(next.songName ?? "Unknown") · \(next.artistName ?? "Unknown")"
+    return "\(next.title) · \(next.artist)"
   }
 }
 

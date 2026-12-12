@@ -152,7 +152,7 @@ struct WatchHomeView: View {
         .font(.system(size: 20))
         .foregroundStyle(Dusk.fill)
       VStack(alignment: .leading, spacing: 1) {
-        Text(playerViewModel.isGeneratingMix ? "Building mix…" : "Play Something")
+        Text(playerViewModel.isGeneratingMix ? String.buildingMix : .playSomething)
           .font(.song)
           .lineLimit(1)
           // Whole on 41 and 42 mm too.
