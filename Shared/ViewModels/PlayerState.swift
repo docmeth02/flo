@@ -91,6 +91,19 @@ extension PlayerViewModel {
     var stallDeadline: DispatchWorkItem?
   }
 
+  /// Keep Playing's continuation of a queue that ran out.
+  struct Continuation {
+    /// A mix is being built. Its task alone ends this, whatever became of
+    /// the queue meanwhile, so a second build never starts beside it.
+    var isBuilding = false
+    /// The item the queue ran out after, which the continuation follows.
+    /// Play leaves it alone: it would start an ended song.
+    weak var after: AVPlayerItem?
+    /// The `playGeneration` the continuation being built starts under; any
+    /// play, pause or stop since means the user took over.
+    var generation = 0
+  }
+
   // A start the system may still interrupt while it sets up the output. On
   // watchOS 26 the activation succeeds without an output; the speaker or the
   // headphones are only brought up once the player renders, and bringing them

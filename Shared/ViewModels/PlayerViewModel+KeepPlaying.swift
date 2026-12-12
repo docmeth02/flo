@@ -83,7 +83,7 @@ extension PlayerViewModel {
   /// without one, or whose item had not arrived). A song with an item of its
   /// own put in place since is not the one the build follows.
   var isContinuingCurrentSong: Bool {
-    Self.continues(building: isAutoContinuing, item: playerItem, after: continuationAfter)
+    Self.continues(building: continuation.isBuilding, item: playerItem, after: continuation.after)
   }
 
   /// `item` is the one in the player and `after` the one the build began
@@ -125,15 +125,15 @@ extension PlayerViewModel {
       self.stop()
       return
     }
-    guard !isAutoContinuing else {
+    guard !continuation.isBuilding else {
       // A build under way for this song answers this request too, also when
       // a Play voided it meanwhile; its end checks that the song and the
       // queue are still the ones it was built for.
-      if isContinuingCurrentSong { continuationGeneration = playGeneration }
+      if isContinuingCurrentSong { continuation.generation = playGeneration }
       return
     }
-    isAutoContinuing = true
-    continuationAfter = playerItem
+    continuation.isBuilding = true
+    continuation.after = playerItem
     let silenced = silencing && playerItem != nil && pendingStart?.isActivating != true
     if silenced { silenceSkippedSong() }
     let silencedLoad = loadGeneration
@@ -151,7 +151,7 @@ extension PlayerViewModel {
     let queueIdList = self.queue.compactMap { $0.id }
     let queueIds = Set(queueIdList)
     // The mix must not start playing behind the user's back.
-    continuationGeneration = playGeneration
+    continuation.generation = playGeneration
 
     Task { [weak self, environment] in
       // A session without an anchor yet keeps to the seed's genres.
@@ -170,12 +170,12 @@ extension PlayerViewModel {
 
       await MainActor.run { [weak self] in
         guard let self = self else { return }
-        self.isAutoContinuing = false
+        self.continuation.isBuilding = false
         defer { self.noteIfStranded(after: "keep playing") }
 
         switch Self.continuation(
           sameSong: self.isCurrentTrack(lastPlayedId),
-          sameStart: self.playGeneration == self.continuationGeneration,
+          sameStart: self.playGeneration == self.continuation.generation,
           sameQueue: self.queue.compactMap({ $0.id }) == queueIdList,
           keepPlaying: self.environment.keepPlaying(),
           hasNext: self.queue.indices.contains(self.activeQueueIdx + 1), isEmpty: songs.isEmpty)

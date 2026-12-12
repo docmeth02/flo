@@ -70,13 +70,7 @@ class PlayerViewModel: ObservableObject {
   static let startHeardAfter: Double = 3
 
   var isFinished: Bool = false
-  var isAutoContinuing: Bool = false
-  /// The item the queue ran out after, which Keep Playing's continuation
-  /// follows. Play leaves it alone: it would start an ended song.
-  weak var continuationAfter: AVPlayerItem?
-  /// The `playGeneration` the continuation being built starts under; any
-  /// play, pause or stop since means the user took over.
-  var continuationGeneration = 0
+  var continuation = Continuation()
   var totalDuration: Double = 0.0
   var bufferingObservation: AnyCancellable?
   var interruptionObservation = Set<AnyCancellable>()
@@ -660,10 +654,10 @@ class PlayerViewModel: ObservableObject {
     // The queue ran out after this item: a continuation being built starts
     // by itself, also one a pause meant to drop, and a finished build is
     // asked for again.
-    if let item = playerItem, item === continuationAfter {
+    if let item = playerItem, item === continuation.after {
       // Shown as playing, so the next tap pauses and drops it again.
       isPlaying = true
-      if isAutoContinuing { continuationGeneration = playGeneration } else { nextSong() }
+      if continuation.isBuilding { continuation.generation = playGeneration } else { nextSong() }
       return
     }
     playGeneration += 1
@@ -849,7 +843,7 @@ class PlayerViewModel: ObservableObject {
     isMediaLoading = false
 
     self.isFinished = true
-    continuationAfter = nil
+    continuation.after = nil
     self.isPlaying = false
     // The system's clock runs on from the last rate it was given.
     updateNowPlayingInfo(progress: 0, rate: 0.0)
@@ -865,13 +859,13 @@ class PlayerViewModel: ObservableObject {
     // replaced by it: a seek only moves the position shown. Paused since, or
     // playing on, the song seeks as usual.
     if playerItem != nil, isContinuingCurrentSong, player?.rate == 0,
-      playGeneration == continuationGeneration
+      playGeneration == continuation.generation
     {
       updateNowPlayingInfo(progress: progress, rate: 0)
       return
     }
     // Play starts the song where the user put it.
-    continuationAfter = nil
+    continuation.after = nil
 
     switch Self.seekStep(
       hasItem: playerItem != nil, isPlaying: isPlaying,
@@ -995,7 +989,7 @@ class PlayerViewModel: ObservableObject {
       Self.isStranded(
         isPlaying: isPlaying, hasItem: playerItem != nil, isLoading: isMediaLoading,
         isFailed: isMediaFailed, isWaitingForServer: connectionWait != nil,
-        isContinuing: isAutoContinuing, start: pendingStart, isSettling: settleWork != nil,
+        isContinuing: continuation.isBuilding, start: pendingStart, isSettling: settleWork != nil,
         isHandedOff: isHandedOff, platformKeeps: environment.keepsStartThroughInterruptions)
     else { return }
     RequestLog.shared.trace("player stranded after \(event): \(nowPlayingId ?? "no song")")
@@ -1440,9 +1434,9 @@ extension QueueEntity {
           watch.outcome.map { "\($0)" } ?? "waiting"
         } ?? "none",
 
-        "keep.building": "\(isAutoContinuing)",
-        "keep.after": item(continuationAfter),
-        "keep.generation": "\(continuationGeneration)",
+        "keep.building": "\(continuation.isBuilding)",
+        "keep.after": item(continuation.after),
+        "keep.generation": "\(continuation.generation)",
 
         "session.started": held(session.startedAt),
         "session.lastPlayback": held(session.lastPlaybackAt),
@@ -1528,9 +1522,9 @@ extension QueueEntity {
       resumeAfterInterruption = true
       startWatch = StartWatch()
 
-      isAutoContinuing = true
-      continuationAfter = item
-      continuationGeneration = 7
+      continuation.isBuilding = true
+      continuation.after = item
+      continuation.generation = 7
 
       isShuffling = true
       unshuffledQueue = queue.reversed()
