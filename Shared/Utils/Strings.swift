@@ -18,6 +18,17 @@ extension Int64 {
 }
 
 extension String {
+  /// A tag that names something: not empty, and not a stand-in for a
+  /// missing one (the app's "Unknown Genre", Navidrome's "[Unknown Artist]").
+  var isKnownTag: Bool {
+    let name = trimmingCharacters(in: .whitespaces)
+    return !name.isEmpty && !Self.tagStandIns.contains(name)
+  }
+
+  private static let tagStandIns: Set<String> = [
+    "Unknown Artist", "Unknown Album", "Unknown Genre", "[Unknown Artist]", "[Unknown Album]",
+  ]
+
   /// Songs neither on the device nor reachable on the server.
   static let notAvailableOffline = "Not available offline"
 

@@ -1354,9 +1354,10 @@ extension QueueEntity {
   /// The album to name beside the artist, nil for none: the song's, unless
   /// the queue's source already says it. That is so for a queue played from
   /// the album, and for a song without an album, which the queue files
-  /// under its source's name. A station has none.
+  /// under its source's name. A station has none, and neither has a song
+  /// whose album tag is a stand-in.
   var shownAlbum: String? {
-    guard !isLiveRadio, let albumName, !albumName.isEmpty, albumName != contextName else {
+    guard !isLiveRadio, let albumName, albumName.isKnownTag, albumName != contextName else {
       return nil
     }
     return albumName

@@ -140,7 +140,7 @@ struct ItemMenuItems: View {
   /// an album's album, artist or genre.
   @ViewBuilder private var newSmartPlaylist: some View {
     let starts = smartStarts
-    if case .artist(let artist) = target, Self.isKnown(artist.name) {
+    if case .artist(let artist) = target, artist.name.isKnownTag {
       Button("New Smart Playlist", systemImage: Glyph.smartPlaylist) {
         // A name the library only credits on songs is no album artist.
         scene.newSmartPlaylist(
@@ -179,29 +179,18 @@ struct ItemMenuItems: View {
       return []
     }
     var starts: [(title: String, rule: SmartRules.Rule)] = []
-    if Self.isKnown(album) {
+    if album.isKnownTag {
       starts.append(("From This Album", SmartRules.Rule(.album, .is, .text(album))))
     }
-    if Self.isKnown(artist.name) {
+    if artist.name.isKnownTag {
       starts.append(
         ("From \(artist.name)", SmartRules.Rule(artist.field, .is, .text(artist.name))))
     }
-    if let genre, Self.isKnown(genre) {
+    if let genre, genre.isKnownTag {
       starts.append(("From Genre “\(genre)”", SmartRules.Rule(.genre, .is, .text(genre))))
     }
     return starts
   }
-
-  /// A name a rule can match: not empty, and not a stand-in for a missing
-  /// tag (the app's "Unknown Genre", Navidrome's "[Unknown Artist]").
-  private static func isKnown(_ name: String) -> Bool {
-    let name = name.trimmingCharacters(in: .whitespaces)
-    return !name.isEmpty && !standIns.contains(name)
-  }
-
-  private static let standIns: Set<String> = [
-    "Unknown Artist", "Unknown Album", "Unknown Genre", "[Unknown Artist]", "[Unknown Album]",
-  ]
 
   private func button(_ title: String, _ systemImage: String, _ action: MenuActions.Action)
     -> some View

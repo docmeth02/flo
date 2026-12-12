@@ -65,6 +65,7 @@ final class QueueEditingTests: XCTestCase {
     XCTAssertEqual(shownAlbum(song, from: SongCollection.Name.smartShuffle), "Album")
     XCTAssertNil(shownAlbum(song, from: "Album"))
     XCTAssertNil(shownAlbum(.fixture("b", albumName: ""), from: "Liked Songs"))
+    XCTAssertNil(shownAlbum(.fixture("d", albumName: "[Unknown Album]"), from: "Liked Songs"))
 
     let station = Radio(id: "r", name: "Station", streamUrl: "https://radio.example/stream")
       .toPlayable()
