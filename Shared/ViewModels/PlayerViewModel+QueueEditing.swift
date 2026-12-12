@@ -174,7 +174,9 @@ extension PlayerViewModel {
 
   /// Puts removed rows back where they were, or at the end where the queue
   /// changed so much that their places are gone. Only into the queue they
-  /// were taken from: once another was started they stay out.
+  /// were taken from: once another was started they stay out. Rows taken
+  /// from a shuffled order that shuffle has left since go by their places
+  /// in the stored order, which plays now.
   @discardableResult
   func undoRemove(_ entries: [RemovedQueueEntry]) -> Bool {
     guard isEditable, !entries.isEmpty,
@@ -185,7 +187,7 @@ extension PlayerViewModel {
       (
         row: store.makeEntry(
           song: entry.song, context: entry.context, isFromPlaylist: entry.isFromPlaylist),
-        index: entry.index, storedIndex: entry.storedIndex
+        index: isShuffling ? entry.index : entry.storedIndex, storedIndex: entry.storedIndex
       )
     }
     return editQueue { $0.reinsert(rows) }

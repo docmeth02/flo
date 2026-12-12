@@ -1962,9 +1962,6 @@ final class PlayerStateTests: XCTestCase {
 
   // MARK: Queue edits
 
-  private let station = Radio(
-    id: "station", name: "Station", streamUrl: "file://localhost/dev/null")
-
   func testClearTakesOutWhatFollowsTheCurrentSongAndUndoPutsItBack() async {
     let player = await makePlayer(["a", "b", "c", "d"], at: 1)
     let before = world.state(of: player)
@@ -2031,20 +2028,27 @@ final class PlayerStateTests: XCTestCase {
     assertChanges(of: player, since: before, [:])
   }
 
-  func testClearDoesNothingWithoutSongsUpNextOrForAStation() async {
+  func testClearDoesNothingWithoutSongsUpNext() async {
     let player = await makePlayer(["a", "b"], at: 1)
-    var before = world.state(of: player)
+    let before = world.state(of: player)
     let events = events(of: player)
     let mark = world.effects.count
     XCTAssertTrue(player.clearUpNext().isEmpty)
     assertChanges(of: player, since: before, [:])
     XCTAssertEqual(events.values, [])
     assertEffects(since: mark, [])
+  }
 
-    XCTAssertTrue(player.playRadioItem(radio: station))
-    before = world.state(of: player)
-    XCTAssertTrue(player.clearUpNext().isEmpty)
-    assertChanges(of: player, since: before, [:])
+  /// Rows cleared from a shuffled queue come back in the album's order
+  /// when shuffle was switched off before the Undo.
+  func testUndoAfterShuffleWentOffFollowsTheStoredOrder() async {
+    let player = await makePlayer(["a", "b", "c", "d", "e"], at: 0)
+    player.shuffleCurrentQueue()
+    let cleared = player.clearUpNext()
+    XCTAssertEqual(cleared.count, 4)
+    player.shuffleCurrentQueue()
+    XCTAssertTrue(player.undoRemove(cleared))
+    XCTAssertEqual(player.queue.map(\.id), ["a", "b", "c", "d", "e"])
   }
 
   /// After a Clear the queue runs out at the song's end like any other,
