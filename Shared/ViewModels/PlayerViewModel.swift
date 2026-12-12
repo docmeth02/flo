@@ -62,9 +62,7 @@ class PlayerViewModel: ObservableObject {
   // Bumped by every lookup; an older answer, even for the same song, is stale.
   var starLookup = 0
   private var starObservation: AnyCancellable?
-  var resumeAfterInterruption = false
-  var pendingStart: PendingStart?
-  var settleWork: DispatchWorkItem?
+  var startAttempt = StartAttempt()
   static let settleDelay: TimeInterval = 1.5
   static let maxSettleResumes = 3
   static let startHeardAfter: Double = 3
@@ -83,8 +81,6 @@ class PlayerViewModel: ObservableObject {
   /// The user skipped since the last handoff, which moves no start
   /// generation; a late `.started` must not pause the song skipped to.
   var skippedSinceHandOff = false
-  /// An adopted start whose outcome a handoff waits for.
-  var startWatch: StartWatch?
   /// What the queue sync goes by: the player says when the queue changed,
   /// when it was heard further, when it paused, and when it matches what
   /// another device or the server holds.
@@ -668,8 +664,8 @@ class PlayerViewModel: ObservableObject {
     let gen = playGeneration
     // Played on here, the song counts here again.
     songProgress.handedOffSongId = nil
-    cancelSettle()
-    pendingStart = PendingStart()
+    startAttempt.cancelSettle()
+    startAttempt.pending = PendingStart()
     let wasPlaying = isPlaying
     MainActor.assumeIsolated { publishSiriTarget() }
     // Mixes keep the song library, and so the gains, fresh; this does for a
@@ -697,7 +693,7 @@ class PlayerViewModel: ObservableObject {
         + (error.map { " error=\(($0 as NSError).domain) \(($0 as NSError).code)" } ?? ""))
     guard gen == self.playGeneration else { return }
     defer { self.noteIfStranded(after: "activation") }
-    self.pendingStart?.isActivating = false
+    self.startAttempt.pending?.isActivating = false
     // A dismissed device list completes without an error: the user said
     // no, so nothing tries again.
     if error != nil || !success {
@@ -706,7 +702,7 @@ class PlayerViewModel: ObservableObject {
     }
     // Playing from here: a later end of an interruption must not restart
     // music the user may pause meanwhile.
-    self.resumeAfterInterruption = false
+    self.startAttempt.resumeAfterInterruption = false
     self.startCurrentSong(wasPlaying: wasPlaying)
   }
 
@@ -716,7 +712,7 @@ class PlayerViewModel: ObservableObject {
     debugLog("Audio session activation failed: \(String(describing: error))")
     if error == nil {
       self.endStart()
-    } else if self.resumeAfterInterruption {
+    } else if self.startAttempt.resumeAfterInterruption {
       // A kept start tries again once the route is quiet, within its
       // resumes.
       self.armSettle()
@@ -727,7 +723,7 @@ class PlayerViewModel: ObservableObject {
     // A song change left no item, and nothing tries again: the song
     // waits paused instead of showing as playing. The watch keeps a
     // failed start for the interruption that may still follow.
-    if !self.resumeAfterInterruption, self.isPlaying, self.playerItem == nil,
+    if !self.startAttempt.resumeAfterInterruption, self.isPlaying, self.playerItem == nil,
       !self.environment.keepsStartThroughInterruptions || error == nil
     {
       self.pause()
@@ -826,9 +822,7 @@ class PlayerViewModel: ObservableObject {
     playGeneration += 1
     // An activation it overtakes is not answered any more; the next play()
     // begins a fresh start.
-    pendingStart?.isActivating = false
-    cancelSettle()
-    resumeAfterInterruption = false
+    startAttempt.overtaken()
     endConnectionWait(because: "stop")
     cancelStall()
     player?.pause()
@@ -993,7 +987,8 @@ class PlayerViewModel: ObservableObject {
       Self.isStranded(
         isPlaying: isPlaying, hasItem: playerItem != nil, isLoading: isMediaLoading,
         isFailed: isMediaFailed, isWaitingForServer: connectionWait != nil,
-        isContinuing: continuation.isBuilding, start: pendingStart, isSettling: settleWork != nil,
+        isContinuing: continuation.isBuilding, start: startAttempt.pending,
+        isSettling: startAttempt.settleWork != nil,
         isHandedOff: isHandedOff, platformKeeps: environment.keepsStartThroughInterruptions)
     else { return }
     RequestLog.shared.trace("player stranded after \(event): \(nowPlayingId ?? "no song")")
@@ -1428,13 +1423,13 @@ extension QueueEntity {
         "item.watchdog": work(attached?.loadWatchdog),
         "item.stall": work(attached?.stallDeadline),
 
-        "start.pending": pendingStart.map {
+        "start.pending": startAttempt.pending.map {
           "resumes=\($0.resumes) played=\($0.played) activating=\($0.isActivating)"
             + " interrupted=\($0.interruptedWhileActivating)"
         } ?? "none",
-        "start.settle": work(settleWork),
-        "start.resumeAfterInterruption": "\(resumeAfterInterruption)",
-        "start.watch": startWatch.map { watch in
+        "start.settle": work(startAttempt.settleWork),
+        "start.resumeAfterInterruption": "\(startAttempt.resumeAfterInterruption)",
+        "start.watch": startAttempt.watch.map { watch in
           watch.outcome.map { "\($0)" } ?? "waiting"
         } ?? "none",
 
@@ -1520,11 +1515,11 @@ extension QueueEntity {
         timer: Timer(timeInterval: 3600, repeats: false) { _ in },
         isReloading: true, probedLoad: 68)
 
-      pendingStart = PendingStart(
+      startAttempt.pending = PendingStart(
         resumes: 1, played: 1.5, isActivating: true, interruptedWhileActivating: true)
-      settleWork = DispatchWorkItem {}
-      resumeAfterInterruption = true
-      startWatch = StartWatch()
+      startAttempt.settleWork = DispatchWorkItem {}
+      startAttempt.resumeAfterInterruption = true
+      startAttempt.watch = StartWatch()
 
       continuation.isBuilding = true
       continuation.after = item

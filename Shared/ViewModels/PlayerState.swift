@@ -121,6 +121,31 @@ extension PlayerViewModel {
     var interruptedWhileActivating = false
   }
 
+  /// A start with what waits on it: the wait for the output setup to go
+  /// quiet, whether the end of an interruption or that wait may resume it,
+  /// and the handoff that waits to hear how it went.
+  struct StartAttempt {
+    var pending: PendingStart?
+    var settleWork: DispatchWorkItem?
+    var resumeAfterInterruption = false
+    /// An adopted start whose outcome a handoff waits for.
+    var watch: StartWatch?
+
+    mutating func cancelSettle() {
+      settleWork?.cancel()
+      settleWork = nil
+    }
+
+    /// A stop overtakes the start: its activation is not answered any more
+    /// and nothing resumes it. The handoff's wait stays, since Keep Playing
+    /// may still be heard after the stop.
+    mutating func overtaken() {
+      pending?.isActivating = false
+      cancelSettle()
+      resumeAfterInterruption = false
+    }
+  }
+
   // Behind isWaitingForConnection: when the wait began, its probe timer and
   // whether a load is under way.
   struct ConnectionWait {

@@ -120,7 +120,7 @@ extension PlayerViewModel {
     let deadline = DispatchWorkItem { [weak self, weak item] in
       guard let self, let item, item === self.playerItem else { return }
       self.attached?.stallDeadline = nil
-      if self.settleWork != nil {
+      if self.startAttempt.settleWork != nil {
         self.armStallDeadline()
         return
       }
@@ -151,7 +151,7 @@ extension PlayerViewModel {
       guard self?.noProgressCheck == check, self?.attached?.bufferGrewAt == grewAt else { return }
       let reachable = await environment.reachability.canStream(0)
       guard reachable, let self, let item, item === self.playerItem, self.isPlaying,
-        self.noProgressCheck == check, self.settleWork == nil,
+        self.noProgressCheck == check, self.startAttempt.settleWork == nil,
         self.attached?.loadedRangesObservation != nil, self.attached?.bufferGrewAt == grewAt,
         self.player?.timeControlStatus == .waitingToPlayAtSpecifiedRate
       else { return }
@@ -611,7 +611,7 @@ extension PlayerViewModel {
       guard let self = self, self.isPlaying, let item = item, self.playerItem === item,
         self.attached?.hasPlayed != true
       else { return }
-      if self.settleWork != nil {
+      if self.startAttempt.settleWork != nil {
         self.armLoadWatchdog()
         return
       }

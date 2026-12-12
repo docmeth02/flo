@@ -134,7 +134,7 @@ extension PlayerViewModel {
     }
     continuation.isBuilding = true
     continuation.after = playerItem
-    let silenced = silencing && playerItem != nil && pendingStart?.isActivating != true
+    let silenced = silencing && playerItem != nil && startAttempt.pending?.isActivating != true
     if silenced { silenceSkippedSong() }
     let silencedLoad = loadGeneration
 

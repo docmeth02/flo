@@ -1883,7 +1883,7 @@ extension PlayerViewModel {
   }
 
   /// The adopted start whose outcome a handoff waits for.
-  fileprivate var adoptedStart: StartWatch? { startWatch }
+  fileprivate var adoptedStart: StartWatch? { startAttempt.watch }
 
   /// An idle item in place whose failure was already counted.
   fileprivate func arrangeItemCountedAsFailed() {
