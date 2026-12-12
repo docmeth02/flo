@@ -226,15 +226,3 @@ private struct TrackRow: View {
     .songActions(menu, play: play)
   }
 }
-
-extension AlbumViewModel {
-  /// The album liked as the library lists it: a downloaded copy, and one
-  /// made for Go to Album, list no like of their own. StarStore's edits go
-  /// over it as over any listed state.
-  @MainActor func asListed(_ album: Album) -> Album {
-    guard let listed = albums.first(where: { $0.id == album.id }) else { return album }
-    var album = album
-    album.starred = listed.starred
-    return album
-  }
-}

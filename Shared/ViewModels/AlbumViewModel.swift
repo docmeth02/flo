@@ -563,6 +563,16 @@ class AlbumViewModel: ObservableObject {
       ?? Album(id: id, name: name, albumArtist: artist, artist: artist)
   }
 
+  /// The album liked as the library lists it: a downloaded copy, and one
+  /// made for Go to Album, list no like of their own. StarStore's edits go
+  /// over it as over any listed state.
+  @MainActor func asListed(_ album: Album) -> Album {
+    guard let listed = albums.first(where: { $0.id == album.id }) else { return album }
+    var album = album
+    album.starred = listed.starred
+    return album
+  }
+
   /// The cached copy of a library list, read off the main thread, for code
   /// without a view model (the App Intents).
   nonisolated(nonsending) static func cached<T: Codable>(_ library: Library) async -> [T] {
