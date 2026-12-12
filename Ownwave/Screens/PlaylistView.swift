@@ -101,7 +101,7 @@ struct PlaylistView: View {
       #endif
     }
     // Saved again here or elsewhere: its songs may differ.
-    .onChange(of: current.songsStamp) { loader.refresh() }
+    .onChange(of: albumViewModel.songsStamp(of: current)) { loader.refresh() }
     // Back in front: a change made elsewhere meanwhile shows.
     .onChange(of: scenePhase) {
       guard $1 == .active else { return }

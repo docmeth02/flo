@@ -44,6 +44,10 @@ class AlbumViewModel: ObservableObject {
   /// Counts the playlist changes made here: a list the server was asked for
   /// before one must not put the old playlists back.
   private var playlistRevision = 0
+  /// Counts, by playlist id, the changes to a playlist's songs made here
+  /// that its date in the list does not show: the list could not be read
+  /// again after them.
+  @Published private(set) var songsRevision: [String: Int] = [:]
   /// The playlist write under way or last made; the next waits for it.
   private var lastPlaylistWrite: Task<Void, Never>?
   private var downloadRemovals: AnyCancellable?
@@ -66,6 +70,7 @@ class AlbumViewModel: ObservableObject {
     starredSongs = []
     recentAlbums = []
     listStates = [:]
+    songsRevision = [:]
   }
 
   func state(_ library: Library) -> ListState {
@@ -411,17 +416,27 @@ class AlbumViewModel: ObservableObject {
     if evaluates { _ = try? await LibraryAPI.getSongsByPlaylist(id: changed.id) }
     guard AuthService.shared.sessionEpoch == session else { throw CancellationError() }
     await refresh(.playlists)
-    // Its screen reloads on a new date; the list not read again has none.
-    if songsChanged, let index = playlists.firstIndex(where: { $0.id == changed.id }),
-      playlists[index].updatedAt == changed.updatedAt
-    {
-      playlists[index].updatedAt = Date().ISO8601Format()
-    }
     let current = playlists.first { $0.id == changed.id } ?? changed
+    if songsChanged {
+      songsRevision[changed.id] = Self.songsRevision(
+        songsRevision[changed.id] ?? 0, saved: changed, listed: current)
+    }
     // A logout meanwhile: the download is not the next account's to change.
     guard AuthService.shared.sessionEpoch == session else { return current }
     await followDownload(of: current, songsChanged: songsChanged)
     return current
+  }
+
+  /// A playlist's revision after a change to its songs here. Its screen
+  /// reloads on a new date; the list not read again has none, and the
+  /// revision counts on instead.
+  static func songsRevision(_ revision: Int, saved: Playlist, listed: Playlist) -> Int {
+    listed.updatedAt == saved.updatedAt ? revision + 1 : revision
+  }
+
+  /// What the playlist's screen reloads its songs on.
+  func songsStamp(of playlist: Playlist) -> Playlist.SongsStamp {
+    playlist.songsStamp(revision: songsRevision[playlist.id] ?? 0)
   }
 
   /// What a change made here means for the playlist's download on this

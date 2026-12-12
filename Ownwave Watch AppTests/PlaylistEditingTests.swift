@@ -63,6 +63,28 @@ final class PlaylistEditingTests: XCTestCase {
     XCTAssertEqual(playlist.meta(loaded: [], isListed: true), "Playlist")
   }
 
+  /// A save whose list could not be read again still reloads the playlist's
+  /// screen, and makes up no date for it; a list read again shows the change
+  /// by the server's date alone.
+  func testASaveWithAnUnreadListChangesTheStampNotTheDate() {
+    var saved = Playlist(id: "p", name: "Picked")
+    saved.updatedAt = "2026-12-01T10:00:00Z"
+    let before = saved.songsStamp(revision: 0)
+    let unread = AlbumViewModel.songsRevision(0, saved: saved, listed: saved)
+    XCTAssertNotEqual(saved.songsStamp(revision: unread), before)
+    XCTAssertEqual(saved.songsStamp(revision: unread).updatedAt, saved.updatedAt)
+
+    var listed = saved
+    listed.updatedAt = "2026-12-01T10:05:00Z"
+    XCTAssertEqual(AlbumViewModel.songsRevision(0, saved: saved, listed: listed), 0)
+    XCTAssertNotEqual(listed.songsStamp(revision: 0), before)
+
+    // A smart playlist's songs follow its rules alone.
+    var smart = saved
+    smart.rules = SmartRules(SmartRules.Tree())
+    XCTAssertEqual(smart.songsStamp(revision: 1), smart.songsStamp(revision: 0))
+  }
+
   /// A refresh keeps the songs on screen until the server's list is here,
   /// and what is shown when the server gave none.
   @MainActor func testARefreshKeepsWhatIsShown() async {

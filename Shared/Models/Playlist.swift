@@ -80,6 +80,22 @@ struct Playlist: Codable, Identifiable, Hashable, Playable {
 }
 
 extension Playlist {
+  /// What its songs follow from, for a screen that reloads them when it
+  /// changes: a smart playlist's rules, since the server stamps its date at
+  /// each build; for a playlist of picked songs its date and `revision`,
+  /// which counts the changes made on this device that the date does not
+  /// show.
+  struct SongsStamp: Hashable {
+    let rules: SmartRules?
+    let updatedAt: String
+    let revision: Int
+  }
+
+  func songsStamp(revision: Int) -> SongsStamp {
+    SongsStamp(
+      rules: rules, updatedAt: isSmart ? "" : updatedAt, revision: isSmart ? 0 : revision)
+  }
+
   /// Whether `userId` may rename and delete it; a playlist whose owner is
   /// unknown belongs to nobody here.
   func isOwned(by userId: String?) -> Bool {

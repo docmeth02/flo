@@ -61,8 +61,10 @@ import Combine
     screen.load(playlist, refreshing: false)
     let id = playlist.id
     let albums = controller.albums
-    let changes = albums.$playlists
-      .compactMap { $0.first { $0.id == id }?.songsStamp }
+    let changes = albums.$playlists.combineLatest(albums.$songsRevision)
+      .compactMap { playlists, revisions in
+        playlists.first { $0.id == id }?.songsStamp(revision: revisions[id] ?? 0)
+      }
       .removeDuplicates()
       .dropFirst()
       .map { _ in }
