@@ -1334,6 +1334,191 @@ final class PlayerStateTests: XCTestCase {
     XCTAssertEqual(events.values, [.paused])
   }
 
+  func testTheWatchKeepsAStartThatAlreadyPlaysThroughAnInterruption() async {
+    world.keepsStartThroughInterruptions = true
+    let player = await makePlayer(["a", "b", "c"], at: 1)
+    player.play()
+    await answerActivation()
+    var before = world.state(of: player)
+    player.interruptionBegan(reason: "0", options: "-")
+    assertChanges(
+      of: player, since: before,
+      ["start.resumeAfterInterruption": "true", "start.settle": "pending"])
+
+    before = world.state(of: player)
+    let mark = world.effects.count
+    player.resumeAfterSettle()
+    assertChanges(
+      of: player, since: before,
+      [
+        "counter.play": "2",
+        "start.pending": "resumes=1 played=0.0 activating=true interrupted=false",
+        "start.settle": "none",
+      ])
+    assertEffects(since: mark, ["siri b", "activate"])
+  }
+
+  func testAnInterruptionsEndWithoutResumePausesASongThatDoesNotSound() async {
+    world.keepsStartThroughInterruptions = true
+    let player = await makePlayer(["a", "b", "c"], at: 1)
+    player.play()
+    await answerActivation()
+    player.interruptionBegan(reason: "0", options: "-")
+    let before = world.state(of: player)
+    let events = events(of: player)
+    player.interruptionEnded(shouldResume: false)
+    assertChanges(
+      of: player, since: before,
+      [
+        "counter.noProgress": "3", "counter.play": "2", "counter.start": "1",
+        "flags.playing": "false", "start.pending": "none", "start.resumeAfterInterruption": "false",
+        "start.settle": "none",
+      ])
+    XCTAssertEqual(events.values, [.paused])
+  }
+
+  func testTheWatchPausesOnAnInterruptionOnceTheStartWasHeardOrItsResumesAreUsedUp() async {
+    world.keepsStartThroughInterruptions = true
+    let player = await makePlayer(["a", "b", "c"], at: 1)
+    // No start is pending: it was heard.
+    player.arrangeShownAsPlaying()
+    var before = world.state(of: player)
+    player.interruptionBegan(reason: "1", options: "-")
+    assertChanges(
+      of: player, since: before,
+      [
+        "counter.noProgress": "2", "counter.play": "1", "counter.start": "1",
+        "flags.playing": "false", "start.resumeAfterInterruption": "true",
+      ])
+
+    player.play()
+    player.interruptionBegan(reason: "0", options: "-")
+    for _ in 1...3 {
+      await answerActivation(false, error: activationError)
+      player.resumeAfterSettle()
+    }
+    before = world.state(of: player)
+    player.interruptionBegan(reason: "0", options: "-")
+    assertChanges(
+      of: player, since: before,
+      [
+        "counter.noProgress": "3", "counter.play": "6", "counter.start": "2",
+        "start.pending": "none", "start.resumeAfterInterruption": "false",
+      ])
+  }
+
+  func testASettleAfterTheActivationSucceededDoesNothing() async {
+    world.keepsStartThroughInterruptions = true
+    let player = await makePlayer(["a", "b", "c"], at: 1)
+    player.play()
+    player.interruptionBegan(reason: "0", options: "-")
+    await answerActivation()
+    let before = world.state(of: player)
+    let mark = world.effects.count
+    player.resumeAfterSettle()
+    assertChanges(of: player, since: before, ["start.settle": "none"])
+    assertEffects(since: mark, [])
+  }
+
+  func testADismissedDeviceListOnAPausedSongOnlyEndsTheStart() async {
+    let player = await makePlayer(["a", "b", "c"], at: 1)
+    player.play()
+    let before = world.state(of: player)
+    let events = events(of: player)
+    await answerActivation(false)
+    assertChanges(of: player, since: before, ["start.pending": "none"])
+    XCTAssertEqual(events.values, [])
+  }
+
+  func testAnAdoptedStartThatCannotActivateIsSilent() async {
+    let player = await makePlayer(["a", "b", "c"], at: 1)
+    let entries = ["x", "y"].map {
+      QueueEntry(song: .fixture($0), contextName: "Album", isFromPlaylist: false)
+    }
+    XCTAssertTrue(
+      player.adoptQueue(
+        QueueSnapshot(
+          entries: entries, activeIndex: 0, position: 0, qualified: false, listened: 0,
+          playbackMode: PlaybackMode.defaultPlayback),
+        play: true))
+    let watch = player.adoptedStart
+    let before = world.state(of: player)
+    await answerActivation(false, error: activationError)
+    assertChanges(
+      of: player, since: before,
+      [
+        "start.pending": "resumes=0 played=0.0 activating=false interrupted=false",
+        "start.watch": "none",
+      ])
+    guard case .silent(let reason)? = watch?.outcome else { return XCTFail("no silent outcome") }
+    XCTAssertTrue(reason.hasPrefix("activation failed"), reason)
+  }
+
+  func testPlayAsksOnceMoreForASongThatFailedWithoutAnItemThenMovesOn() async {
+    let player = await makePlayer(["a", "b", "c"], at: 1)
+    player.arrangeFailedSong()
+    player.play()
+    var before = world.state(of: player)
+    await answerActivation()
+    assertChanges(
+      of: player, since: before,
+      [
+        "counter.load": "2", "counter.noProgress": "2", "flags.failed": "false",
+        "flags.loading": "true", "flags.playing": "true", "song.announcementOwed": "false",
+        "song.reloadedFailed": "b",
+        "start.pending": "resumes=0 played=0.0 activating=false interrupted=false",
+      ])
+
+    player.arrangeFailedSong()
+    player.play()
+    before = world.state(of: player)
+    let mark = world.effects.count
+    await answerActivation()
+    assertChanges(
+      of: player, since: before,
+      [
+        "counter.load": "3", "counter.noProgress": "3", "counter.play": "3",
+        "counter.starLookup": "2", "flags.failed": "false", "flags.loading": "false",
+        "queue.index": "2", "song.announcementOwed": "true", "song.reloadedFailed": "none",
+        "stored.index": "2", "stored.listened": "0", "stored.qualified": "0",
+      ])
+    assertEffects(
+      since: mark,
+      ["report stopped b at 0.0", "cache only ", "now playing c", "siri c", "activate", "siri c"])
+  }
+
+  func testPlayLoadsAnItemCountedAsFailedAgainOnceThenMovesOn() async {
+    let player = await makePlayer(["a", "b", "c"], at: 1)
+    player.arrangeItemCountedAsFailed()
+    player.play()
+    var before = world.state(of: player)
+    await answerActivation()
+    assertChanges(
+      of: player, since: before,
+      [
+        "counter.load": "2", "counter.noProgress": "2", "flags.loading": "true",
+        "flags.playing": "true", "item": "none", "item.countedFailed": "none",
+        "song.reloadedFailed": "b", "song.resumedAt": "0.0",
+        "start.pending": "resumes=0 played=0.0 activating=false interrupted=false",
+      ])
+
+    player.arrangeItemCountedAsFailed()
+    player.play()
+    before = world.state(of: player)
+    let mark = world.effects.count
+    await answerActivation()
+    assertChanges(
+      of: player, since: before,
+      [
+        "counter.load": "3", "counter.noProgress": "3", "counter.play": "3",
+        "counter.starLookup": "2", "flags.loading": "false", "item": "none",
+        "item.countedFailed": "none", "queue.index": "2", "song.reloadedFailed": "none",
+        "song.resumedAt": "none", "stored.index": "2", "stored.listened": "0",
+        "stored.qualified": "0",
+      ])
+    assertEffects(since: mark, ["cache only ", "now playing c", "siri c", "activate", "siri c"])
+  }
+
   func testDismissedDeviceListEndsTheStart() async {
     world.keepsStartThroughInterruptions = true
     let player = await makePlayer(["a", "b", "c"], at: 1)
@@ -1699,6 +1884,12 @@ extension PlayerViewModel {
 
   /// The adopted start whose outcome a handoff waits for.
   fileprivate var adoptedStart: StartWatch? { startWatch }
+
+  /// An idle item in place whose failure was already counted.
+  fileprivate func arrangeItemCountedAsFailed() {
+    attached = AttachedItem(
+      item: AVPlayerItem(url: URL(fileURLWithPath: "/dev/null")), countedFailed: true)
+  }
 
   fileprivate func arrangeShownAsPlaying() { isPlaying = true }
   fileprivate func arrangeFailedSong() { isMediaFailed = true }
