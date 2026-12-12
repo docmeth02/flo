@@ -232,6 +232,19 @@ class PlayerViewModel: ObservableObject {
     self.player = AVPlayer()
     // Property observers do not run for assignments in init.
     observeBuffering()
+    observeSystem()
+    restoreQueue()
+    self.setupRemoteCommandCenter()
+    observeStores()
+
+    #if DEBUG
+      runDebugLaunchActions()
+    #endif
+  }
+
+  /// Follows interruptions and route changes, the logout, the server coming
+  /// back and what changes the level a song plays at.
+  private func observeSystem() {
     self.observeInterruptionNotifications()
 
     SessionEvents.onLogout { [weak self] in self?.clearForLogout() }
@@ -267,7 +280,11 @@ class PlayerViewModel: ObservableObject {
         Task(priority: .utility) { _ = await SmartPlaybackService.shared.syncSongLibrary() }
       }
       .store(in: &loudnessObservation)
+  }
 
+  /// Puts the stored queue back in the player, paused at its song and
+  /// position; a station's is forgotten and one that cannot be read waits.
+  private func restoreQueue() {
     let storedRows: [QueueEntity]?
     do {
       storedRows = try PlaybackService.shared.fetchQueue()
@@ -323,8 +340,9 @@ class PlayerViewModel: ObservableObject {
     case .keep:
       break
     }
+  }
 
-    self.setupRemoteCommandCenter()
+  private func observeStores() {
     // Like and dislike follow the rating and the heart the star, wherever
     // they were changed.
     Task { @MainActor [weak self] in
@@ -344,10 +362,6 @@ class PlayerViewModel: ObservableObject {
         .receive(on: DispatchQueue.main)
         .sink { [weak self] _ in self?.updateHeart() }
     }
-
-    #if DEBUG
-      runDebugLaunchActions()
-    #endif
   }
 
   /// What a launch does with the stored queue and its position, shuffle
@@ -403,7 +417,7 @@ class PlayerViewModel: ObservableObject {
 
   /// Stops playback and forgets the queue; its songs belong to the account
   /// that just logged out.
-  private func clearForLogout() {
+  func clearForLogout() {
     // No report: the credentials are gone before this runs.
     resetSession()
     dropPendingStarts()
@@ -618,52 +632,57 @@ class PlayerViewModel: ObservableObject {
       guard let self = self, let observedItem = observedItem,
         self.playerItem === observedItem, time.isNumeric
       else { return }
-      let currentTime = self.streamOffset + CMTimeGetSeconds(time)
-      let isRunning = (self.player?.rate ?? 0) > 0
+      self.observed(
+        time: self.streamOffset + CMTimeGetSeconds(time), isRunning: (self.player?.rate ?? 0) > 0)
+    }
+  }
 
-      if self.totalDuration.isFinite, self.totalDuration > 0 {
-        self.progress = currentTime / self.totalDuration
-      } else {
-        self.progress = 0.0
+  /// One observer tick of the current item at `currentTime` seconds of the
+  /// track: the position shown and stored, what was heard, the listening
+  /// session, the pre-cache, the play count and the song's end.
+  func observed(time currentTime: Double, isRunning: Bool) {
+    if self.totalDuration.isFinite, self.totalDuration > 0 {
+      self.progress = currentTime / self.totalDuration
+    } else {
+      self.progress = 0.0
+    }
+
+    let step = currentTime - self.lastObservedTime
+    if Self.countsAsListening(step: step, isRunning: isRunning) {
+      // A song handed over counts on the other device from there on.
+      if !self.isHandedOff {
+        self.secondsListened += step
+        self.queueEvents.send(.advanced)
       }
+      self.countStartPlayed(step)
+      self.noteProgress()
+    }
+    self.lastObservedTime = currentTime
 
-      let step = currentTime - self.lastObservedTime
-      if Self.countsAsListening(step: step, isRunning: isRunning) {
-        // A song handed over counts on the other device from there on.
-        if !self.isHandedOff {
-          self.secondsListened += step
-          self.queueEvents.send(.advanced)
-        }
-        self.countStartPlayed(step)
-        self.noteProgress()
+    // Half an hour without playback ends the listening session.
+    if isRunning {
+      let now = Date()
+      if self.sessionStartedAt == nil
+        || now.timeIntervalSince(self.lastPlaybackAt ?? .distantPast) > Self.sessionTimeout
+      {
+        self.resetSession()
+        self.sessionStartedAt = now
       }
-      self.lastObservedTime = currentTime
+      self.lastPlaybackAt = now
+    }
 
-      // Half an hour without playback ends the listening session.
-      if isRunning {
-        let now = Date()
-        if self.sessionStartedAt == nil
-          || now.timeIntervalSince(self.lastPlaybackAt ?? .distantPast) > Self.sessionTimeout
-        {
-          self.resetSession()
-          self.sessionStartedAt = now
-        }
-        self.lastPlaybackAt = now
-      }
+    UserDefaultsManager.nowPlayingProgress = self.progress
+    UserDefaultsManager.nowPlayingListened = self.secondsListened
 
-      UserDefaultsManager.nowPlayingProgress = self.progress
-      UserDefaultsManager.nowPlayingListened = self.secondsListened
+    if !self.hasTriggeredCache && currentTime >= 10.0 && !self.isLiveRadio {
+      self.hasTriggeredCache = true
+      self.precacheUpcoming()
+    }
 
-      if !self.hasTriggeredCache && currentTime >= 10.0 && !self.isLiveRadio {
-        self.hasTriggeredCache = true
-        self.precacheUpcoming()
-      }
+    self.qualifyIfDue()
 
-      self.qualifyIfDue()
-
-      if Self.tickEndsSong(at: currentTime, duration: self.totalDuration, isRunning: isRunning) {
-        self.finishCurrentSong()
-      }
+    if Self.tickEndsSong(at: currentTime, duration: self.totalDuration, isRunning: isRunning) {
+      self.finishCurrentSong()
     }
   }
 

@@ -71,7 +71,7 @@ extension PlayerViewModel {
   /// `settleDelay`, if there is an output to play to and no activation is
   /// still under way. Without an output it waits another round, as often as
   /// it may resume, then shows Play.
-  private func resumeAfterSettle() {
+  func resumeAfterSettle() {
     settleWork = nil
     // An activation still under way answers first; a second one on top of it
     // would discard it. Not logged: the wait can last as long as the device
@@ -152,48 +152,59 @@ extension PlayerViewModel {
 
     switch type {
     case .began:
-      let session = AVAudioSession.sharedInstance()
-      let reason = (userInfo[AVAudioSessionInterruptionReasonKey] as? UInt).map(String.init) ?? "-"
-      let options = (userInfo[AVAudioSessionInterruptionOptionKey] as? UInt).map(String.init) ?? "-"
-      RequestLog.shared.note(
-        "audio interruption began reason=\(reason) options=\(options) playing=\(isPlaying)"
-          + " start=\(pendingStart.map { "\($0.resumes)" } ?? "none") outputs=\(Self.routeOutputs)"
-          + " otherAudio=\(session.isOtherAudioPlaying)"
-          + " silenceHint=\(session.secondaryAudioShouldBeSilencedHint)")
-      // The system already paused the player; the start stays wanted.
-      if Self.keepsStart(pendingStart, isPlaying: isPlaying) {
-        if !isPlaying { pendingStart?.interruptedWhileActivating = true }
-        loadWatchdog?.cancel()
-        resumeAfterInterruption = true
-        armSettle()
-        return
-      }
-      // Through pause() so a pending skip or Keep Playing mix does not start
-      // playback during the call.
-      let wasPlaying = isPlaying
-      pause()
-      resumeAfterInterruption = wasPlaying
+      interruptionBegan(
+        reason: (userInfo[AVAudioSessionInterruptionReasonKey] as? UInt).map(String.init) ?? "-",
+        options: (userInfo[AVAudioSessionInterruptionOptionKey] as? UInt).map(String.init) ?? "-")
     case .ended:
-      RequestLog.shared.note("audio interruption ended resume=\(resumeAfterInterruption)")
-      // Music the user had paused before the call stays paused.
-      let wasPlaying = self.resumeAfterInterruption
-      self.resumeAfterInterruption = false
-      if wasPlaying, let optionsValue = userInfo[AVAudioSessionInterruptionOptionKey] as? Int {
-        let options = AVAudioSession.InterruptionOptions(rawValue: UInt(optionsValue))
-        if options.contains(.shouldResume) {
-          self.play()
-          return
-        }
-      }
-      // A start kept through the interruption stays paused when its end asks
-      // not to resume, one kept while still activating too.
-      if (isPlaying && player?.timeControlStatus != .playing)
-        || (wasPlaying && pendingStart?.isActivating == true)
-      {
-        pause()
-      }
+      let options = (userInfo[AVAudioSessionInterruptionOptionKey] as? Int)
+        .map { AVAudioSession.InterruptionOptions(rawValue: UInt($0)) }
+      interruptionEnded(shouldResume: options?.contains(.shouldResume) ?? false)
     @unknown default:
       break
+    }
+  }
+
+  /// An interruption began; `reason` and `options` are the notification's,
+  /// for the log.
+  func interruptionBegan(reason: String, options: String) {
+    let session = AVAudioSession.sharedInstance()
+    RequestLog.shared.note(
+      "audio interruption began reason=\(reason) options=\(options) playing=\(isPlaying)"
+        + " start=\(pendingStart.map { "\($0.resumes)" } ?? "none") outputs=\(Self.routeOutputs)"
+        + " otherAudio=\(session.isOtherAudioPlaying)"
+        + " silenceHint=\(session.secondaryAudioShouldBeSilencedHint)")
+    // The system already paused the player; the start stays wanted.
+    if Self.keepsStart(pendingStart, isPlaying: isPlaying) {
+      if !isPlaying { pendingStart?.interruptedWhileActivating = true }
+      loadWatchdog?.cancel()
+      resumeAfterInterruption = true
+      armSettle()
+      return
+    }
+    // Through pause() so a pending skip or Keep Playing mix does not start
+    // playback during the call.
+    let wasPlaying = isPlaying
+    pause()
+    resumeAfterInterruption = wasPlaying
+  }
+
+  /// The interruption ended; `shouldResume` is the system's word on whether
+  /// what it interrupted may play on.
+  func interruptionEnded(shouldResume: Bool) {
+    RequestLog.shared.note("audio interruption ended resume=\(resumeAfterInterruption)")
+    // Music the user had paused before the call stays paused.
+    let wasPlaying = self.resumeAfterInterruption
+    self.resumeAfterInterruption = false
+    if wasPlaying, shouldResume {
+      self.play()
+      return
+    }
+    // A start kept through the interruption stays paused when its end asks
+    // not to resume, one kept while still activating too.
+    if (isPlaying && player?.timeControlStatus != .playing)
+      || (wasPlaying && pendingStart?.isActivating == true)
+    {
+      pause()
     }
   }
 }
