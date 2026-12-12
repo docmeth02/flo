@@ -38,7 +38,9 @@ extension PlayerViewModel {
     userStarts += 1
 
     replaceQueue(queue, at: 0)
-    self.songProgress.hasQualified = false
+    // Nothing of the song before is the station's; its start is still to
+    // be announced, as after any change of song.
+    self.songProgress = SongProgress(needsNowPlayingAnnouncement: true)
     // Nothing of the replaced queue is left waiting: no song for streaming,
     // no pre-cache download.
     isStreamingBlocked = false

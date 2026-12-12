@@ -364,6 +364,8 @@ class PlayerViewModel: ObservableObject {
     activeQueueIdx = 0
     unshuffledQueue = []
     isShuffling = false
+    consecutiveFailures = 0
+    radioURL = nil
     persistShuffleOrder()
     isPlaying = false
     isMediaLoading = false
@@ -372,7 +374,7 @@ class PlayerViewModel: ObservableObject {
     isFinished = false
     progress = 0
     coverArt = ""
-    songProgress.reloadedFailedTrackId = nil
+    songProgress = SongProgress()
 
     environment.queueStore().clearQueue()
     environment.defaults.removeObject(key: UserDefaultsKeys.queueActiveIdx)
@@ -398,6 +400,8 @@ class PlayerViewModel: ObservableObject {
     isShuffling = !unshuffled.isEmpty
     unshuffledQueue = unshuffled
     consecutiveFailures = 0
+    // Only a station's start sets it, after its queue is in place.
+    radioURL = nil
     activeQueueIdx = idx
     queue = items
     queueReplacements += 1
