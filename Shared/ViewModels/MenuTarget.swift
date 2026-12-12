@@ -310,10 +310,13 @@ struct MenuActions {
     return isSet(action, on: target) ? symbol + ".fill" : symbol
   }
 
-  /// Where the row is in the play order by now: a song change or an edit
-  /// since the menu opened may have moved it. Nil once it left the queue.
+  /// Where the row is in Up Next by now: a song change or an edit since
+  /// the menu opened may have moved it. Nil once it left the queue, plays
+  /// or was played.
   private func queueIndex(of row: NSManagedObjectID) -> Int? {
-    player.queue.firstIndex { $0.objectID == row }
+    player.queue.firstIndex { $0.objectID == row }.flatMap {
+      $0 > player.activeQueueIdx ? $0 : nil
+    }
   }
 
   /// Remove from Up Next in the menu of a queue row: takes the row out and
