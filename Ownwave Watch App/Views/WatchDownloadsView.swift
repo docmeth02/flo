@@ -77,7 +77,7 @@ struct WatchDownloadsView: View {
       if !albums.isEmpty {
         Section {
           ForEach(Array(albums.enumerated()), id: \.element.id) { index, album in
-            let playlist = playlist(of: album)
+            let playlist = albumViewModel.playlist(ofDownload: album)
             NavigationLink {
               // As a playlist where the library knows it, so it offers its
               // Update.
@@ -118,13 +118,6 @@ struct WatchDownloadsView: View {
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("Downloads \(storage.downloads.fileSize), \(storage.free.fileSize) free")
-  }
-
-  /// The library's playlist a downloaded playlist is, from the cached list
-  /// offline too.
-  private func playlist(of album: Album) -> Playlist? {
-    guard album.isPlaylist else { return nil }
-    return albumViewModel.playlists.first { $0.id == album.id }
   }
 
   private func albumRow(_ album: Album, playlist: Playlist?) -> some View {

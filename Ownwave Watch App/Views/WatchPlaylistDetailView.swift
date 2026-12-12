@@ -15,7 +15,7 @@ struct WatchPlaylistDetailView: View {
   /// The playlist as the library lists it now, so a rename or new rules
   /// show without leaving the screen.
   private var current: Playlist {
-    albumViewModel.playlists.first { $0.id == playlist.id } ?? playlist
+    albumViewModel.current(playlist)
   }
 
   /// The playlist with the songs shown, as the player and downloads take it.
@@ -26,6 +26,7 @@ struct WatchPlaylistDetailView: View {
   }
 
   var body: some View {
+    let current = current
     CollectionDetailView(
       collectionId: playlist.id,
       artId: current.artId,
