@@ -9,9 +9,10 @@
   // Simulator verification only. FLO_DEBUG_QUEUE edits the restored queue
   // five seconds after launch: next:<songId> (from the cached library, else
   // a copy of the queue's last song), append:<albumId> (its songs from the
-  // cached library), remove:<index>, undo:<index> (remove, then Undo) or
-  // move:<index>, indices in play order. The play order and the stored
-  // positions are logged after each step.
+  // cached library), remove:<index>, undo:<index> (remove, then Undo),
+  // move:<index>, clear (Up Next's Clear) or clearundo (Clear, then Undo),
+  // indices in play order. The play order and the stored positions are
+  // logged after each step.
   extension PlayerViewModel {
     func runQueueDebugAction() {
       guard let value = ProcessInfo.processInfo.environment["FLO_DEBUG_QUEUE"] else { return }
@@ -38,9 +39,15 @@
           case "undo":
             let removed = index.flatMap(self.removeFromQueue(at:))
             self.logQueue("removed")
-            changed = removed.map { self.undoRemove($0) } ?? false
+            changed = removed.map { self.undoRemove([$0]) } ?? false
           case "move":
             changed = index.map { self.moveToNext(at: $0) } ?? false
+          case "clear":
+            changed = !self.clearUpNext().isEmpty
+          case "clearundo":
+            let removed = self.clearUpNext()
+            self.logQueue("cleared")
+            changed = self.undoRemove(removed)
           default:
             changed = false
           }

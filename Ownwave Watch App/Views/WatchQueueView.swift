@@ -168,7 +168,7 @@ struct WatchQueueView: View {
       let removed = playerViewModel.removeFromQueue(at: index)
     else { return }
     toast = Toast.Message(text: "Removed \(removed.song.title)") {
-      playerViewModel.undoRemove(removed)
+      playerViewModel.undoRemove([removed])
     }
   }
 }
