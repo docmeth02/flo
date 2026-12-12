@@ -9,9 +9,13 @@ struct PlaylistView: View {
   let playlist: Playlist
 
   @EnvironmentObject private var scene: SceneModel
+  @EnvironmentObject private var player: PlayerViewModel
   @EnvironmentObject private var albumViewModel: AlbumViewModel
   @EnvironmentObject private var downloads: DownloadSession
   @ObservedObject private var sync = PlaylistSync.shared
+  // Redraw the songs' marks when one is liked or rated from its menu.
+  @ObservedObject private var stars = StarStore.shared
+  @ObservedObject private var ratings = RatingStore.shared
   @Environment(\.palette) private var palette
   @Environment(\.contentWidth) private var width
   @Environment(\.dismiss) private var dismiss
@@ -228,7 +232,8 @@ struct PlaylistView: View {
         // A playlist can hold a song twice.
         ForEach(Array(loader.songs.enumerated()), id: \.offset) { index, song in
           PlaylistTrackRow(
-            song: song, menu: .song(song, context: current.name, isFromPlaylist: true),
+            song: song, marks: player.marks(of: song),
+            menu: .song(song, context: current.name, isFromPlaylist: true),
             isNew: download.map { !$0.contains(song.mediaFileId) } ?? false
           ) {
             scene.play(Album(from: loaded), startingAt: index)
@@ -374,9 +379,10 @@ private struct EmptyPlaylistButton: View {
 }
 
 /// A playlist song: its cover, the title with a waveform in the accent
-/// while it plays, the artist, its length and the ••• menu.
+/// while it plays, the artist, its marks, its length and the ••• menu.
 private struct PlaylistTrackRow: View {
   let song: Song
+  let marks: [SongMark]
   let menu: MenuTarget
   /// A song that the playlist's download does not hold yet.
   var isNew = false
@@ -406,6 +412,7 @@ private struct PlaylistTrackRow: View {
           .lineLimit(1)
       }
       Spacer(minLength: 0)
+      SongMarks(marks: marks)
       if isNew {
         Text("New").capsLabel().foregroundStyle(palette.accent)
       }

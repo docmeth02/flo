@@ -84,10 +84,13 @@ extension ItemRow where Subtitle == Text?, Trailing == EmptyView {
 }
 
 /// A song with its cover, and the artist under it unless `subtitle` says
-/// otherwise.
+/// otherwise; its marks before what trails it.
 struct SongRow<Trailing: View>: View {
   let song: Song
   let menu: MenuTarget
+  /// As `PlayerViewModel.marks(of:)` gives them to the screen, which
+  /// observes the stars and ratings.
+  let marks: [SongMark]
   var subtitle: String?
   var artSize: CGFloat = 44
   let play: () -> Void
@@ -100,9 +103,38 @@ struct SongRow<Trailing: View>: View {
       art: .cover(albumId: song.albumId), title: song.title, subtitle: subtitle ?? song.artist,
       isPlaying: player.isCurrent(song), artSize: artSize
     ) {
+      SongMarks(marks: marks)
       trailing
     }
     .songActions(menu, play: play)
+  }
+}
+
+/// A song's marks on its row, a heart, Boosted or Avoided, each small in
+/// its colour. Nothing at all for a song without one, so the row keeps its
+/// spacing.
+struct SongMarks: View {
+  let marks: [SongMark]
+
+  private var shown: [SongMark] {
+    #if DEBUG
+      if let marks = Self.debugShown { return marks }
+    #endif
+    return marks
+  }
+
+  var body: some View {
+    let shown = shown
+    if !shown.isEmpty {
+      HStack(spacing: 4) {
+        ForEach(shown, id: \.self) { mark in
+          Image(systemName: mark.systemImage)
+            .foregroundStyle(mark.color)
+            .accessibilityLabel(mark.title)
+        }
+      }
+      .font(.system(size: 12))
+    }
   }
 }
 

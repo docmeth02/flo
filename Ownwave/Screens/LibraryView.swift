@@ -33,6 +33,8 @@ struct LibraryView: View {
   @EnvironmentObject private var albumViewModel: AlbumViewModel
   @EnvironmentObject private var downloadSession: DownloadSession
   @ObservedObject private var stars = StarStore.shared
+  // The liked songs' marks follow a rating set from a menu.
+  @ObservedObject private var ratings = RatingStore.shared
   @Environment(\.palette) private var palette
   @Environment(\.tabBarPlacement) private var barPlacement
 
@@ -90,6 +92,9 @@ struct LibraryView: View {
     .toolbar(.hidden, for: .navigationBar)
     .refreshable { await refresh() }
     .task(id: chip) { load() }
+    #if DEBUG
+      .debugOpensCached(cachedSongs) { CachedSongsView(songs: $0) }
+    #endif
     // An album being downloaded shows up with its first song, in Downloads
     // and as a mark in the grid; a playlist's count follows its update.
     // The view model reads the list again on removals itself.
@@ -256,10 +261,10 @@ struct LibraryView: View {
               ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
                 let menu = MenuTarget.song(
                   song, context: SongCollection.Name.liked, isFromPlaylist: false)
-                SongRow(song: song, menu: menu, artSize: 46) {
+                SongRow(song: song, menu: menu, marks: player.marks(of: song), artSize: 46) {
                   scene.play(SongCollection.liked(songs), startingAt: index)
                 } trailing: {
-                  heart
+                  EmptyView()
                 }
                 .platterRow(index)
               }
@@ -476,6 +481,10 @@ private struct CachedSongsView: View {
   let songs: [Song]
 
   @EnvironmentObject private var scene: SceneModel
+  @EnvironmentObject private var player: PlayerViewModel
+  // Redraw the songs' marks when one is liked or rated from its menu.
+  @ObservedObject private var stars = StarStore.shared
+  @ObservedObject private var ratings = RatingStore.shared
   @Environment(\.palette) private var palette
 
   var body: some View {
@@ -485,7 +494,7 @@ private struct CachedSongsView: View {
         ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
           let menu = MenuTarget.song(
             song, context: SongCollection.Name.cached, isFromPlaylist: false)
-          SongRow(song: song, menu: menu) {
+          SongRow(song: song, menu: menu, marks: player.marks(of: song)) {
             scene.play(SongCollection.cached(songs), startingAt: index)
           } trailing: {
             ItemMenuButton(target: menu)

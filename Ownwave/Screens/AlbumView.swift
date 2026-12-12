@@ -11,8 +11,9 @@ struct AlbumView: View {
   @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var player: PlayerViewModel
   @EnvironmentObject private var albumViewModel: AlbumViewModel
-  // Redraws the track hearts when a song is liked from its menu.
+  // Redraw the tracks' marks when a song is liked or rated from its menu.
   @ObservedObject private var stars = StarStore.shared
+  @ObservedObject private var ratings = RatingStore.shared
   @Environment(\.palette) private var palette
   @Environment(\.contentWidth) private var width
 
@@ -144,7 +145,7 @@ struct AlbumView: View {
       TrackList {
         ForEach(Array(loader.songs.enumerated()), id: \.element.id) { index, song in
           TrackRow(
-            number: song.trackNumber, song: song, tint: tint,
+            number: song.trackNumber, song: song, marks: player.marks(of: song), tint: tint,
             menu: .song(song, context: album.name, isFromPlaylist: false)
           ) {
             scene.play(loadedAlbum, startingAt: index)
@@ -159,11 +160,12 @@ struct AlbumView: View {
   }
 }
 
-/// A numbered track: a waveform in the cover tint while it plays, a small
-/// heart when liked, its length and the ••• menu.
+/// A numbered track: a waveform in the cover tint while it plays, its
+/// marks, its length and the ••• menu.
 private struct TrackRow: View {
   let number: Int
   let song: Song
+  let marks: [SongMark]
   let tint: Color
   let menu: MenuTarget
   let play: () -> Void
@@ -190,11 +192,7 @@ private struct TrackRow: View {
         .foregroundStyle(playing ? tint : palette.text)
         .lineLimit(1)
       Spacer(minLength: 0)
-      if player.isStarred(song) {
-        Image(systemName: "heart.fill")
-          .font(.system(size: 12))
-          .foregroundStyle(Color.liked)
-      }
+      SongMarks(marks: marks)
       Text(song.duration.minuteSecond)
         .font(.rowSubtitle.monospacedDigit())
         .foregroundStyle(palette.secondary)
