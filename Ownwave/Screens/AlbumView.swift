@@ -139,24 +139,46 @@ struct AlbumView: View {
 
   // MARK: - Tracks
 
-  /// In a wide column they sit bare under the cover's gradient. Without
-  /// songs: loading, or not on the device and the server out of reach.
+  /// In a wide column they sit bare under the cover's gradient. An album
+  /// of several discs lists each under its number. Without songs: loading,
+  /// or not on the device and the server out of reach.
   @ViewBuilder private var tracks: some View {
     if !loader.songs.isEmpty {
-      TrackList {
-        ForEach(Array(loader.songs.enumerated()), id: \.element.id) { index, song in
-          TrackRow(
-            number: song.trackNumber, song: song, marks: player.marks(of: song), tint: tint,
-            menu: .song(song, context: album.name, isFromPlaylist: false)
-          ) {
-            scene.play(loadedAlbum, startingAt: index)
+      let discs = Song.discs(of: loader.songs)
+      if discs.count > 1 {
+        VStack(alignment: .leading, spacing: 18) {
+          ForEach(discs, id: \.number) { disc in
+            VStack(alignment: .leading, spacing: 8) {
+              Text("Disc \(disc.number)")
+                .capsLabel()
+                .foregroundStyle(palette.secondary)
+                .padding(.horizontal, 4)
+              trackList(disc.songs)
+            }
           }
         }
+      } else {
+        trackList(loader.songs.indices)
       }
     } else if loader.isLoading {
       StateView(kind: .loading)
     } else if loader.isUnavailable {
       StateView(kind: .empty(CollectionSongs.unavailableText), systemImage: Glyph.album)
+    }
+  }
+
+  /// The songs at `places` in the album's list, each playing the album from
+  /// its place there.
+  private func trackList(_ places: Range<Int>) -> some View {
+    TrackList {
+      ForEach(Array(zip(places, loader.songs[places])), id: \.1.id) { index, song in
+        TrackRow(
+          number: song.trackNumber, song: song, marks: player.marks(of: song), tint: tint,
+          menu: .song(song, context: album.name, isFromPlaylist: false)
+        ) {
+          scene.play(loadedAlbum, startingAt: index)
+        }
+      }
     }
   }
 }
