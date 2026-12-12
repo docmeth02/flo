@@ -365,7 +365,9 @@ private struct PlayerPage: View {
     HStack(spacing: 12) {
       VStack(alignment: .leading, spacing: 2) {
         Text(song.title).font(isPage ? .playerTitle : .heroTitle)
-        Text(song.artist)
+        // One text cut at its tail, so a long album gives way before the
+        // artist does.
+        Text(song.shownAlbum.map { "\(song.artist) · \($0)" } ?? song.artist)
           .font(.rowTitle.weight(.regular))
           .foregroundStyle(tint)
       }
