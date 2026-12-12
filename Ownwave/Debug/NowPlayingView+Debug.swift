@@ -28,6 +28,30 @@
     }
   }
 
+  // FLO_DEBUG_UPNEXT_ACTION=clear runs Up Next's Clear, with its toast,
+  // four seconds after the list first shows, and logs the play order and the
+  // stored order before and after.
+  extension UpNextList {
+    static func runDebugAction(scene: SceneModel, player: PlayerViewModel) async {
+      guard let value = ProcessInfo.processInfo.environment["FLO_DEBUG_UPNEXT_ACTION"],
+        !DebugUpNextAction.hasRun
+      else { return }
+      DebugUpNextAction.hasRun = true
+      try? await Task.sleep(for: .seconds(4))
+      player.logQueue("before \(value)")
+      switch value {
+      case "clear": scene.clearUpNext(of: player)
+      default: debugLog("up next action hook: unknown \(value)")
+      }
+      player.logQueue("after \(value)")
+    }
+  }
+
+  /// Once per launch: the list is built again when the arrangement changes.
+  @MainActor private enum DebugUpNextAction {
+    static var hasRun = false
+  }
+
   extension View {
     func debugPlayerSize() -> some View {
       debugScaled(sizeIn: "FLO_DEBUG_PLAYER_SIZE") {

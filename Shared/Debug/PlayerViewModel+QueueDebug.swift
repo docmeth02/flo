@@ -56,7 +56,7 @@
       }
     }
 
-    private func logQueue(_ label: String) {
+    func logQueue(_ label: String) {
       debugLog(
         "queue \(label): shuffling=\(isShuffling) current=\(activeQueueIdx) "
           + "storedIdx=\(environment.defaults.queueActiveIdx)")

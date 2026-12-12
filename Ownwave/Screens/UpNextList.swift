@@ -43,7 +43,11 @@ struct UpNextList: View {
     QueueCollection(
       upNext: Array(player.upNext), tint: tint, mode: mode,
       palette: palette, scheme: scheme, insets: insets, scene: scene,
-      player: player, close: close)
+      player: player, close: close
+    )
+    #if DEBUG
+      .task { await Self.runDebugAction(scene: scene, player: player) }
+    #endif
   }
 }
 
@@ -171,9 +175,15 @@ private struct QueueCollection: UIViewRepresentable {
         [weak self] cell, _, _ in
         guard let self else { return }
         cell.contentConfiguration = UIHostingConfiguration {
-          UpNextHeader(tint: self.list.tint, mode: self.list.mode, close: self.list.close)
-            .environmentObject(self.list.player)
-            .environment(\.palette, self.list.palette)
+          UpNextHeader(
+            tint: self.list.tint, mode: self.list.mode, close: self.list.close,
+            clear: { [weak self] in
+              guard let list = self?.list else { return }
+              list.scene.clearUpNext(of: list.player)
+            }
+          )
+          .environmentObject(self.list.player)
+          .environment(\.palette, self.list.palette)
         }
         .margins(.all, 0)
         cell.backgroundConfiguration = .clear()
@@ -232,7 +242,7 @@ private struct QueueCollection: UIViewRepresentable {
       guard let index = index(of: id), let removed = player.removeFromQueue(at: index) else {
         return false
       }
-      list.scene.show("Removed from Up Next") { player.undoRemove([removed]) }
+      list.scene.showUndo(of: [removed], in: player, "Removed from Up Next")
       return true
     }
 
@@ -312,11 +322,13 @@ private struct QueueCollection: UIViewRepresentable {
   }
 }
 
-/// The list's top: the page's header, the song playing and how many follow.
+/// The list's top: the page's header, the song playing, how many follow
+/// and Clear.
 private struct UpNextHeader: View {
   let tint: Color
   let mode: UpNextList.Mode
   let close: (() -> Void)?
+  let clear: () -> Void
 
   @EnvironmentObject private var player: PlayerViewModel
   @Environment(\.palette) private var palette
@@ -338,14 +350,23 @@ private struct UpNextHeader: View {
       }
       if let song = player.nowPlaying { current(song).padding(.top, mode.isPanel ? 0 : 16) }
       if count > 0 {
-        Text("Next · \(counted(count, "song"))")
-          .font(.counter)
-          .tracking(0.12 * 11)
-          .textCase(.uppercase)
-          .foregroundStyle(palette.secondary)
-          .padding(.horizontal, 4)
-          .padding(.top, 22)
-          .padding(.bottom, 8)
+        HStack(alignment: .firstTextBaseline) {
+          Text("Next · \(counted(count, "song"))").foregroundStyle(palette.secondary)
+          Spacer(minLength: 8)
+          Button(action: clear) {
+            // The small text alone is too small a target.
+            Text("Clear").contentShape(Rectangle().inset(by: -10))
+          }
+          .buttonStyle(.plain)
+          .foregroundStyle(tint)
+          .accessibilityLabel("Clear Up Next")
+        }
+        .font(.counter)
+        .tracking(0.12 * 11)
+        .textCase(.uppercase)
+        .padding(.horizontal, 4)
+        .padding(.top, 22)
+        .padding(.bottom, 8)
       } else {
         EndOfQueue().padding(.top, 38)
       }
@@ -452,5 +473,19 @@ struct UpNextRow: View {
     .accessibilityActions {
       if let remove { Button("Remove", action: remove) }
     }
+  }
+}
+
+extension SceneModel {
+  /// Up Next's Clear, with the toast to take it back.
+  func clearUpNext(of player: PlayerViewModel) {
+    showUndo(of: player.clearUpNext(), in: player, "Cleared Up Next")
+  }
+
+  /// The toast for rows taken out of Up Next, whose Undo puts them back
+  /// where they were; none when nothing was taken out.
+  func showUndo(of removed: [RemovedQueueEntry], in player: PlayerViewModel, _ text: String) {
+    guard !removed.isEmpty else { return }
+    show(text) { player.undoRemove(removed) }
   }
 }
