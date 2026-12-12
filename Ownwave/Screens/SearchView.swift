@@ -409,7 +409,7 @@ struct SearchView: View {
       ) {
         play(song)
       } trailing: {
-        EmptyView()
+        ItemMenuButton(target: target)
       }
     case .playlist(let playlist):
       opening(target) {
