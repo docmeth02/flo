@@ -265,7 +265,15 @@ extension PlayerViewModel {
   /// StarStore over the state it was listed with.
   @MainActor func isStarred(_ song: Song) -> Bool {
     if isCurrent(song) { return isStarred }
-    return StarStore.shared.isStarred(
-      song.playbackID, listed: song.starred || song.starredAt != nil)
+    return StarStore.shared.isStarred(song.playbackID, listed: song.isListedLiked)
+  }
+
+  /// What a row shows of a listed song: its heart as `isStarred` answers,
+  /// and its own rating where that is a Boost or an Avoid. Two lookups, so
+  /// a screen that observes the player, StarStore and RatingStore can hand
+  /// every row its marks as plain values.
+  @MainActor func marks(of song: Song) -> [SongMark] {
+    SongMark.marks(
+      isLiked: isStarred(song), rating: RatingStore.shared.rating(for: song.playbackID))
   }
 }

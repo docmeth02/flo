@@ -31,7 +31,7 @@ enum CoverTile {
   /// The cover or glyph of a menu's item.
   init(_ target: MenuTarget) {
     switch target {
-    case .song(let song, _, _): self = .cover(albumId: song.albumId)
+    case .song(let song, _, _, _): self = .cover(albumId: song.albumId)
     case .album(let album): self = .cover(albumId: album.id)
     case .artist: self = .artist
     case .playlist(let playlist): self = .cover(albumId: playlist.id, artId: playlist.artId)

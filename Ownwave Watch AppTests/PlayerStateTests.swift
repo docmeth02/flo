@@ -1960,6 +1960,171 @@ final class PlayerStateTests: XCTestCase {
     XCTAssertEqual(world.count(of: "mix"), 1)
   }
 
+  // MARK: Queue edits
+
+  private let station = Radio(
+    id: "station", name: "Station", streamUrl: "file://localhost/dev/null")
+
+  func testClearTakesOutWhatFollowsTheCurrentSongAndUndoPutsItBack() async {
+    let player = await makePlayer(["a", "b", "c", "d"], at: 1)
+    let before = world.state(of: player)
+    let events = events(of: player)
+    let mark = world.effects.count
+
+    let removed = player.clearUpNext()
+    XCTAssertEqual(removed.map(\.song.id), ["c", "d"])
+    XCTAssertEqual(removed.map(\.index), [2, 3])
+    // The song in place and the one played before it stay.
+    assertChanges(of: player, since: before, ["queue.ids": "a,b", "stored.queue": "a,b"])
+    XCTAssertEqual(events.values, [.changed])
+    assertEffects(since: mark, ["cache only "])
+
+    XCTAssertTrue(player.undoRemove(removed))
+    assertChanges(of: player, since: before, [:])
+    XCTAssertEqual(events.values, [.changed, .changed])
+  }
+
+  func testClearWhileShufflingTakesTheRowsOutOfBothOrdersAndUndoRestoresBoth() async {
+    let stored = ["a", "b", "c", "d", "e"]
+    let player = await makePlayer(stored)
+    player.shuffleCurrentQueue()
+    player.arrangeCurrentRow(2)
+    let before = world.state(of: player)
+    let played = player.queue.map { $0.id ?? "" }
+
+    let removed = player.clearUpNext()
+    XCTAssertEqual(removed.map(\.song.id), Array(played[3...]))
+    let kept = stored.filter(played[...2].contains).joined(separator: ",")
+    assertFields(
+      of: player,
+      [
+        "queue.ids": played[...2].joined(separator: ","), "queue.index": "2",
+        "queue.shuffling": "true", "queue.stored": kept, "stored.queue": kept,
+      ])
+
+    XCTAssertTrue(player.undoRemove(removed.reversed()))
+    assertChanges(of: player, since: before, [:])
+  }
+
+  func testClearTakesTheSameRowsUnderEveryRepeatMode() async {
+    let player = await makePlayer(["a", "b", "c", "d"], at: 1)
+    for mode in [PlaybackMode.repeatAlbum, PlaybackMode.repeatOnce] {
+      player.setPlaybackMode(mode)
+      let before = world.state(of: player)
+      let removed = player.clearUpNext()
+      assertChanges(of: player, since: before, ["queue.ids": "a,b", "stored.queue": "a,b"])
+      XCTAssertTrue(player.undoRemove(removed))
+      assertChanges(of: player, since: before, [:])
+    }
+  }
+
+  func testUndoPutsNothingIntoAnotherQueue() async throws {
+    let player = await makePlayer(["a", "b", "c", "d"], at: 1)
+    let row = try XCTUnwrap(player.removeFromQueue(at: 3))
+    let cleared = player.clearUpNext()
+    XCTAssertEqual(cleared.map(\.song.id), ["c"])
+
+    player.replaceQueue(rows("x", "y"), at: 0)
+    let before = world.state(of: player)
+    XCTAssertFalse(player.undoRemove(cleared))
+    XCTAssertFalse(player.undoRemove([row]))
+    assertChanges(of: player, since: before, [:])
+  }
+
+  func testClearDoesNothingWithoutSongsUpNextOrForAStation() async {
+    let player = await makePlayer(["a", "b"], at: 1)
+    var before = world.state(of: player)
+    let events = events(of: player)
+    let mark = world.effects.count
+    XCTAssertTrue(player.clearUpNext().isEmpty)
+    assertChanges(of: player, since: before, [:])
+    XCTAssertEqual(events.values, [])
+    assertEffects(since: mark, [])
+
+    XCTAssertTrue(player.playRadioItem(radio: station))
+    before = world.state(of: player)
+    XCTAssertTrue(player.clearUpNext().isEmpty)
+    assertChanges(of: player, since: before, [:])
+  }
+
+  /// After a Clear the queue runs out at the song's end like any other,
+  /// and the rows cleared are not put into the continuation.
+  func testTheSongsEndAfterAClearBuildsTheContinuation() async {
+    world.keepPlaying = true
+    let player = await makePlayer(["a", "b", "c"])
+    player.arrangeShownAsPlaying()
+    let removed = player.clearUpNext()
+    XCTAssertEqual(removed.map(\.song.id), ["b", "c"])
+
+    player.nextSong()
+    assertFields(of: player, ["keep.building": "true", "queue.ids": "a"])
+    await world.wait(for: "mix")
+    world.mixes.removeFirst().resume(returning: mixed)
+    await world.wait(for: "activate")
+    assertFields(of: player, ["queue.ids": "x,y", "queue.index": "0"])
+
+    XCTAssertFalse(player.undoRemove(removed))
+    assertFields(of: player, ["queue.ids": "x,y", "stored.queue": "x,y"])
+  }
+
+  /// A build under way continues the last song, which nothing follows. Songs
+  /// queued meanwhile would play instead of the mix; cleared again, the
+  /// queue is the one the build began with and the mix plays.
+  func testAClearDuringTheBuildLeavesItToContinueTheSong() async {
+    let player = await makePlayerOnItsLastSong(withItem: false)
+    player.autoPlayOrStop()
+    await world.wait(for: "mix")
+    let before = world.state(of: player)
+    XCTAssertTrue(player.clearUpNext().isEmpty)
+    assertChanges(of: player, since: before, [:])
+
+    XCTAssertTrue(player.appendToQueue([.fixture("d")], context: "Album"))
+    XCTAssertEqual(player.clearUpNext().map(\.song.id), ["d"])
+    assertChanges(of: player, since: before, [:])
+    world.mixes.removeFirst().resume(returning: mixed)
+    await world.wait(for: "activate")
+    assertFields(of: player, ["keep.building": "false", "queue.ids": "x,y", "queue.index": "0"])
+  }
+
+  /// The menu of a queue row acts on that row where it is when the action
+  /// runs: Play Next moves it, Add to Queue does not queue its song again,
+  /// Remove from Up Next takes it out for an Undo. A row that left the
+  /// queue or plays by now is left alone.
+  func testAQueueRowsMenuActsOnTheRowWhereverTheQueueMovedIt() async throws {
+    let player = await makePlayer(["a", "b", "c", "d"])
+    let actions = MenuActions(
+      player: player, pins: PinStore(defaults: makeDefaults(), account: { nil }),
+      stars: StarStore(defaults: makeDefaults(), canSend: { false }, send: { _, _ in }))
+    let target = MenuTarget.queued(player.queue[2])
+    XCTAssertTrue(player.moveToNext(at: 3))
+    assertFields(of: player, ["queue.ids": "a,d,b,c"])
+
+    let moved = await actions.perform(.playNext, on: target)
+    XCTAssertEqual(moved, "Playing next")
+    assertFields(of: player, ["queue.ids": "a,c,d,b", "stored.queue": "a,c,d,b"])
+    let queuedAgain = await actions.perform(.addToQueue, on: target)
+    XCTAssertNil(queuedAgain)
+    assertFields(of: player, ["queue.ids": "a,c,d,b"])
+
+    XCTAssertTrue(player.moveToNext(at: 3))
+    let removed = try XCTUnwrap(actions.removeFromQueue(target))
+    XCTAssertEqual([removed.song.id, "\(removed.index)"], ["c", "2"])
+    assertFields(of: player, ["queue.ids": "a,b,d", "stored.queue": "a,b,d"])
+    XCTAssertTrue(player.undoRemove([removed]))
+    assertFields(of: player, ["queue.ids": "a,b,c,d"])
+
+    // Undo made a row of its own; the one the menu was opened on is gone.
+    let gone = await actions.perform(.playNext, on: target)
+    XCTAssertNil(gone)
+    XCTAssertNil(actions.removeFromQueue(target))
+    let playing = MenuTarget.queued(player.queue[0])
+    let current = await actions.perform(.playNext, on: playing)
+    XCTAssertNil(current)
+    XCTAssertNil(actions.removeFromQueue(playing))
+    XCTAssertNil(actions.removeFromQueue(.song(.fixture("b"), context: "", isFromPlaylist: false)))
+    assertFields(of: player, ["queue.ids": "a,b,c,d"])
+  }
+
   // MARK: The play count
 
   /// Ticks of a song that plays on, one a second, through `seconds`. A tick
@@ -2077,6 +2242,12 @@ extension PlayerViewModel {
   }
 
   fileprivate func arrangeShownAsPlaying() { isPlaying = true }
+
+  /// The row at `index` as the song in place, without starting it.
+  fileprivate func arrangeCurrentRow(_ index: Int) {
+    activeQueueIdx = index
+    persistActiveIndex()
+  }
   fileprivate func arrangeFailedSong() { isMediaFailed = true }
   fileprivate func arrangeFailures(_ count: Int) { consecutiveFailures = count }
   fileprivate func arrangeItemFromTheSongsStart() { attached?.streamOffset = 0 }

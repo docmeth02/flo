@@ -9,15 +9,23 @@ import Foundation
 /// shows at once and waits, across launches and offline spells, until the
 /// server takes it.
 @MainActor final class StarStore: ObservableObject {
-  static let shared = StarStore()
+  static let shared: StarStore = {
+    let store = StarStore()
+    store.loadCache()
+    return store
+  }()
 
-  /// Stars set here, waiting or taken by the server this session, by
-  /// id; any other item keeps the state it was listed with.
+  /// Stars set here, waiting or taken by the server this session, and the
+  /// songs of the cached Liked list, by id; any other item keeps the state
+  /// it was listed with.
   @Published private(set) var stars: [String: Bool] = [:]
 
   // Stars the server took this session; lists loaded before still carry the
-  // old state.
+  // old state. Until its first full list of liked songs, also the songs of
+  // the cached one.
   private var confirmed: [String: Bool] = [:]
+  // A full list of liked songs came this session; the cached one is older.
+  private var hasServerStars = false
   // Ids known to be songs: a full list of starred songs speaks for these
   // and for no album or artist. The songs of edits still waiting are kept
   // across launches with them.
@@ -105,10 +113,23 @@ import Foundation
   /// meanwhile; edits still waiting stay on top.
   func adoptServerStars(_ ids: [String], since: Int) {
     guard since == listRevision else { return }
+    hasServerStars = true
     let starred = Set(ids)
     songIds.formUnion(starred)
     for id in songIds.subtracting(starred) { confirmed[id] = false }
     for id in starred { confirmed[id] = true }
+    publish()
+  }
+
+  /// The liked songs as the last full list left them in the cache, read at
+  /// launch. A downloaded song and a queue row carry no like of their own,
+  /// so until the server's list comes, and offline, these are the liked
+  /// songs; a later full list unstars the ones it lacks. Older than the
+  /// server's list, than a lookup and than an edit it took this session.
+  func adoptCachedStars(_ ids: [String]) {
+    guard !hasServerStars else { return }
+    songIds.formUnion(ids)
+    for id in ids where confirmed[id] == nil { confirmed[id] = true }
     publish()
   }
 
@@ -149,6 +170,18 @@ import Foundation
     if merged != stars { stars = merged }
   }
 
+  private func loadCache() {
+    let generation = LibraryCacheManager.shared.generation
+    Task(priority: .utility) {
+      let songs = await LibraryCacheManager.read(qos: .utility) {
+        $0.load([Song].self, forKey: .starredSongs) ?? []
+      }
+      // A logout meanwhile: the previous account's list.
+      guard generation == LibraryCacheManager.shared.generation else { return }
+      adoptCachedStars(songs.map(\.playbackID))
+    }
+  }
+
   private func savePendingSongs() {
     defaults.set(Array(pendingSongs), forKey: UserDefaultsKeys.pendingStarSongs)
   }
@@ -169,6 +202,7 @@ import Foundation
     listRevision += 1
     confirmed = [:]
     songIds = []
+    hasServerStars = false
     publish()
   }
 }
