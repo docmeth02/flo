@@ -289,12 +289,7 @@ import Foundation
     }
     publishPending()
 
-    var before = environment.stored(id)
-    // The song an earlier update left for playback is no news.
-    if wasHeld, let playing = environment.playing(), !target.contains(playing) {
-      before.remove(playing)
-    }
-    let drift = Drift(server: target, here: before)
+    let drift = difference(server: target, here: environment.stored(id), wasHeld: wasHeld)
     RequestLog.shared.note(
       "playlist sync: \(playlist.name) new=\(drift.new) gone=\(drift.gone)")
     environment.queue(playlist, songs)
@@ -335,16 +330,19 @@ import Foundation
     guard status == .idle || status == .failed, let listed, !(isSmart && listed.isEmpty) else {
       return nil
     }
-    let server = listed.map(\.mediaFileId)
+    let drift = difference(
+      server: listed.map(\.mediaFileId), here: here, wasHeld: heldByPlayback[playlistId] != nil)
+    return drift.isEmpty ? nil : .differs(drift)
+  }
+
+  /// How a download (`here`) differs from the list. The song an update left
+  /// for playback (`wasHeld`) is no news: it goes by itself when it ends.
+  private func difference(server: [String], here: Set<String>, wasHeld: Bool) -> Drift {
     var here = here
-    // The song an update left for playback goes by itself when it ends.
-    if heldByPlayback[playlistId] != nil, let playing = environment.playing(),
-      !server.contains(playing)
-    {
+    if wasHeld, let playing = environment.playing(), !server.contains(playing) {
       here.remove(playing)
     }
-    let drift = Drift(server: server, here: here)
-    return drift.isEmpty ? nil : .differs(drift)
+    return Drift(server: server, here: here)
   }
 
   // MARK: - Settling
