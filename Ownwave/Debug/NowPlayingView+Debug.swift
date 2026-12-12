@@ -28,20 +28,47 @@
     }
   }
 
-  // FLO_DEBUG_UPNEXT_ACTION=clear runs Up Next's Clear, with its toast,
-  // four seconds after the list first shows, and logs the play order and the
-  // stored order before and after.
+  // FLO_DEBUG_UPNEXT_ACTION=clear runs Up Next's Clear, and
+  // next|remove|album|artist:<index> the row menu's Play Next, Remove from Up
+  // Next, Go to Album or Go to Artist on the row at that index of the play
+  // order, as their buttons do, four seconds after the list first shows. The
+  // play order and the stored order are logged before and after.
   extension UpNextList {
-    static func runDebugAction(scene: SceneModel, player: PlayerViewModel) async {
+    static func runDebugAction(
+      app: AppModel, scene: SceneModel, openRoute: EnvironmentAction<Route>
+    ) async {
       guard let value = ProcessInfo.processInfo.environment["FLO_DEBUG_UPNEXT_ACTION"],
         !DebugUpNextAction.hasRun
       else { return }
       DebugUpNextAction.hasRun = true
       try? await Task.sleep(for: .seconds(4))
+      let player = app.player
       player.logQueue("before \(value)")
-      switch value {
-      case "clear": scene.clearUpNext(of: player)
-      default: debugLog("up next action hook: unknown \(value)")
+      let action = value.prefix { $0 != ":" }
+      let index = value.split(separator: ":").dropFirst().first.flatMap { Int($0) }
+      let target = index.flatMap { player.queue.indices.contains($0) ? player.queue[$0] : nil }
+        .map(MenuTarget.queued)
+      let actions = MenuActions(player: player, pins: .shared, stars: .shared)
+      switch (action, target) {
+      case ("clear", _): scene.clearUpNext(of: player)
+      case ("next", let target?):
+        let text = await actions.perform(.playNext, on: target)
+        debugLog("up next action hook: says \(text ?? "nothing")")
+        if let text { scene.show(text) }
+      case ("remove", let target?):
+        let removed = actions.removeFromQueue(target)
+        debugLog("up next action hook: removed \(removed?.song.title ?? "nothing")")
+        scene.showUndo(of: removed.map { [$0] } ?? [], in: player, "Removed from Up Next")
+      case ("album", .song(let song, _, _, _)?):
+        let album = await app.albums.album(
+          id: song.albumId, name: song.albumName, artist: song.artist)
+        debugLog("up next action hook: opens album \(album.name)")
+        openRoute(.album(album))
+      case ("artist", let target?):
+        let artist = await target.artistToOpen()
+        debugLog("up next action hook: opens artist \(artist?.name ?? "none")")
+        if let artist { openRoute(.artist(artist)) }
+      default: debugLog("up next action hook: nothing for \(value)")
       }
       player.logQueue("after \(value)")
     }

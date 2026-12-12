@@ -36,7 +36,15 @@ struct ItemMenuItems: View {
     }
     if target.canQueue {
       button("Play Next", "text.line.first.and.arrowtriangle.forward", .playNext)
-      button("Add to Queue", "text.line.last.and.arrowtriangle.forward", .addToQueue)
+      // A row of Up Next is queued already.
+      if target.queueRow != nil {
+        Button("Remove from Up Next", systemImage: "minus.circle") {
+          let removed = actions.removeFromQueue(target)
+          scene.showUndo(of: removed.map { [$0] } ?? [], in: app.player, "Removed from Up Next")
+        }
+      } else {
+        button("Add to Queue", "text.line.last.and.arrowtriangle.forward", .addToQueue)
+      }
     }
     if target.canLike {
       let liked = actions.isLiked(target)

@@ -8,9 +8,10 @@ import SwiftUI
 import UIKit
 
 /// The song playing and the songs after it in play order, with drag handles
-/// to reorder them and a swipe to remove one with Undo. SwiftUI's List shows
-/// reorder handles only in edit mode, where swipe actions are off, so this is
-/// a UIKit list of SwiftUI rows. The playing song scrolls with the rows.
+/// to reorder them, a swipe to remove one with Undo and the item menu on a
+/// long press. SwiftUI's List shows reorder handles only in edit mode, where
+/// swipe actions are off, so this is a UIKit list of SwiftUI rows. The
+/// playing song scrolls with the rows.
 struct UpNextList: View {
   enum Mode: Equatable {
     /// Now Playing's second page, under a header that returns to the player,
@@ -34,19 +35,22 @@ struct UpNextList: View {
   /// a pull down at the top. Nil where the player shows beside the list.
   let close: (() -> Void)?
 
+  @EnvironmentObject private var app: AppModel
   @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var player: PlayerViewModel
+  @EnvironmentObject private var pins: PinStore
   @Environment(\.palette) private var palette
   @Environment(\.colorScheme) private var scheme
+  @Environment(\.openRoute) private var openRoute
 
   var body: some View {
     QueueCollection(
       upNext: Array(player.upNext), tint: tint, mode: mode,
-      palette: palette, scheme: scheme, insets: insets, scene: scene,
-      player: player, close: close
+      palette: palette, scheme: scheme, insets: insets, app: app, scene: scene, pins: pins,
+      openRoute: openRoute, player: player, close: close
     )
     #if DEBUG
-      .task { await Self.runDebugAction(scene: scene, player: player) }
+      .task { await Self.runDebugAction(app: app, scene: scene, openRoute: openRoute) }
     #endif
   }
 }
@@ -60,7 +64,12 @@ private struct QueueCollection: UIViewRepresentable {
   let palette: Palette
   let scheme: ColorScheme
   let insets: EdgeInsets
+  // The item menu on a row needs these: a hosted row gets nothing from the
+  // list's environment.
+  let app: AppModel
   let scene: SceneModel
+  let pins: PinStore
+  let openRoute: EnvironmentAction<Route>
   let player: PlayerViewModel
   let close: (() -> Void)?
 
@@ -191,11 +200,19 @@ private struct QueueCollection: UIViewRepresentable {
       let song = UICollectionView.CellRegistration<UICollectionViewListCell, NSManagedObjectID> {
         [weak self] cell, _, id in
         guard let self, let entry = entries[id] else { return }
+        let list = list
         let palette = list.palette
         let isPanel = list.mode.isPanel
         cell.contentConfiguration = UIHostingConfiguration {
           UpNextRow(entry: entry, remove: { [weak self] in _ = self?.remove(id) })
+            // The menu acts on the row it was opened on, wherever the queue
+            // moved it meanwhile.
+            .itemMenu(.queued(entry))
             .environment(\.palette, palette)
+            .environmentObject(list.app)
+            .environmentObject(list.scene)
+            .environmentObject(list.pins)
+            .environment(\.openRoute, list.openRoute)
         }
         .margins(.horizontal, UpNextRow.margin)
         .margins(.vertical, 10)
