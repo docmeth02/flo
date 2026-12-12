@@ -58,25 +58,19 @@ struct WatchContentView: View {
   /// Signs in with the credentials the iPhone sent; only this attempt's
   /// outcome goes back to the phone.
   private func runPhoneSignIn(_ request: Link.SignIn) {
-    // Signed in meanwhile: the watch keeps its login, and its state tells
-    // the phone; signed in to another account, the phone hears why, as it
-    // would have at once. A login the Keychain would not read is kept too,
-    // and has no account to name.
-    guard !authViewModel.isLoggedIn else {
-      guard let key = AuthService.shared.accountKey else {
-        return phone.signInFinished(
-          error: "The watch cannot read its login right now. Try again later.")
-      }
-      guard key != request.accountKey else { return phone.signInFinished(error: nil) }
-      let account = PhoneLinkReceiver.signedInAccount()
-      return phone.signInFinished(
-        error: Link.otherAccountMessage(user: account?.user ?? "", host: account?.host ?? ""))
+    let answer = Link.signInAnswer(
+      to: request, isLoggedIn: authViewModel.isLoggedIn,
+      accountKey: AuthService.shared.accountKey, account: PhoneLinkReceiver.signedInAccount())
+    switch answer {
+    case .finished(let error):
+      phone.signInFinished(error: error)
+    case .signIn:
+      authViewModel.serverUrl = request.server
+      authViewModel.username = request.user
+      authViewModel.password = request.password
+      runsPhoneSignIn = true
+      authViewModel.login()
     }
-    authViewModel.serverUrl = request.server
-    authViewModel.username = request.user
-    authViewModel.password = request.password
-    runsPhoneSignIn = true
-    authViewModel.login()
   }
 
   /// Plays what Siri, Shortcuts or the Action Button asked for. Logged out,
@@ -141,10 +135,10 @@ struct WatchContentView: View {
         self.leftAt = nil
         let leftTheApp = self.leftTheApp
         self.leftTheApp = false
-        // The player page shown as it is stays, or its backdrops re-decode;
-        // back from another app, a queue pushed on top of it gives way.
-        if playerViewModel.isPlaying, Date().timeIntervalSince(leftAt) > 8,
-          selectedTab != .nowPlaying || (leftTheApp && queueShown)
+        if PlayerViewModel.returnsToPlayer(
+          isPlaying: playerViewModel.isPlaying, away: Date().timeIntervalSince(leftAt),
+          onPlayerPage: selectedTab == .nowPlaying, leftTheApp: leftTheApp,
+          queueShown: queueShown)
         {
           showPlayer()
         }

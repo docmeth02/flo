@@ -301,4 +301,32 @@ final class PlaybackRulesTests: XCTestCase {
       XCTAssertEqual(TranscodingSettings.offeredBitRate(rate), rate)
     }
   }
+
+  /// Back on the watch after more than a glance away, music playing shows
+  /// the player: from anywhere but the player page itself, which stays as
+  /// it is unless a queue was pushed over it and the app was left.
+  func testComingBackWhileMusicPlaysShowsThePlayer() {
+    func returns(
+      isPlaying: Bool = true, away: TimeInterval = 9, onPlayerPage: Bool = false,
+      leftTheApp: Bool = false, queueShown: Bool = false
+    ) -> Bool {
+      PlayerViewModel.returnsToPlayer(
+        isPlaying: isPlaying, away: away, onPlayerPage: onPlayerPage, leftTheApp: leftTheApp,
+        queueShown: queueShown)
+    }
+    XCTAssertTrue(returns())
+    XCTAssertTrue(returns(leftTheApp: true))
+    XCTAssertFalse(returns(isPlaying: false))
+    XCTAssertFalse(returns(away: 8))
+    XCTAssertFalse(returns(away: 2, leftTheApp: true))
+    // The player page: only a queue over it, after another app, gives way.
+    XCTAssertFalse(returns(onPlayerPage: true))
+    XCTAssertFalse(returns(onPlayerPage: true, leftTheApp: true))
+    XCTAssertFalse(returns(onPlayerPage: true, queueShown: true))
+    XCTAssertTrue(returns(onPlayerPage: true, leftTheApp: true, queueShown: true))
+    XCTAssertFalse(
+      returns(isPlaying: false, onPlayerPage: true, leftTheApp: true, queueShown: true))
+    // Browsing with the queue's flag left set is still not the player page.
+    XCTAssertTrue(returns(queueShown: true))
+  }
 }

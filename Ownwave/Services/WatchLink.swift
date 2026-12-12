@@ -210,11 +210,7 @@ import WatchConnectivity
         sends.removeAll { $0.id == album.id }
         return app.show("Could not send \(album.name)")
       }
-      // A partly arrived album may go again; the songs already there are
-      // simply replaced.
-      if let there = watch.collections.first(where: { $0.id == album.id }),
-        there.songs >= songs.count
-      {
+      if watch.holds(album.id, songs: songs.count) {
         sends.removeAll { $0.id == album.id }
         return app.show("Already on the watch")
       }
@@ -250,12 +246,15 @@ import WatchConnectivity
       guard transfer !== finished, let info = Self.info(of: transfer) else { return false }
       return info.collectionId == collectionId && info.kind == .song
     }
-    guard downloading + transferring.count > 0 else {
+    guard
+      let progress = Link.sendProgress(
+        songs: songs, downloading: downloading,
+        unsent: transferring.map { 1 - $0.progress.fractionCompleted })
+    else {
       sends.remove(at: index)
       return
     }
-    let unsent = transferring.reduce(0) { $0 + 1 - $1.progress.fractionCompleted }
-    sends[index].progress = (Double(2 * songs - 2 * downloading) - unsent) / Double(2 * songs)
+    sends[index].progress = progress
   }
 
   /// Ends a send that cannot finish, with what is on the way.

@@ -134,11 +134,11 @@ class AlbumViewModel: ObservableObject {
   }
 
   /// `local`, then as the server's list what `merge` makes of it with the
-  /// server's answer. The request runs to its end when the screen leaves, so a playlist's
-  /// download positions are still written. Without the server the
-  /// downloaded songs stay; with none of those and the server last known to
-  /// be away, it is probed first and asked only if it answers, since the
-  /// request would otherwise wait out its timeout.
+  /// server's answer. The request runs to its end when the screen leaves,
+  /// so a playlist's download positions are still written. Without the
+  /// server the downloaded songs stay; with none of those and the server
+  /// last known to be away, it is probed first and asked only if it
+  /// answers, since the request would otherwise wait out its timeout.
   private static func downloadedThenServer(
     _ local: [Song], merge: @escaping @MainActor ([Song]) async throws -> [Song]
   ) -> AsyncStream<CollectionSongs.List> {
@@ -279,6 +279,12 @@ class AlbumViewModel: ObservableObject {
   /// whole playlist.
   static let replaceMargin = 500
 
+  /// The rows a Save takes out before it adds the draft: every song known
+  /// or drafted, whichever is more, and the margin.
+  static func rowsToRemove(known: Int, draft: Int) -> Int {
+    max(known, draft) + replaceMargin
+  }
+
   /// Runs `change` after the playlist write before it, so a Save never lands
   /// between another's request and its refresh. A logout while it waited
   /// ends it: the playlist is the previous account's. `change` gets the
@@ -361,8 +367,9 @@ class AlbumViewModel: ObservableObject {
     try await write { session in
       try await LibraryAPI.changePlaylist(
         id: playlist.id, name: name,
-        replacing: songs.map { max(self.knownCount(of: playlist), $0.count) + Self.replaceMargin }
-          ?? 0,
+        replacing: songs.map {
+          Self.rowsToRemove(known: self.knownCount(of: playlist), draft: $0.count)
+        } ?? 0,
         adding: songs?.map(\.playbackID) ?? [])
       var saved = self.current(playlist)
       saved.name = name

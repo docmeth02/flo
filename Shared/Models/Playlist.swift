@@ -104,11 +104,59 @@ extension Playlist {
 
   var isOwned: Bool { isOwned(by: AuthService.shared.signedInUserId) }
 
-  /// Whether its rules can be changed here: its owner's, understood by the
-  /// editor, and not a file's that the server reads again.
-  var hasEditableRules: Bool { isOwned && !isImported && rules?.tree != nil }
+  /// Whether `userId` can change its rules here: its owner's, understood by
+  /// the editor, and not a file's that the server reads again.
+  func hasEditableRules(by userId: String?) -> Bool {
+    isOwned(by: userId) && !isImported && rules?.tree != nil
+  }
 
-  /// Whether its songs can be picked here: its owner's playlist of picked
-  /// songs, not a file's.
-  var hasEditableSongs: Bool { isOwned && !isImported && !isSmart }
+  var hasEditableRules: Bool { hasEditableRules(by: AuthService.shared.signedInUserId) }
+
+  /// Whether `userId` can pick its songs here: its owner's playlist of
+  /// picked songs, not a file's.
+  func hasEditableSongs(by userId: String?) -> Bool {
+    isOwned(by: userId) && !isImported && !isSmart
+  }
+
+  var hasEditableSongs: Bool { hasEditableSongs(by: AuthService.shared.signedInUserId) }
+}
+
+/// What adding songs to a playlist that holds some of them already asks:
+/// whether to add a song again, or of several only the new ones or all.
+struct DuplicateQuestion {
+  struct Choice {
+    let label: String
+    let songs: [Song]
+  }
+
+  let title: String
+  let message: String
+  let choices: [Choice]
+
+  /// Nil when the playlist holds none of `songs`: songs that only repeat
+  /// among themselves, as a queue's can, go in as they are, and so do they
+  /// among the new ones offered here. `name` is the playlist's; a draft may
+  /// have none yet.
+  init?(adding songs: [Song], to held: [Song], named name: String? = nil) {
+    let heldIds = Set(held.map(\.playbackID))
+    let new = songs.filter { !heldIds.contains($0.playbackID) }
+    let present = songs.count - new.count
+    guard present > 0 else { return nil }
+    title = name.map { "Already in “\($0)”" } ?? "Already in this playlist"
+    if songs.count == 1, let song = songs.first {
+      message = "“\(song.title)” is already in this playlist."
+      choices = [Choice(label: "Add Anyway", songs: songs)]
+    } else if new.isEmpty {
+      message = "All \(songs.count) songs are already in this playlist."
+      choices = [Choice(label: "Add All \(songs.count)", songs: songs)]
+    } else {
+      message =
+        "\(present) of these \(songs.count) songs \(present == 1 ? "is" : "are") already in "
+        + "this playlist."
+      choices = [
+        Choice(label: "Add \(counted(new.count, "New Song"))", songs: new),
+        Choice(label: "Add All \(songs.count)", songs: songs),
+      ]
+    }
+  }
 }

@@ -1191,6 +1191,17 @@ class PlayerViewModel: ObservableObject {
           != nil)
   }
 
+  /// Whether coming back to the watch app shows the player, like the system
+  /// Now Playing app: while music plays and after more than a short glance
+  /// `away`. The player page shown as it is stays, or its backdrops
+  /// re-decode; back from another app, a queue pushed on top of it gives
+  /// way.
+  static func returnsToPlayer(
+    isPlaying: Bool, away: TimeInterval, onPlayerPage: Bool, leftTheApp: Bool, queueShown: Bool
+  ) -> Bool {
+    isPlaying && away > 8 && (!onPlayerPage || (leftTheApp && queueShown))
+  }
+
   /// The entry `leaveSong` plays: the first after `active` that is another
   /// song, around the queue only under repeat all (repeat one would play the
   /// song again, so it leaves as without repeat); nil when there is none.

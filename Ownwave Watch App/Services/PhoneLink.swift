@@ -214,9 +214,8 @@ import WatchKit
   }
 
   private func recountIncoming() {
-    incoming = sending.reduce(into: [:]) { left, album in
-      let here = DownloadStore.storedMediaFileIds(collectionId: album.key).count
-      if album.value > here { left[album.key] = album.value - here }
+    incoming = Link.incoming(sending: sending) {
+      DownloadStore.storedMediaFileIds(collectionId: $0).count
     }
   }
 

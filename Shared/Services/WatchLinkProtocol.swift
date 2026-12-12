@@ -92,6 +92,53 @@ enum Link {
     return "\(peer.title) is signed in as \(user) on \(host). Log out there first."
   }
 
+  /// What a watch does with the phone's sign-in request when it gets to it.
+  enum SignInAnswer: Equatable {
+    /// Signed out, it signs in with what the phone sent.
+    case signIn
+    /// It keeps its login; `error` is what the phone hears, nil when the
+    /// login is the phone's account.
+    case finished(error: String?)
+  }
+
+  /// Signed in meanwhile, the watch keeps its login, and its state tells the
+  /// phone; signed in to another account, the phone hears why, as it would
+  /// have at once. A login the Keychain would not read is kept too, and has
+  /// no account to name. `account` is asked only for another account's name.
+  static func signInAnswer(
+    to request: SignIn, isLoggedIn: Bool, accountKey: String?,
+    account: @autoclosure () -> WatchState.Account?
+  ) -> SignInAnswer {
+    guard isLoggedIn else { return .signIn }
+    guard let accountKey else {
+      return .finished(error: "The watch cannot read its login right now. Try again later.")
+    }
+    guard accountKey != request.accountKey else { return .finished(error: nil) }
+    let account = account()
+    return .finished(
+      error: otherAccountMessage(user: account?.user ?? "", host: account?.host ?? ""))
+  }
+
+  /// A send's progress, 0 to 1: each of its `songs` counts once downloaded
+  /// and once transferred, by the bytes sent. `downloading` songs are still
+  /// to come from the server and `unsent` holds, for each song handed to the
+  /// system, the share not yet transferred. Nil when nothing downloads or
+  /// transfers any more: the send is over.
+  static func sendProgress(songs: Int, downloading: Int, unsent: [Double]) -> Double? {
+    guard downloading + unsent.count > 0 else { return nil }
+    return (Double(2 * songs - 2 * downloading) - unsent.reduce(0, +)) / Double(2 * songs)
+  }
+
+  /// The songs the watch still expects from the phone, per collection: what
+  /// the phone is `sending` less the songs `here`, the files a collection
+  /// has on the watch. A collection with all its songs drops out.
+  static func incoming(sending: [String: Int], here: (String) -> Int) -> [String: Int] {
+    sending.reduce(into: [:]) { left, album in
+      let here = here(album.key)
+      if album.value > here { left[album.key] = album.value - here }
+    }
+  }
+
   /// What the sender of a handoff says when the other device did not take
   /// over; nil for an answer that took it.
   static func handoffMessage(_ reply: Reply?, peer: Peer) -> String? {
@@ -159,6 +206,13 @@ enum Link {
     var freeBytes: Int64 = 0
     /// The watch takes and sends handoffs; nil from a watch before build 51.
     var handoff: Bool? = nil
+
+    /// Whether the collection is on the watch with at least `songs` songs.
+    /// A partly arrived album is not: it may be sent again, and the songs
+    /// already there are simply replaced.
+    func holds(_ collectionId: String, songs: Int) -> Bool {
+      collections.first { $0.id == collectionId }.map { $0.songs >= songs } ?? false
+    }
   }
 
   /// The metadata of a file sent to the watch.

@@ -67,6 +67,79 @@ final class SmartRulesTests: XCTestCase {
     XCTAssertEqual(tree.match.depth, 3)
   }
 
+  /// Removing a group's last rule removes the group, and the group over it
+  /// when that held nothing else: an empty one could not be saved.
+  func testAGroupGoesWithItsLastRule() {
+    let last = Rule(.genre, .is, .text("Metal"))
+    let kept = Rule(.artist, .is, .text("A"))
+    let inner = Group(matchesAll: true, [.rule(last)])
+    let middle = Group(matchesAll: false, [.group(inner)])
+    var tree = SmartRules.Tree(match: Group([.rule(kept), .group(middle)]))
+    XCTAssertEqual(tree.match.depth, 3)
+    tree.remove(last.id)
+    XCTAssertEqual(tree.match, Group([.rule(kept)]))
+
+    // A rule beside others leaves its group in place.
+    let other = Rule(.year, .is, .number(1999))
+    let pair = Group(matchesAll: false, [.rule(last), .rule(other)])
+    tree = SmartRules.Tree(match: Group([.rule(kept), .group(pair)]))
+    tree.remove(last.id)
+    XCTAssertEqual(
+      tree.match, Group([.rule(kept), .group(Group(matchesAll: false, [.rule(other)]))]))
+    // A nested group goes as a whole, and an id nothing has changes nothing.
+    tree.remove(pair.id)
+    tree.remove(UUID())
+    XCTAssertEqual(tree.match, Group([.rule(kept)]))
+    // The outermost group stays, also without rules.
+    tree.remove(kept.id)
+    XCTAssertEqual(tree.match, Group())
+  }
+
+  /// A rule or group is found by its id at any depth and changed in place.
+  func testEditsReachTheThirdLayer() {
+    let deep = Rule(.playCount, .is, .number(0))
+    let inner = Group(matchesAll: true, [.rule(deep)])
+    let middle = Group(matchesAll: false, [.rule(Rule(.artist, .is, .text("A"))), .group(inner)])
+    var tree = SmartRules.Tree(match: Group([.group(middle)]))
+    XCTAssertEqual(tree.rule(deep.id), deep)
+    XCTAssertNil(tree.rule(inner.id))
+
+    tree.editRule(deep.id) { $0.value = .number(3) }
+    XCTAssertEqual(tree.rule(deep.id)?.value, .number(3))
+    tree.editGroup(inner.id) {
+      $0.matchesAll = false
+      $0.nodes.append(.rule(Rule(.year, .is, .number(2001))))
+    }
+    let expected = Group(
+      matchesAll: false,
+      [.rule(Rule(.playCount, .is, .number(3))), .rule(Rule(.year, .is, .number(2001)))])
+    XCTAssertEqual(
+      tree.match,
+      Group([
+        .group(
+          Group(matchesAll: false, [.rule(Rule(.artist, .is, .text("A"))), .group(expected)]))
+      ]))
+    // A rule's id is no group's, and the other way round.
+    let before = tree
+    tree.editGroup(deep.id) { $0.nodes = [] }
+    tree.editRule(inner.id) { $0.value = .number(9) }
+    XCTAssertEqual(tree, before)
+  }
+
+  /// The outermost group is edited by its id like any other.
+  func testTheOutermostGroupIsEditedByItsId() {
+    var tree = SmartRules.Tree(startingWith: Rule(.artist, .is, .text("A")))
+    tree.editGroup(tree.match.id) {
+      $0.matchesAll = false
+      $0.nodes.append(.rule(Rule(.genre, .is, .text("Metal"))))
+    }
+    XCTAssertEqual(
+      tree.match,
+      Group(
+        matchesAll: false,
+        [.rule(Rule(.artist, .is, .text("A"))), .rule(Rule(.genre, .is, .text("Metal")))]))
+  }
+
   /// Every rule the editor can build reads back as itself after a save: one
   /// the reader refused would show its playlist as made in another app.
   func testEveryEditorRuleReadsBackAsItself() throws {

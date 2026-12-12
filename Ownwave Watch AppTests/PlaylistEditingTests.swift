@@ -242,4 +242,86 @@ final class PlaylistEditingTests: XCTestCase {
     XCTAssertFalse(loader.isUnavailable)
     server.finish()
   }
+
+  /// One song the playlist holds already is asked about by its name, and
+  /// goes in again only on Add Anyway.
+  func testASongAlreadyInThePlaylistIsAskedAbout() throws {
+    let held = [Song.fixture("a"), Song.fixture("b")]
+    XCTAssertNil(DuplicateQuestion(adding: [Song.fixture("c")], to: held))
+    let question = try XCTUnwrap(
+      DuplicateQuestion(adding: [Song.fixture("a", title: "Alpha")], to: held, named: "Mix"))
+    XCTAssertEqual(question.title, "Already in “Mix”")
+    XCTAssertEqual(question.message, "“Alpha” is already in this playlist.")
+    XCTAssertEqual(question.choices.map(\.label), ["Add Anyway"])
+    XCTAssertEqual(question.choices[0].songs.map(\.id), ["a"])
+  }
+
+  /// Songs that are all in the playlist can only go in again as a whole.
+  func testSongsAllInThePlaylistGoInAgainOrNotAtAll() throws {
+    let held = [Song.fixture("a"), Song.fixture("b"), Song.fixture("c")]
+    let question = try XCTUnwrap(
+      DuplicateQuestion(adding: [Song.fixture("b"), Song.fixture("a")], to: held))
+    XCTAssertEqual(question.title, "Already in this playlist")
+    XCTAssertEqual(question.message, "All 2 songs are already in this playlist.")
+    XCTAssertEqual(question.choices.map(\.label), ["Add All 2"])
+    XCTAssertEqual(question.choices[0].songs.map(\.id), ["b", "a"])
+  }
+
+  /// Of songs partly in the playlist the new ones can go in alone, in their
+  /// order and as often as they were picked: a song that only repeats among
+  /// the new ones is no duplicate of the playlist's.
+  func testSomeSongsInThePlaylistOfferTheNewOnesAlone() throws {
+    let held = [Song.fixture("a")]
+    let adding = ["n", "a", "m", "n"].map { Song.fixture($0) }
+    let question = try XCTUnwrap(DuplicateQuestion(adding: adding, to: held))
+    XCTAssertEqual(question.message, "1 of these 4 songs is already in this playlist.")
+    XCTAssertEqual(question.choices.map(\.label), ["Add 3 New Songs", "Add All 4"])
+    XCTAssertEqual(question.choices[0].songs.map(\.id), ["n", "m", "n"])
+    XCTAssertEqual(question.choices[1].songs.map(\.id), ["n", "a", "m", "n"])
+    // A song the playlist knows by its media file is the same song.
+    XCTAssertNotNil(
+      DuplicateQuestion(
+        adding: [Song.fixture("x", mediaFileId: "m1")],
+        to: [Song.fixture("y", mediaFileId: "m1")]))
+    XCTAssertNil(DuplicateQuestion(adding: [Song.fixture("n"), Song.fixture("n")], to: held))
+  }
+
+  /// A Save takes out every row the playlist may hold, also songs added
+  /// elsewhere since it was read: the songs known or drafted, whichever is
+  /// more, and the margin.
+  func testASaveRemovesMoreRowsThanThePlaylistHolds() {
+    XCTAssertEqual(AlbumViewModel.rowsToRemove(known: 12, draft: 3), 512)
+    XCTAssertEqual(AlbumViewModel.rowsToRemove(known: 3, draft: 12), 512)
+    XCTAssertEqual(AlbumViewModel.rowsToRemove(known: 0, draft: 0), AlbumViewModel.replaceMargin)
+  }
+
+  /// Only its owner edits a playlist here, and none that a file brings: the
+  /// songs of one of picked songs, the rules of a smart one the editor
+  /// understands.
+  func testOnlyTheOwnerEditsAPlaylistThatIsNoFile() throws {
+    var picked = Playlist(id: "p", name: "Picked")
+    picked.ownerId = "u1"
+    XCTAssertTrue(picked.hasEditableSongs(by: "u1"))
+    XCTAssertFalse(picked.hasEditableRules(by: "u1"))
+    XCTAssertFalse(picked.hasEditableSongs(by: "u2"))
+    XCTAssertFalse(picked.hasEditableSongs(by: nil))
+
+    let rules = SmartRules(
+      SmartRules.Tree(startingWith: SmartRules.Rule(.artist, .is, .text("A"))))
+    var smart = picked
+    smart.rules = rules
+    XCTAssertTrue(smart.hasEditableRules(by: "u1"))
+    XCTAssertFalse(smart.hasEditableSongs(by: "u1"))
+    XCTAssertFalse(smart.hasEditableRules(by: "u2"))
+    // Rules made in another app are kept, not edited.
+    smart.rules = try JSONDecoder().decode(
+      SmartRules.self, from: Data(#"{"all": [{"gt": {"bpm": 1}}]}"#.utf8))
+    XCTAssertFalse(smart.hasEditableRules(by: "u1"))
+
+    picked.isImported = true
+    XCTAssertFalse(picked.hasEditableSongs(by: "u1"))
+    smart.rules = rules
+    smart.isImported = true
+    XCTAssertFalse(smart.hasEditableRules(by: "u1"))
+  }
 }
