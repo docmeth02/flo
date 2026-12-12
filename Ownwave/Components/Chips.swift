@@ -9,7 +9,9 @@ import SwiftUI
 /// one filled in the text color, the others on the platter. They scroll
 /// sideways to the screen's edges and keep the chosen one in view.
 struct ChipBar<Value: Hashable>: View {
-  let options: [(value: Value, label: String, systemImage: String?)]
+  /// A chip's value, its label, and a glyph before the label in its own
+  /// colour, as Liked's red heart.
+  let options: [(value: Value, label: String, glyph: (systemImage: String, color: Color)?)]
   @Binding var selection: Value
 
   @Environment(\.palette) private var palette
@@ -30,16 +32,18 @@ struct ChipBar<Value: Hashable>: View {
     }
   }
 
-  private func chip(_ option: (value: Value, label: String, systemImage: String?)) -> some View {
+  private func chip(
+    _ option: (value: Value, label: String, glyph: (systemImage: String, color: Color)?)
+  ) -> some View {
     let isOn = option.value == selection
     return Button {
       selection = option.value
     } label: {
       HStack(spacing: 5) {
-        if let systemImage = option.systemImage {
-          Image(systemName: systemImage)
+        if let glyph = option.glyph {
+          Image(systemName: glyph.systemImage)
             .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(isOn ? palette.background : Color.liked)
+            .foregroundStyle(isOn ? palette.background : glyph.color)
         }
         Text(option.label)
       }

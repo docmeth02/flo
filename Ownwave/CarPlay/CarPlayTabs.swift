@@ -555,12 +555,11 @@ extension CarPlayController {
     }
     // A downloaded playlist without its cover file asks for the playlist's
     // cover, not an album's: the listed playlist's, else the server's mosaic.
-    let playlistArt = Dictionary(
-      albums.playlists.map { ($0.id, $0.artId) }, uniquingKeysWith: { first, _ in first })
     images.loadCovers(
       zip(downloaded, albumRows).map { album, row in
         let mosaic = album.isPlaylist ? Playlist.mosaicId(for: album.id) : nil
-        return .row(row, albumId: album.id, artId: playlistArt[album.id] ?? mosaic)
+        return .row(
+          row, albumId: album.id, artId: albums.playlist(ofDownload: album)?.artId ?? mosaic)
       }, size: size)
     rows += albumRows
     return rows.isEmpty ? [] : [CPListSection(items: rows)]
@@ -569,7 +568,7 @@ extension CarPlayController {
   private static func downloadingText(_ collectionId: String) -> String {
     guard case .downloading(let percent) = DownloadSession.shared.status(collectionId: collectionId)
     else { return "Downloading" }
-    return "Downloading · \(percent)%"
+    return .downloading(percent: percent)
   }
 
   // MARK: - Pushed screens
@@ -577,7 +576,7 @@ extension CarPlayController {
   /// A downloaded playlist the library knows opens as that playlist, as on
   /// the phone, so it follows its edits.
   func openAlbum(_ album: Album) {
-    if album.isPlaylist, let playlist = albums.playlists.first(where: { $0.id == album.id }) {
+    if let playlist = albums.playlist(ofDownload: album) {
       return openPlaylist(playlist)
     }
     push(SongListScreen.album(album, controller: self))

@@ -23,7 +23,7 @@ struct PlaylistView: View {
 
   /// As the server lists it now, so a rename or a rules edit shows here.
   private var current: Playlist {
-    albumViewModel.playlists.first { $0.id == playlist.id } ?? playlist
+    albumViewModel.current(playlist)
   }
 
   /// The playlist with the songs shown, for downloading and the menu.

@@ -76,7 +76,9 @@ struct LibraryView: View {
         }
         if !isSection || barPlacement != .sidebar {
           ChipBar(
-            options: LibraryChip.allCases.map { ($0, $0.title, $0 == .liked ? "heart.fill" : nil) },
+            options: LibraryChip.allCases.map {
+              ($0, $0.title, $0 == .liked ? ("heart.fill", Color.liked) : nil)
+            },
             selection: $chip)
         }
         content
@@ -315,11 +317,9 @@ struct LibraryView: View {
           }
           .buttonStyle(.plain)
         }
-        let playlists = Dictionary(
-          albumViewModel.playlists.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         ForEach(Array(albums.enumerated()), id: \.element.id) { index, album in
           DownloadRow(
-            album: album, playlist: album.isPlaylist ? playlists[album.id] : nil,
+            album: album, playlist: albumViewModel.playlist(ofDownload: album),
             songCount: songCounts[album.id, default: 0]
           )
           .platterRow(cachedRows + index)
@@ -446,7 +446,7 @@ private struct DownloadRow: View {
       case .failed:
         Text("Failed · tap to retry or remove").foregroundStyle(Color.destructive)
       case .downloading(let percent):
-        Text("Downloading · \(percent)%")
+        Text(String.downloading(percent: percent))
       case .idle:
         Text(counted(songCount, "song"))
       }

@@ -38,6 +38,7 @@ struct SongPicker: View {
     let songs: [Song]?
   }
 
+  /// The songs the draft holds, by id: made once for all rows of a search.
   private var held: Set<String> { Set(draft.map(\.song.playbackID)) }
 
   var body: some View {
@@ -102,7 +103,8 @@ struct SongPicker: View {
       if !found.songs.isEmpty {
         EditorSection("Songs") {
           Platter {
-            ForEach(found.songs) { songRow($0) }
+            let held = held
+            ForEach(found.songs) { songRow($0, isHeld: held.contains($0.playbackID)) }
           }
         }
       }
@@ -127,8 +129,7 @@ struct SongPicker: View {
       .padding(.vertical, 24)
   }
 
-  private func songRow(_ song: Song) -> some View {
-    let isHeld = held.contains(song.playbackID)
+  private func songRow(_ song: Song, isHeld: Bool) -> some View {
     // The album tells two versions of one title apart.
     let subtitle = [song.artist, song.albumName].filter { !$0.isEmpty }.joined(separator: " · ")
     return Button {
