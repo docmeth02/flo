@@ -13,18 +13,29 @@ extension PlayerViewModel {
   /// starts under five seconds do not.
   func logSkipIfAbandoned() {
     guard let song = self.nowPlaying, !self.isLiveRadio else { return }
-    guard !self.hasQualified else { return }
-
-    let restartsSameTrack =
-      self.playbackMode == PlaybackMode.repeatOnce
-      || (self.queue.count == 1 && self.playbackMode != PlaybackMode.defaultPlayback)
-    guard !restartsSameTrack else { return }
-
-    guard self.totalDuration.isFinite, self.totalDuration > 0,
-      self.secondsListened >= 5, self.progress < 0.3
+    guard
+      Self.isAbandoned(
+        listened: secondsListened, duration: totalDuration, progress: progress,
+        mode: playbackMode, queueCount: queue.count, qualified: hasQualified)
     else { return }
 
     environment.recordSkip(song, song.playbackOrigin, self.secondsListened)
+  }
+
+  /// Whether leaving the song now is an early skip (see
+  /// `logSkipIfAbandoned`).
+  static func isAbandoned(
+    listened: Double, duration: Double, progress: Double, mode: String, queueCount: Int,
+    qualified: Bool
+  ) -> Bool {
+    guard !qualified else { return false }
+
+    let restartsSameTrack =
+      mode == PlaybackMode.repeatOnce
+      || (queueCount == 1 && mode != PlaybackMode.defaultPlayback)
+    guard !restartsSameTrack else { return false }
+
+    return duration.isFinite && duration > 0 && listened >= 5 && progress < 0.3
   }
 
   /// Something the user started, a logout or a long break ends the session.
@@ -70,9 +81,37 @@ extension PlayerViewModel {
   /// without one, or whose item had not arrived). A song with an item of its
   /// own put in place since is not the one the build follows.
   var isContinuingCurrentSong: Bool {
-    guard isAutoContinuing else { return false }
-    guard let item = playerItem else { return continuationAfter == nil }
-    return item === continuationAfter
+    Self.continues(building: isAutoContinuing, item: playerItem, after: continuationAfter)
+  }
+
+  /// `item` is the one in the player and `after` the one the build began
+  /// on, each nil for none.
+  static func continues<Item: AnyObject>(building: Bool, item: Item?, after: Item?) -> Bool {
+    guard building else { return false }
+    guard let item else { return after == nil }
+    return item === after
+  }
+
+  /// How a Keep Playing build ends.
+  enum ContinuationEnd: Equatable {
+    /// The user started or paused something meanwhile; the mix is left.
+    case drop
+    /// Songs were queued meanwhile and play instead of the mix.
+    case next
+    /// Nothing follows: Keep Playing was turned off, or no mix came.
+    case stop
+    case play
+  }
+
+  /// The ordered queue contents are compared too (`sameQueue`), so a new
+  /// queue that happens to start on the same song is not overwritten.
+  static func continuation(
+    sameSong: Bool, sameStart: Bool, sameQueue: Bool, keepPlaying: Bool, hasNext: Bool,
+    isEmpty: Bool
+  ) -> ContinuationEnd {
+    guard sameSong, sameStart else { return .drop }
+    guard sameQueue, keepPlaying else { return hasNext ? .next : .stop }
+    return isEmpty ? .stop : .play
   }
 
   /// Continues the queue that ran out with a Keep Playing mix, or stops.
@@ -132,11 +171,14 @@ extension PlayerViewModel {
         self.isAutoContinuing = false
         defer { self.noteIfStranded(after: "keep playing") }
 
-        // Discard the mix if the user started something else while it was
-        // being generated — the ordered queue contents are compared too, so a
-        // new queue that happens to start on the same song is not overwritten.
-        guard self.isCurrentTrack(lastPlayedId), self.playGeneration == self.continuationGeneration
-        else {
+        switch Self.continuation(
+          sameSong: self.isCurrentTrack(lastPlayedId),
+          sameStart: self.playGeneration == self.continuationGeneration,
+          sameQueue: self.queue.compactMap({ $0.id }) == queueIdList,
+          keepPlaying: self.environment.keepPlaying(),
+          hasNext: self.queue.indices.contains(self.activeQueueIdx + 1), isEmpty: songs.isEmpty)
+        {
+        case .drop:
           // Dropped by a pause or a handoff while the skipped song is still in
           // the player: no continuation is loading any more, and a silent
           // song still shown as playing pauses.
@@ -145,22 +187,14 @@ extension PlayerViewModel {
             if self.isPlaying, self.player?.rate == 0 { self.pause() }
           }
           return
-        }
-        guard self.queue.compactMap({ $0.id }) == queueIdList, self.environment.keepPlaying()
-        else {
-          // Songs queued while the mix was built play instead of it; with
-          // none and Keep Playing turned off meanwhile, playback ends.
-          if self.queue.indices.contains(self.activeQueueIdx + 1) {
-            self.nextSong()
-          } else {
-            self.stop()
-          }
+        case .next:
+          self.nextSong()
           return
-        }
-
-        guard !songs.isEmpty else {
+        case .stop:
           self.stop()
           return
+        case .play:
+          break
         }
         debugLog("keep playing: \(songs.count) songs follow")
 

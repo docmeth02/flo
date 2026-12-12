@@ -321,12 +321,12 @@ class PlayerViewModel: ObservableObject {
       self.playbackMode = environment.defaults.playbackMode
       // A queue shuffled in the player goes on in the order it was heard in;
       // the stored queue keeps the original order.
-      let order = environment.defaults.shuffleOrder
-        .flatMap { $0.sorted() == Array(lastPlayData.indices) ? $0 : nil }
+      let restored = Self.restoredOrder(
+        rows: lastPlayData.count, activeIndex: queueActiveIdx,
+        shuffleOrder: environment.defaults.shuffleOrder)
       self.replaceQueue(
-        order?.map { lastPlayData[$0] } ?? lastPlayData,
-        at: order?.firstIndex(of: queueActiveIdx) ?? queueActiveIdx,
-        unshuffled: order == nil ? [] : lastPlayData)
+        restored.order?.map { lastPlayData[$0] } ?? lastPlayData, at: restored.index,
+        unshuffled: restored.order == nil ? [] : lastPlayData)
       self.setNowPlaying(playAudio: false)
       // A song that already counted must not count again after a relaunch,
       // and one that did not yet keeps the listening time it had.
@@ -389,6 +389,17 @@ class PlayerViewModel: ObservableObject {
   /// row (see `init`).
   static func storedIndex(_ index: Int, rows: Int) -> Int {
     rows > 0 ? min(index, rows - 1) : index
+  }
+
+  /// The play order a launch restores, as positions in the `rows` stored
+  /// rows, and where the song at the stored `activeIndex` is in it. A stored
+  /// shuffle order counts only as a permutation of the rows; without one the
+  /// rows play as stored, at the stored index.
+  static func restoredOrder(
+    rows: Int, activeIndex: Int, shuffleOrder: [Int]?
+  ) -> (order: [Int]?, index: Int) {
+    let order = shuffleOrder.flatMap { $0.sorted() == Array(0..<rows) ? $0 : nil }
+    return (order, order?.firstIndex(of: activeIndex) ?? activeIndex)
   }
 
   /// A stored queue that waits unread (`StoredQueue.keep`) names no song.
@@ -926,7 +937,11 @@ class PlayerViewModel: ObservableObject {
     // Play starts the song where the user put it.
     continuationAfter = nil
 
-    if playerItem == nil, !isPlaying {
+    switch Self.seekStep(
+      hasItem: playerItem != nil, isPlaying: isPlaying, isTranscoded: currentSourceIsTranscoded,
+      target: target, offset: streamOffset, position: lastObservedTime)
+    {
+    case .waitsForPlay:
       // A load still under way would attach at its old target, and without an
       // item no observer tick saves the new position.
       detachItem()
@@ -935,16 +950,13 @@ class PlayerViewModel: ObservableObject {
       pendingStartPosition = target
       environment.defaults.nowPlayingProgress = progress
       environment.defaults.nowPlayingListened = self.secondsListened
-    } else if playerItem == nil
-      || (currentSourceIsTranscoded
-        && (target < streamOffset || abs(target - lastObservedTime) > 3))
-    {
+    case .reloads:
       // A load under way restarts at the target; a transcode cannot seek far,
       // so the server starts a new one there. The new item has not ticked
       // yet, so a failure before its first tick must resume at the target.
       lastObservedTime = target
       loadItem(at: target)
-    } else {
+    case .seeksInItem:
       // A short jump forward is not heard either.
       lastObservedTime = target
       player?.seek(
@@ -956,6 +968,30 @@ class PlayerViewModel: ObservableObject {
     self.updateNowPlayingInfo(progress: progress, rate: isPlaying ? 1.0 : 0.0)
     // While playing, the ticks that follow tell the queue sync.
     if isPlaying { reportPlayback(.playing, at: target) } else { queueEvents.send(.changed) }
+  }
+
+  /// What a seek does with the song in place.
+  enum SeekStep: Equatable {
+    /// Paused without an item: Play starts the song at the target.
+    case waitsForPlay
+    /// The song loads again at the target: a load is under way, or it is a
+    /// transcode, which the server starts there.
+    case reloads
+    case seeksInItem
+  }
+
+  /// `offset` is where the item starts in the track and `position` where
+  /// the song stands; a transcode seeks in its item only forward of its
+  /// start and at most three seconds from where it is.
+  static func seekStep(
+    hasItem: Bool, isPlaying: Bool, isTranscoded: Bool, target: Double, offset: Double,
+    position: Double
+  ) -> SeekStep {
+    if !hasItem, !isPlaying { return .waitsForPlay }
+    if !hasItem || (isTranscoded && (target < offset || abs(target - position) > 3)) {
+      return .reloads
+    }
+    return .seeksInItem
   }
 
   func cyclePlaybackMode() {
@@ -1313,11 +1349,14 @@ class PlayerViewModel: ObservableObject {
   /// The queue indices that play after the current one, at most `count`:
   /// none on repeat one, wrapping around on repeat album, never the current.
   private func upcomingQueueIndices(_ count: Int) -> [Int] {
-    guard queue.count > 1, playbackMode != PlaybackMode.repeatOnce else { return [] }
-    let remaining =
-      playbackMode == PlaybackMode.repeatAlbum
-      ? queue.count - 1 : queue.count - 1 - activeQueueIdx
-    return (0..<max(0, min(count, remaining))).map { (activeQueueIdx + 1 + $0) % queue.count }
+    Self.upcomingIndices(
+      count, queueCount: queue.count, active: activeQueueIdx, mode: playbackMode)
+  }
+
+  static func upcomingIndices(_ count: Int, queueCount: Int, active: Int, mode: String) -> [Int] {
+    guard queueCount > 1, mode != PlaybackMode.repeatOnce else { return [] }
+    let remaining = mode == PlaybackMode.repeatAlbum ? queueCount - 1 : queueCount - 1 - active
+    return (0..<max(0, min(count, remaining))).map { (active + 1 + $0) % queueCount }
   }
 
   deinit {
@@ -1378,3 +1417,207 @@ extension QueueEntity {
   var title: String { songName ?? "Unknown" }
   var artist: String { artistName ?? "Unknown" }
 }
+
+#if DEBUG
+  // For the tests that pin what each transition leaves of the player's
+  // state. Here because only this file reaches every field; the keys stay
+  // when a field moves or is renamed.
+  extension PlayerViewModel {
+    /// Every stored field by key: values as they are, dates, observers and
+    /// timers by whether they are there, an item by whether it is the one
+    /// in the player.
+    var debugState: [String: String] {
+      func ids(_ rows: [QueueEntity]) -> String { rows.map { $0.id ?? "-" }.joined(separator: ",") }
+      func held(_ value: Any?) -> String { value == nil ? "none" : "set" }
+      func work(_ item: DispatchWorkItem?) -> String {
+        item.map { $0.isCancelled ? "cancelled" : "pending" } ?? "none"
+      }
+      func item(_ other: AVPlayerItem?) -> String {
+        other.map { $0 === playerItem ? "current" : "other" } ?? "none"
+      }
+      return [
+        "queue.ids": ids(queue),
+        "queue.index": "\(activeQueueIdx)",
+        "queue.mode": playbackMode,
+        "queue.shuffling": "\(isShuffling)",
+        "queue.stored": ids(unshuffledQueue),
+        "queue.failures": "\(consecutiveFailures)",
+        "queue.radio": radioURL?.absoluteString ?? "none",
+        "queue.finished": "\(isFinished)",
+
+        "flags.playing": "\(isPlaying)",
+        "flags.loading": "\(isMediaLoading)",
+        "flags.failed": "\(isMediaFailed)",
+        "flags.buffering": "\(isBuffering)",
+        "flags.blocked": "\(isStreamingBlocked)",
+        "flags.waiting": "\(isWaitingForConnection)",
+        "flags.generatingMix": "\(isGeneratingMix)",
+        "wait": connectionWait.map {
+          "reloading=\($0.isReloading) probed=\($0.probedLoad.map(String.init) ?? "none")"
+        } ?? "none",
+
+        "song.progress": "\(progress)",
+        "song.duration": "\(totalDuration)",
+        "song.cover": coverArt,
+        "song.qualified": "\(hasQualified)",
+        "song.listened": "\(secondsListened)",
+        "song.observed": "\(lastObservedTime)",
+        "song.startPosition": "\(pendingStartPosition)",
+        "song.cacheTriggered": "\(hasTriggeredCache)",
+        "song.announcementOwed": "\(needsNowPlayingAnnouncement)",
+        "song.resumedAt": resumedAtListened.map { "\($0)" } ?? "none",
+        "song.restarted": restartedTrackId ?? "none",
+        "song.reloadedFailed": reloadedFailedTrackId ?? "none",
+        "song.handedOff": handedOffSongId ?? "none",
+        "song.skippedSinceHandOff": "\(skippedSinceHandOff)",
+        "song.starred": "\(isStarred)",
+        "song.serverStarred": "\(serverStarred)",
+        "song.starLookupFailed": "\(starLookupFailed)",
+
+        "item": held(playerItem),
+        "item.inPlayer": item(player?.currentItem),
+        "item.timeObserver": held(timeObserverToken),
+        "item.status": held(playerItemObservation),
+        "item.end": held(playbackEndObservation),
+        "item.failure": held(playbackFailureObservation),
+        "item.accessLog": held(accessLogObservation),
+        "item.loadedRanges": held(loadedRangesObservation),
+        "item.bufferGrewAt": held(bufferGrewAt),
+        "item.hasPlayed": "\(itemHasPlayed)",
+        "item.offset": "\(streamOffset)",
+        "item.remote": "\(currentSourceIsRemote)",
+        "item.transcoded": "\(currentSourceIsTranscoded)",
+        "item.countedFailed": item(countedFailedItem),
+        "item.watchdog": work(loadWatchdog),
+        "item.stall": work(stallDeadline),
+
+        "start.pending": pendingStart.map {
+          "resumes=\($0.resumes) played=\($0.played) activating=\($0.isActivating)"
+            + " interrupted=\($0.interruptedWhileActivating)"
+        } ?? "none",
+        "start.settle": work(settleWork),
+        "start.resumeAfterInterruption": "\(resumeAfterInterruption)",
+        "start.watch": startWatch.map { watch in
+          watch.outcome.map { "\($0)" } ?? "waiting"
+        } ?? "none",
+
+        "keep.building": "\(isAutoContinuing)",
+        "keep.after": item(continuationAfter),
+        "keep.generation": "\(continuationGeneration)",
+
+        "session.started": held(sessionStartedAt),
+        "session.lastPlayback": held(lastPlaybackAt),
+        "session.accepted": lastAcceptedSong.map { "\($0.id),\($0.artist),\($0.albumId)" }
+          ?? "none",
+        "session.genres": anchorGenres.sorted().joined(separator: ","),
+
+        "counter.play": "\(playGeneration)",
+        "counter.start": "\(startGeneration)",
+        "counter.load": "\(loadGeneration)",
+        "counter.noProgress": "\(noProgressCheck)",
+        "counter.userStarts": "\(userStarts)",
+        "counter.replacements": "\(queueReplacements)",
+        "counter.starLookup": "\(starLookup)",
+
+        "player.volume": "\(player?.volume ?? -1)",
+        "wiring.buffering": held(bufferingObservation),
+        "wiring.interruptions": "\(interruptionObservation.count)",
+        "wiring.reachability": held(reachabilityObservation),
+        "wiring.loudness": "\(loudnessObservation.count)",
+        "wiring.modes": held(modeObservation),
+        "wiring.ratings": held(ratingObservation),
+        "wiring.avoids": held(avoidObservation),
+        "wiring.stars": held(starObservation),
+      ]
+    }
+
+    /// Sets every field that belongs to a song, an item, a start, a queue,
+    /// a listening session or a Keep Playing build to a value no reset
+    /// writes, and the counters to values of their own. The item is never
+    /// given to the AVPlayer, so nothing loads or sounds, and no timer or
+    /// work item is scheduled.
+    func debugDirty() {
+      hasQualified = true
+      secondsListened = 61
+      lastObservedTime = 62
+      pendingStartPosition = 63
+      hasTriggeredCache = true
+      // Announced, as the song of a queue that plays is; a restored one is
+      // not yet.
+      needsNowPlayingAnnouncement = false
+      resumedAtListened = 64
+      restartedTrackId = "restarted"
+      reloadedFailedTrackId = "reloaded"
+      handedOffSongId = "handed"
+      skippedSinceHandOff = true
+      totalDuration = 65
+      progress = 0.66
+      coverArt = "dirty"
+      isStarred = true
+      serverStarred = true
+      starLookupFailed = true
+
+      let item = AVPlayerItem(url: URL(fileURLWithPath: "/dev/null"))
+      playerItem = item
+      // Its callbacks go to a queue of their own, so taking it away on the
+      // main thread has nothing queued there to wait for.
+      timeObserverToken = player?.addPeriodicTimeObserver(
+        forInterval: CMTime(seconds: 3600, preferredTimescale: 1),
+        queue: DispatchQueue(label: "flo.debug.observer")
+      ) { _ in }
+      playerItemObservation = AnyCancellable {}
+      playbackEndObservation = AnyCancellable {}
+      playbackFailureObservation = AnyCancellable {}
+      accessLogObservation = AnyCancellable {}
+      loadedRangesObservation = AnyCancellable {}
+      bufferGrewAt = Date(timeIntervalSince1970: 1)
+      itemHasPlayed = true
+      streamOffset = 67
+      currentSourceIsRemote = true
+      currentSourceIsTranscoded = true
+      countedFailedItem = item
+      loadWatchdog = DispatchWorkItem {}
+      stallDeadline = DispatchWorkItem {}
+
+      isPlaying = true
+      isMediaLoading = true
+      isMediaFailed = true
+      isBuffering = true
+      isStreamingBlocked = true
+      isGeneratingMix = true
+      connectionWait = ConnectionWait(
+        since: Date(timeIntervalSince1970: 1),
+        timer: Timer(timeInterval: 3600, repeats: false) { _ in },
+        isReloading: true, probedLoad: 68)
+
+      pendingStart = PendingStart(
+        resumes: 1, played: 1.5, isActivating: true, interruptedWhileActivating: true)
+      settleWork = DispatchWorkItem {}
+      resumeAfterInterruption = true
+      startWatch = StartWatch()
+
+      isAutoContinuing = true
+      continuationAfter = item
+      continuationGeneration = 7
+
+      isShuffling = true
+      unshuffledQueue = queue.reversed()
+      consecutiveFailures = 2
+      radioURL = URL(string: "https://dirty.example/stream")
+      isFinished = true
+
+      sessionStartedAt = Date(timeIntervalSince1970: 1)
+      lastPlaybackAt = Date(timeIntervalSince1970: 1)
+      lastAcceptedSong = ("accepted", "artist", "album")
+      anchorGenres = ["dirty"]
+
+      playGeneration = 10
+      startGeneration = 20
+      loadGeneration = 30
+      noProgressCheck = 40
+      userStarts = 50
+      queueReplacements = 60
+      starLookup = 70
+    }
+  }
+#endif
