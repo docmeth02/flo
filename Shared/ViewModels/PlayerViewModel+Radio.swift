@@ -32,7 +32,7 @@ extension PlayerViewModel {
     endConnectionWait(because: "radio")
 
     let item = radio.toPlayable()
-    let queue = PlaybackService.shared.addToQueue(item: item)
+    let queue = environment.queueStore().addToQueue(item: item)
     guard !queue.isEmpty else { return false }
     userStarts += 1
 
@@ -41,7 +41,7 @@ extension PlayerViewModel {
     // Nothing of the replaced queue is left waiting: no song for streaming,
     // no pre-cache download.
     isStreamingBlocked = false
-    StreamCacheManager.shared.cancelAllInFlight()
+    environment.cache.cancelInFlight([])
 
     // A queued end notification from the previous track must not advance the
     // radio queue; live streams have no track end.
@@ -61,7 +61,7 @@ extension PlayerViewModel {
 
     self.publishNowPlaying(
       title: item.name, artist: queue[0].artistName ?? "", album: "", duration: 0)
-    UserDefaultsManager.removeObject(key: UserDefaultsKeys.nowPlayingProgress)
+    environment.defaults.removeObject(key: UserDefaultsKeys.nowPlayingProgress)
     return true
   }
 

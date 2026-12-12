@@ -133,10 +133,10 @@ extension PlayerViewModel {
     pause()
     beginUserStart()
     let entities = snapshot.entries.map {
-      PlaybackService.shared.makeEntry(
+      environment.queueStore().makeEntry(
         song: $0.song, context: $0.contextName, isFromPlaylist: $0.isFromPlaylist)
     }
-    guard PlaybackService.shared.store(order: entities) else { return false }
+    guard environment.queueStore().store(order: entities) else { return false }
     userStarts += 1
     replaceQueue(entities, at: snapshot.activeIndex)
     let modes = [PlaybackMode.defaultPlayback, PlaybackMode.repeatAlbum, PlaybackMode.repeatOnce]
@@ -148,7 +148,7 @@ extension PlayerViewModel {
     progress = duration > 0 ? min(max(snapshot.position / duration, 0), 1) : 0
     setNowPlaying(playAudio: false)
     carryOverListening(qualified: snapshot.qualified, listened: snapshot.listened)
-    UserDefaultsManager.nowPlayingProgress = progress
+    environment.defaults.nowPlayingProgress = progress
     queueEvents.send(.synced)
     // The pause above ended any earlier adopted start.
     if play {

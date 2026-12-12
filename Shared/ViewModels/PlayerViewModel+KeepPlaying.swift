@@ -13,20 +13,29 @@ extension PlayerViewModel {
   /// starts under five seconds do not.
   func logSkipIfAbandoned() {
     guard let song = self.nowPlaying, !self.isLiveRadio else { return }
-    guard !self.hasQualified else { return }
-
-    let restartsSameTrack =
-      self.playbackMode == PlaybackMode.repeatOnce
-      || (self.queue.count == 1 && self.playbackMode != PlaybackMode.defaultPlayback)
-    guard !restartsSameTrack else { return }
-
-    guard self.totalDuration.isFinite, self.totalDuration > 0,
-      self.secondsListened >= 5, self.progress < 0.3
+    guard
+      Self.isAbandoned(
+        listened: secondsListened, duration: totalDuration, progress: progress,
+        mode: playbackMode, queueCount: queue.count, qualified: hasQualified)
     else { return }
 
-    PlaybackJournal.shared.recordSkip(
-      song, origin: song.playbackOrigin,
-      listenedSeconds: self.secondsListened)
+    environment.recordSkip(song, song.playbackOrigin, self.secondsListened)
+  }
+
+  /// Whether leaving the song now is an early skip (see
+  /// `logSkipIfAbandoned`).
+  static func isAbandoned(
+    listened: Double, duration: Double, progress: Double, mode: String, queueCount: Int,
+    qualified: Bool
+  ) -> Bool {
+    guard !qualified else { return false }
+
+    let restartsSameTrack =
+      mode == PlaybackMode.repeatOnce
+      || (queueCount == 1 && mode != PlaybackMode.defaultPlayback)
+    guard !restartsSameTrack else { return false }
+
+    return duration.isFinite && duration > 0 && listened >= 5 && progress < 0.3
   }
 
   /// Something the user started, a logout or a long break ends the session.
@@ -44,13 +53,12 @@ extension PlayerViewModel {
       Self.qualifies(listened: secondsListened, duration: totalDuration)
     else { return }
     hasQualified = true
-    UserDefaultsManager.nowPlayingQualified = true
+    environment.defaults.nowPlayingQualified = true
     debugLog(
       "qualified after \(String(format: "%.1f", secondsListened))s of "
         + "\(String(format: "%.0f", totalDuration))s")
-    PlaybackJournal.shared.recordHeard(
-      song, origin: song.playbackOrigin, listenedSeconds: secondsListened)
-    PlaybackReporter.shared.submit(song)
+    environment.recordHeard(song, song.playbackOrigin, secondsListened)
+    environment.submit(song)
     acceptNowPlaying()
   }
 
@@ -61,9 +69,8 @@ extension PlayerViewModel {
     lastAcceptedSong = (id, song.artistName ?? "", song.albumId ?? "")
     guard anchorGenres.isEmpty else { return }
     let session = sessionStartedAt
-    Task { @MainActor [weak self] in
-      let genres =
-        await SmartPlaybackService.shared.libraryIndex(allowSync: false).songs[id]?.genres ?? []
+    Task { @MainActor [weak self, environment] in
+      let genres = await environment.genres(id)
       guard let self, self.sessionStartedAt == session, self.anchorGenres.isEmpty else { return }
       self.anchorGenres = Set(genres)
     }
@@ -74,9 +81,37 @@ extension PlayerViewModel {
   /// without one, or whose item had not arrived). A song with an item of its
   /// own put in place since is not the one the build follows.
   var isContinuingCurrentSong: Bool {
-    guard isAutoContinuing else { return false }
-    guard let item = playerItem else { return continuationAfter == nil }
-    return item === continuationAfter
+    Self.continues(building: isAutoContinuing, item: playerItem, after: continuationAfter)
+  }
+
+  /// `item` is the one in the player and `after` the one the build began
+  /// on, each nil for none.
+  static func continues<Item: AnyObject>(building: Bool, item: Item?, after: Item?) -> Bool {
+    guard building else { return false }
+    guard let item else { return after == nil }
+    return item === after
+  }
+
+  /// How a Keep Playing build ends.
+  enum ContinuationEnd: Equatable {
+    /// The user started or paused something meanwhile; the mix is left.
+    case drop
+    /// Songs were queued meanwhile and play instead of the mix.
+    case next
+    /// Nothing follows: Keep Playing was turned off, or no mix came.
+    case stop
+    case play
+  }
+
+  /// The ordered queue contents are compared too (`sameQueue`), so a new
+  /// queue that happens to start on the same song is not overwritten.
+  static func continuation(
+    sameSong: Bool, sameStart: Bool, sameQueue: Bool, keepPlaying: Bool, hasNext: Bool,
+    isEmpty: Bool
+  ) -> ContinuationEnd {
+    guard sameSong, sameStart else { return .drop }
+    guard sameQueue, keepPlaying else { return hasNext ? .next : .stop }
+    return isEmpty ? .stop : .play
   }
 
   /// Continues the queue that ran out with a Keep Playing mix, or stops.
@@ -84,7 +119,7 @@ extension PlayerViewModel {
   /// and not waiting for its activation falls silent until the mix is in
   /// place. One still loading or activating goes on, and the mix replaces it.
   func autoPlayOrStop(silencing: Bool = false) {
-    guard UserDefaultsManager.keepPlaying, let lastPlayed = nowPlaying else {
+    guard environment.keepPlaying(), let lastPlayed = nowPlaying else {
       self.stop()
       return
     }
@@ -116,21 +151,17 @@ extension PlayerViewModel {
     // The mix must not start playing behind the user's back.
     continuationGeneration = playGeneration
 
-    Task { [weak self] in
+    Task { [weak self, environment] in
       // A session without an anchor yet keeps to the seed's genres.
       let anchorGenres =
-        sessionGenres.isEmpty
-        ? Set(
-          await SmartPlaybackService.shared.libraryIndex(allowSync: false).songs[seedId]?.genres
-            ?? [])
-        : sessionGenres
+        sessionGenres.isEmpty ? Set(await environment.genres(seedId)) : sessionGenres
       debugLog(
         "keep playing: seed=\(seedId) accepted=\(accepted != nil) artist=\(seed.artist) "
           + "album=\(seed.albumId) anchorGenres=\(anchorGenres.sorted()) "
           + "sessionMinutes=\(String(format: "%.1f", sessionMinutes)) queueIds=\(queueIds.count)")
-      let (songs, record) = await SmartPlaybackService.shared.mix(
-        count: 10,
-        mode: .keepPlaying(
+      let (songs, record) = await environment.mix(
+        10,
+        .keepPlaying(
           SmartPlaybackService.KeepPlayingContext(
             seed: seed, anchorGenres: anchorGenres, sessionMinutes: sessionMinutes,
             queueIds: queueIds)))
@@ -138,12 +169,16 @@ extension PlayerViewModel {
       await MainActor.run { [weak self] in
         guard let self = self else { return }
         self.isAutoContinuing = false
+        defer { self.noteIfStranded(after: "keep playing") }
 
-        // Discard the mix if the user started something else while it was
-        // being generated — the ordered queue contents are compared too, so a
-        // new queue that happens to start on the same song is not overwritten.
-        guard self.isCurrentTrack(lastPlayedId), self.playGeneration == self.continuationGeneration
-        else {
+        switch Self.continuation(
+          sameSong: self.isCurrentTrack(lastPlayedId),
+          sameStart: self.playGeneration == self.continuationGeneration,
+          sameQueue: self.queue.compactMap({ $0.id }) == queueIdList,
+          keepPlaying: self.environment.keepPlaying(),
+          hasNext: self.queue.indices.contains(self.activeQueueIdx + 1), isEmpty: songs.isEmpty)
+        {
+        case .drop:
           // Dropped by a pause or a handoff while the skipped song is still in
           // the player: no continuation is loading any more, and a silent
           // song still shown as playing pauses.
@@ -152,28 +187,20 @@ extension PlayerViewModel {
             if self.isPlaying, self.player?.rate == 0 { self.pause() }
           }
           return
-        }
-        guard self.queue.compactMap({ $0.id }) == queueIdList, UserDefaultsManager.keepPlaying
-        else {
-          // Songs queued while the mix was built play instead of it; with
-          // none and Keep Playing turned off meanwhile, playback ends.
-          if self.queue.indices.contains(self.activeQueueIdx + 1) {
-            self.nextSong()
-          } else {
-            self.stop()
-          }
+        case .next:
+          self.nextSong()
           return
-        }
-
-        guard !songs.isEmpty else {
+        case .stop:
           self.stop()
           return
+        case .play:
+          break
         }
         debugLog("keep playing: \(songs.count) songs follow")
 
         let autoPlay = SongCollection.keepPlaying(songs)
         // A mix that could not be stored ends playback like an empty one.
-        let queue = PlaybackService.shared.addToQueue(item: autoPlay)
+        let queue = self.environment.queueStore().addToQueue(item: autoPlay)
         guard !queue.isEmpty else {
           self.stop()
           return
@@ -181,7 +208,7 @@ extension PlayerViewModel {
         // Through addToQueue, so shuffle state and failure counts reset like
         // for any other new queue.
         self.addToQueue(idx: 0, item: queue)
-        if let record { RecommendationLog.shared.markPlayed(record) }
+        if let record { self.environment.markPlayed(record) }
       }
     }
   }

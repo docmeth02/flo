@@ -140,10 +140,10 @@ extension PlayerViewModel {
     _ item: AVPlayerItem, trackId: String?, grewAt: Date, after delay: TimeInterval
   ) {
     let check = noProgressCheck
-    Task { @MainActor [weak self, weak item] in
+    Task { @MainActor [weak self, weak item, environment] in
       try? await Task.sleep(for: .seconds(delay))
       guard self?.noProgressCheck == check, self?.bufferGrewAt == grewAt else { return }
-      let reachable = await ConnectivityMonitor.shared.canStream(maxAge: 0)
+      let reachable = await environment.reachability.canStream(0)
       guard reachable, let self, let item, item === self.playerItem, self.isPlaying,
         self.noProgressCheck == check, self.settleWork == nil,
         self.loadedRangesObservation != nil, self.bufferGrewAt == grewAt,
@@ -182,8 +182,8 @@ extension PlayerViewModel {
       return
     }
     let check = noProgressCheck
-    Task { @MainActor [weak self, weak item] in
-      let reachable = await ConnectivityMonitor.shared.canStream(maxAge: 0)
+    Task { @MainActor [weak self, weak item, environment] in
+      let reachable = await environment.reachability.canStream(0)
       // Playing again before the next progress tick counts as progress too.
       guard let self, let item, item === self.playerItem, self.isPlaying,
         self.noProgressCheck == check, self.player?.timeControlStatus != .playing
@@ -229,7 +229,7 @@ extension PlayerViewModel {
     ) { [weak self] _ in self?.connectionWaitTick() }
     connectionWait = ConnectionWait(since: Date(), timer: timer)
     RequestLog.shared.note("connection wait entered at \(Int(position)) s cause=\(cause)")
-    ConnectivityMonitor.shared.probeIfIdle()
+    environment.reachability.probeIfIdle()
   }
 
   private func connectionWaitTick() {
@@ -240,7 +240,7 @@ extension PlayerViewModel {
       return
     }
     RequestLog.shared.note("connection wait probe")
-    ConnectivityMonitor.shared.probeIfIdle()
+    environment.reachability.probeIfIdle()
   }
 
   /// The server answered: a waiting song loads again where it was, unless a
@@ -257,8 +257,8 @@ extension PlayerViewModel {
   /// a fresh probe still reaches the server, else the wait goes on. The wait
   /// stays reloading meanwhile, so the probe starts no other load.
   private func skipIfServerAnswers(trackId: String?, load: Int) {
-    Task { @MainActor [weak self] in
-      let reachable = await ConnectivityMonitor.shared.canStream(maxAge: 0)
+    Task { @MainActor [weak self, environment] in
+      let reachable = await environment.reachability.canStream(0)
       guard let self, self.loadGeneration == load, self.isCurrentTrack(trackId), self.isPlaying,
         self.connectionWait != nil
       else { return }
@@ -328,7 +328,7 @@ extension PlayerViewModel {
     let trackId = song.id
     let songId = trackId ?? ""
 
-    if let fileURL = DownloadStore.localFileURL(mediaFileId: songId) {
+    if let fileURL = environment.localFile(songId) {
       attachItem(
         url: fileURL, trackId: trackId, isRemote: false, isTranscoded: false, offset: 0,
         seekTo: position)
@@ -336,9 +336,8 @@ extension PlayerViewModel {
     }
 
     let suffix = song.suffix
-    Task { @MainActor [weak self] in
-      let result = await StreamSources.shared.resolveStreamSource(
-        songId: songId, originalSuffix: suffix, offset: Int(position))
+    Task { @MainActor [weak self, environment] in
+      let result = await environment.streamSource(songId, suffix, Int(position))
       guard let self, self.loadGeneration == generation, self.isCurrentTrack(trackId) else {
         return
       }
@@ -486,61 +485,111 @@ extension PlayerViewModel {
     // Only a cached file that cannot be read goes; a silent one may just
     // wait for the output. The song then streams, once, while it can;
     // offline it is skipped.
-    if item.status == .failed, !currentSourceIsRemote,
-      let file = (item.asset as? AVURLAsset)?.url,
-      StreamCacheManager.shared.evict(fileURL: file), isPlaying, isCurrentTrack(trackId),
-      restartedTrackId != trackId, ConnectivityMonitor.shared.canReachServer,
-      TranscodingSettings.streamingBitRate != nil
-    {
-      restartedTrackId = trackId
-      loadItem(at: resumePosition)
-      return
-    }
-    // Only the current queue entry's remote song is waited for, reloaded or
-    // resumed; anything else that fails is skipped.
-    let remoteSong = isCurrentTrack(trackId) && !isLiveRadio && currentSourceIsRemote
+    let evicted =
+      item.status == .failed && !currentSourceIsRemote
+      && ((item.asset as? AVURLAsset)?.url).map(environment.cache.evict) ?? false
+    let failure = StreamFailure(
+      evictedCachedCopy: evicted, isCurrent: isCurrentTrack(trackId), isLiveRadio: isLiveRadio,
+      isRemote: currentSourceIsRemote, isPlaying: isPlaying,
+      wasRestarted: restartedTrackId == trackId,
+      canReachServer: environment.reachability.canReachServer(),
+      mayStream: TranscodingSettings.streamingBitRate != nil,
+      isConnectionError: ConnectivityMonitor.isConnectionError(error ?? item.error),
+      isServerReachable: environment.reachability.isServerReachable(),
+      position: lastObservedTime,
+      heardSinceResume: resumedAtListened.map { secondsListened - $0 })
     // The server may no longer accept the decision's token.
-    if remoteSong, let trackId {
-      StreamSources.shared.forgetTranscodeDecision(songId: trackId)
-    }
-    if remoteSong, isPlaying,
-      ConnectivityMonitor.isConnectionError(error ?? item.error)
-        || !ConnectivityMonitor.shared.isServerReachable
-    {
-      enterConnectionWait(cause: "stream error")
-      return
+    if failure.isRemoteSong, let trackId {
+      environment.forgetDecision(trackId)
     }
 
-    // Paused, the dead item is dropped so that Play loads the song again where
-    // it was; its status may still read ready, which play() would otherwise
-    // trust. A song that never got going is asked for once more: the server
-    // rejects a decision's token after a rescan touched the file. Each such
-    // break is a stream that died, not a failed reload, so Play reloads it
-    // again rather than moving on.
-    if remoteSong, !isPlaying {
+    switch Self.failureAction(failure) {
+    case .streamInstead:
+      restartedTrackId = trackId
+      loadItem(at: resumePosition)
+    case .wait:
+      enterConnectionWait(cause: "stream error")
+    case .keepForPlay:
       pendingStartPosition = resumePosition
       detachItem()
       isMediaFailed = true
       reloadedFailedTrackId = nil
-      return
-    }
-    if remoteSong, lastObservedTime <= 5, restartedTrackId != trackId {
+    case .startAgain:
       restartedTrackId = trackId
       loadItem(at: pendingStartPosition)
-      return
-    }
-    guard remoteSong, isPlaying, lastObservedTime > 5,
-      resumedAtListened.map({ secondsListened - $0 >= 30 }) ?? true
-    else {
+    case .skip:
       isMediaFailed = true
       skipFailedTrack(trackId: trackId)
-      return
+    case .resume:
+      let position = floor(lastObservedTime)
+      resumedAtListened = secondsListened
+      RequestLog.shared.note("stream resume at \(Int(position)) s")
+      loadItem(at: position)
     }
+  }
 
-    let position = floor(lastObservedTime)
-    resumedAtListened = secondsListened
-    RequestLog.shared.note("stream resume at \(Int(position)) s")
-    loadItem(at: position)
+  /// What `handleStreamFailure` knows of the item that failed.
+  struct StreamFailure {
+    /// It was a cached copy that could not be read, and is gone now.
+    var evictedCachedCopy = false
+    /// The failure is of the song in the player.
+    var isCurrent = true
+    var isLiveRadio = false
+    var isRemote = true
+    var isPlaying = true
+    /// The song was already asked for a second time.
+    var wasRestarted = false
+    var canReachServer = true
+    /// Streaming is allowed on this network.
+    var mayStream = true
+    var isConnectionError = false
+    var isServerReachable = true
+    /// Where the song stood, in seconds.
+    var position: Double = 0
+    /// Listening time since the last mid-song resume, nil without one.
+    var heardSinceResume: Double?
+
+    /// Only the current queue entry's remote song is waited for, reloaded
+    /// or resumed; anything else that fails is skipped.
+    var isRemoteSong: Bool { isCurrent && !isLiveRadio && isRemote }
+  }
+
+  enum FailureAction: Equatable {
+    /// The cached copy is gone; the song streams, once.
+    case streamInstead
+    /// A broken connection: the song waits for the server.
+    case wait
+    /// Paused, the dead item is dropped so that Play loads the song again
+    /// where it was; its status may still read ready, which play() would
+    /// otherwise trust. Each such break is a stream that died, not a failed
+    /// reload, so Play reloads it again rather than moving on.
+    case keepForPlay
+    /// A song that never got going is asked for once more: the server
+    /// rejects a decision's token after a rescan touched the file.
+    case startAgain
+    case skip
+    /// The song loads again where it broke.
+    case resume
+  }
+
+  static func failureAction(_ failure: StreamFailure) -> FailureAction {
+    if failure.evictedCachedCopy, failure.isPlaying, failure.isCurrent, !failure.wasRestarted,
+      failure.canReachServer, failure.mayStream
+    {
+      return .streamInstead
+    }
+    let remoteSong = failure.isRemoteSong
+    if remoteSong, failure.isPlaying,
+      failure.isConnectionError || !failure.isServerReachable
+    {
+      return .wait
+    }
+    if remoteSong, !failure.isPlaying { return .keepForPlay }
+    if remoteSong, failure.position <= 5, !failure.wasRestarted { return .startAgain }
+    guard remoteSong, failure.isPlaying, failure.position > 5,
+      failure.heardSinceResume.map({ $0 >= 30 }) ?? true
+    else { return .skip }
+    return .resume
   }
 
   /// A watchdog is armed and has not run yet.
@@ -583,6 +632,21 @@ extension PlayerViewModel {
     DispatchQueue.main.asyncAfter(deadline: .now() + Self.loadTimeout, execute: watchdog)
   }
 
+  enum AfterFailure: Equatable {
+    /// The next song follows after a moment.
+    case skip
+    case giveUp(refreshesLibrary: Bool)
+  }
+
+  /// What follows the `count`th failed song in a row: a skip, or after
+  /// `maxConsecutiveFailures` the give-up. Several songs in a row failing
+  /// on a reachable server usually means the server rebuilt its library and
+  /// the cached song ids are gone, so the first give-up fetches it again.
+  static func afterFailure(count: Int, reachable: Bool) -> AfterFailure {
+    guard count > maxConsecutiveFailures else { return .skip }
+    return .giveUp(refreshesLibrary: count == maxConsecutiveFailures + 1 && reachable)
+  }
+
   /// A failed stream (deleted file, transcoder error, corrupt cache) never
   /// reaches its end, so nothing would advance and playback would sit silent.
   /// Skip ahead after a moment, but stop after a few failures in a row so a
@@ -604,17 +668,13 @@ extension PlayerViewModel {
     RequestLog.shared.trace(
       "stream failed: \(trackId ?? "") (\(consecutiveFailures) in a row) "
         + "item=\(String(describing: playerItem?.status.rawValue))\(failure)")
-    guard consecutiveFailures <= Self.maxConsecutiveFailures else {
-      // Give up: nothing is playing any more, and the UI must say so.
+    if case .giveUp(let refreshesLibrary) = Self.afterFailure(
+      count: consecutiveFailures, reachable: environment.reachability.isServerReachable())
+    {
+      // Nothing is playing any more, and the UI must say so.
       isMediaLoading = false
       pause()
-      // Several songs in a row failing on a reachable server usually means the
-      // server rebuilt its library and the cached song ids are gone.
-      if consecutiveFailures == Self.maxConsecutiveFailures + 1,
-        ConnectivityMonitor.shared.isServerReachable
-      {
-        SmartPlaybackService.shared.refreshSongLibrary()
-      }
+      if refreshesLibrary { environment.refreshLibrary(false) }
       return
     }
 

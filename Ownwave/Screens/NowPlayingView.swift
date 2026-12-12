@@ -841,10 +841,7 @@ private struct PlayPauseButton: View {
   @EnvironmentObject private var player: PlayerViewModel
   @Environment(\.palette) private var palette
 
-  private var isLoading: Bool {
-    !player.isMediaFailed
-      && (player.isMediaLoading || player.isBuffering || player.isWaitingForConnection)
-  }
+  private var isLoading: Bool { player.isLoading }
 
   var body: some View {
     Button(action: player.togglePlayback) {
