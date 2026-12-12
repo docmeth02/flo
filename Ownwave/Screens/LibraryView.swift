@@ -441,7 +441,7 @@ private struct DownloadRow: View {
       }
     }
     .buttonStyle(.plain)
-    .itemMenu(playlist.map(MenuTarget.playlist) ?? .album(album))
+    .itemMenu(playlist.map(MenuTarget.playlist) ?? .album(albumViewModel.asListed(album)))
   }
 
   private var row: some View {

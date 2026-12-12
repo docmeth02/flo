@@ -6,8 +6,8 @@
 import SwiftUI
 
 /// The compact button row of an album or playlist: Play, then round
-/// buttons for Shuffle, Download and Pin, and under them a note while a
-/// download runs or has failed.
+/// buttons for Shuffle, Download, an album's heart and Pin, and under them
+/// a note while a download runs or has failed.
 struct CollectionActions: View {
   /// The album or playlist, with the songs its screen loaded.
   private let target: MenuTarget
@@ -27,6 +27,7 @@ struct CollectionActions: View {
   @EnvironmentObject private var albumViewModel: AlbumViewModel
   @EnvironmentObject private var downloads: DownloadSession
   @EnvironmentObject private var pins: PinStore
+  @ObservedObject private var stars = StarStore.shared
   @Environment(\.palette) private var palette
   @Environment(\.contentWidth) private var width
 
@@ -69,6 +70,7 @@ struct CollectionActions: View {
         if !isWide {
           downloadButton.buttonStyle(CircleButtonStyle(size: size, foreground: downloadColor))
         }
+        if target.canLike { likeButton(size: size) }
         pinButton(size: size)
       }
       downloadNote
@@ -84,10 +86,27 @@ struct CollectionActions: View {
     .onReceive(downloads.changes(of: collection.id)) { refreshStored() }
   }
 
-  // MARK: - Pin
+  // MARK: - Like and Pin
 
   private var actions: MenuActions {
-    MenuActions(player: app.player, pins: pins, stars: StarStore.shared)
+    MenuActions(player: app.player, pins: pins, stars: stars)
+  }
+
+  /// The menu's Like, with its answer.
+  private func likeButton(size: CGFloat) -> some View {
+    var isLiked = actions.isLiked(target)
+    #if DEBUG
+      if let shown = Self.debugShownLiked { isLiked = shown }
+    #endif
+    return Button {
+      Task {
+        if let text = await actions.perform(.like, on: target) { scene.show(text) }
+      }
+    } label: {
+      Image(systemName: isLiked ? "heart.fill" : "heart")
+    }
+    .buttonStyle(CircleButtonStyle(size: size, foreground: isLiked ? .liked : nil))
+    .accessibilityLabel(isLiked ? "Unlike" : "Like")
   }
 
   private func pinButton(size: CGFloat) -> some View {

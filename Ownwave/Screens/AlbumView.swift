@@ -20,9 +20,10 @@ struct AlbumView: View {
   @StateObject private var loader = CollectionSongs()
   @State private var shades: CoverShades?
 
-  /// The album with the tracks shown, for playing, downloading and the menu.
+  /// The album with the tracks shown and the like the library lists, for
+  /// playing, downloading, the heart and the menu.
   private var loadedAlbum: Album {
-    var loaded = album
+    var loaded = albumViewModel.asListed(album)
     loaded.songs = loader.songs
     return loaded
   }
@@ -201,5 +202,17 @@ private struct TrackRow: View {
     .frame(minHeight: 52)
     .contentShape(Rectangle())
     .songActions(menu, play: play)
+  }
+}
+
+extension AlbumViewModel {
+  /// The album liked as the library lists it: a downloaded copy, and one
+  /// made for Go to Album, list no like of their own. StarStore's edits go
+  /// over it as over any listed state.
+  @MainActor func asListed(_ album: Album) -> Album {
+    guard let listed = albums.first(where: { $0.id == album.id }) else { return album }
+    var album = album
+    album.starred = listed.starred
+    return album
   }
 }

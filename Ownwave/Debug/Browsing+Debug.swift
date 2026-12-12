@@ -32,6 +32,13 @@
     }
   }
 
+  // FLO_DEBUG_SHOWN_LIKE=1|0 draws an album header's heart filled or empty,
+  // whatever the album's like, without liking anything on the account.
+  extension CollectionActions {
+    static let debugShownLiked = ProcessInfo.processInfo.environment["FLO_DEBUG_SHOWN_LIKE"]
+      .map { $0 == "1" }
+  }
+
   private struct DebugOpensCached<List: View>: ViewModifier {
     let cached: [Song]
     let list: ([Song]) -> List
