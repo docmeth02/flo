@@ -191,8 +191,7 @@ final class TasteTests: XCTestCase {
       why: MixReason.make(.init(explore: true)), reason: "r", scores: "")
     let record = MixRecord(
       at: now, mode: "playSomething", picks: [pick], eligible: 1, exploreShare: 1, notes: ["n"])
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: url) }
+    let url = try makeTemporaryFolder().appendingPathComponent("recent-mixes.json")
     let file = JSONFile<RecommendationLog.Saved?>(fileURL: url, label: "test", empty: nil)
     file.save(RecommendationLog.Saved(account: "srv|u1", mixes: [record]))
     XCTAssertEqual(

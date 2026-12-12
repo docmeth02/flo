@@ -12,6 +12,20 @@ extension XCTestCase {
     return UserDefaults(suiteName: name)!
   }
 
+  /// A folder of the test's own, removed when the test ends.
+  func makeTemporaryFolder() throws -> URL {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+    return folder
+  }
+
+  /// `store`, a plain one unless given, on a memory container of its own.
+  func makeMemoryStore<Store: CoreDataManager>(_ store: Store = CoreDataManager()) -> Store {
+    store.persistentContainer = CoreDataManager.inMemoryContainer()
+    return store
+  }
+
   /// Lets an answer's hop to the main actor run; yielding elsewhere would not.
   @MainActor func settle() async {
     for _ in 0..<5 { await Task.yield() }

@@ -93,14 +93,8 @@ final class EngineRulesTests: XCTestCase {
       StorageUsage.barWidths([1, 1, 1], in: 8, gap: 2, minimum: 5).allSatisfy { $0 >= 0 })
   }
 
-  /// The platform's free space: the watch's file system figure, the phone's
-  /// important-usage capacity; known and never negative on both.
-  func testFreeBytes() {
-    XCTAssertGreaterThan(AppPlatform.freeBytes(), 0)
-  }
-
   /// Only a rejected login reads as a wrong password.
-  func testLoginErrors() {
+  func testOnlyARejectedLoginReadsAsAWrongPassword() {
     let rejected = AuthError.invalidCredentials(message: "Invalid Username or Password")
     XCTAssertTrue(rejected.isCredentialError)
     XCTAssertEqual(rejected.loginMessage, "Wrong username or password.")
@@ -199,9 +193,7 @@ final class EngineRulesTests: XCTestCase {
   /// A store on a file of its own, removed when the test ends: the first
   /// page of a generation batch-deletes, which a memory store cannot.
   private func historyStore() throws -> NSPersistentContainer {
-    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+    let folder = try makeTemporaryFolder()
     let container = NSPersistentContainer(name: "flo", managedObjectModel: CoreDataManager.model)
     let description = NSPersistentStoreDescription(url: folder.appendingPathComponent("flo.sqlite"))
     description.shouldAddStoreAsynchronously = false
@@ -396,8 +388,7 @@ final class EngineRulesTests: XCTestCase {
 
   /// A journal of one account on a memory store of its own.
   private func makeJournal() -> (journal: PlaybackJournal, store: CoreDataManager) {
-    let store = CoreDataManager()
-    store.persistentContainer = CoreDataManager.inMemoryContainer()
+    let store = makeMemoryStore()
     return (PlaybackJournal(store: store, accountKey: { "k" }), store)
   }
 

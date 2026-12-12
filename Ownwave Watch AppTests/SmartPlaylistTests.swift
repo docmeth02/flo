@@ -259,8 +259,8 @@ final class SmartRulesTests: XCTestCase {
     var whileAsking: () -> Void = {}
     var stored: [String: Set<String>] = [:]
     var downloads: Set<String> = []
-    /// Playlists with songs still on their way.
-    var arriving: Set<String> = []
+    /// The songs still on their way, per playlist.
+    var arriving: [String: Set<String>] = [:]
     var queued: [[String]] = []
     /// Lists whose missing songs were queued without a target.
     var added: [[String]] = []
@@ -282,14 +282,15 @@ final class SmartRulesTests: XCTestCase {
           return ids.map { Song.fixture("row-\($0)", mediaFileId: $0) }
         },
         hasDownload: { self.downloads.contains($0) },
-        isArriving: { self.arriving.contains($0) },
+        isArriving: { !(self.arriving[$0] ?? []).isEmpty },
         stored: { self.stored[$0] ?? [] },
         queue: { playlist, songs in
-          self.arriving.insert(playlist.id)
+          // The downloads of other songs are cancelled.
+          self.arriving[playlist.id] = self.missing(songs, of: playlist.id)
           self.queued.append(songs.map(\.mediaFileId))
         },
         add: { playlist, songs in
-          self.arriving.insert(playlist.id)
+          self.arriving[playlist.id, default: []].formUnion(self.missing(songs, of: playlist.id))
           self.added.append(songs.map(\.mediaFileId))
         },
         remove: { id, keeping, order in
@@ -303,17 +304,18 @@ final class SmartRulesTests: XCTestCase {
         now: { self.now },
         settleDelay: .zero)
     }
+
+    /// Only a song that is not here downloads.
+    private func missing(_ songs: [Song], of id: String) -> Set<String> {
+      Set(songs.map(\.mediaFileId)).subtracting(stored[id] ?? [])
+    }
   }
 
   private let world = World()
   private var folder: URL!
 
   override func setUp() async throws {
-    folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-  }
-
-  override func tearDown() async throws {
-    try? FileManager.default.removeItem(at: folder)
+    folder = try makeTemporaryFolder()
   }
 
   private var playlist: Playlist {
@@ -339,9 +341,18 @@ final class SmartRulesTests: XCTestCase {
     world.stored["p"] = Set(ids)
   }
 
+  /// Songs of the playlist finished downloading.
+  private func land(_ ids: String...) {
+    world.stored["p", default: []].formUnion(ids)
+    world.arriving["p"]?.subtract(ids)
+  }
+
   /// Waits, two seconds at most, for work started in a task of its own.
-  private func until(_ done: () -> Bool) async {
+  private func until(
+    _ done: () -> Bool, file: StaticString = #filePath, line: UInt = #line
+  ) async {
     for _ in 0..<400 where !done() { try? await Task.sleep(for: .milliseconds(5)) }
+    XCTAssertTrue(done(), "timed out", file: file, line: line)
   }
 
   func testCountsWhatDiffers() {
@@ -409,12 +420,12 @@ final class SmartRulesTests: XCTestCase {
     XCTAssertEqual(world.queued, [["b", "c", "d", "c"]])
     XCTAssertTrue(sync.isPending("p"))
 
-    world.stored["p"]?.insert("c")
+    land("c")
     sync.settle("p")
     XCTAssertTrue(world.removals.isEmpty)
     XCTAssertTrue(sync.isPending("p"))
 
-    world.stored["p"]?.insert("d")
+    land("d")
     sync.settle("p")
     XCTAssertEqual(world.removals.map(\.keeping), [["b", "c", "d"]])
     // The order keeps a song where the list names it again.
@@ -465,11 +476,12 @@ final class SmartRulesTests: XCTestCase {
     world.server["p"] = ["b", "c"]
     let sync = makeSync()
     await sync.update(playlist)
-    world.stored["p"]?.insert("b")
+    land("b")
     sync.settleAll()
     XCTAssertTrue(sync.isPending("p"))
 
-    world.arriving = []
+    // The other song failed for good.
+    world.arriving = [:]
     sync.settleAll()
     XCTAssertFalse(sync.isPending("p"))
     XCTAssertTrue(world.removals.isEmpty)
@@ -487,7 +499,7 @@ final class SmartRulesTests: XCTestCase {
     let outcome = await sync.update(playlist)
     XCTAssertEqual(outcome, .empty)
 
-    world.stored["p"]?.insert("b")
+    land("b")
     sync.settleAll()
     XCTAssertTrue(world.removals.isEmpty)
     XCTAssertEqual(world.stored["p"], ["a", "b"])
@@ -557,7 +569,7 @@ final class SmartRulesTests: XCTestCase {
     download("a")
     world.server["p"] = ["b"]
     await makeSync().update(playlist)
-    world.stored["p"]?.insert("b")
+    land("b")
 
     let relaunched = makeSync()
     XCTAssertTrue(relaunched.isPending("p"))
@@ -571,7 +583,6 @@ final class SmartRulesTests: XCTestCase {
   /// update and removal.
   func testStateFilesOfEarlierBuildsStillRead() throws {
     let file = stateFile
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     var account = PlaylistSync.State.Account(
       enrolled: ["p", "q"], checkedAt: Date(timeIntervalSinceReferenceDate: 812_000_000),
       triedAt: Date(timeIntervalSinceReferenceDate: 812_003_600),
@@ -603,7 +614,6 @@ final class SmartRulesTests: XCTestCase {
     download("a")
     world.server["p"] = ["b"]
     // A folder that can be read but not written to.
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
     addTeardownBlock { [folder] in
       try? FileManager.default.setAttributes(
@@ -622,7 +632,6 @@ final class SmartRulesTests: XCTestCase {
   /// it reads, the sync goes on.
   func testAnUnreadableStateStartsAndRemovesNothing() async throws {
     let file = stateFile
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     try Data("not json".utf8).write(to: file.fileURL)
     download("a")
     world.server["p"] = ["b"]
@@ -678,7 +687,7 @@ final class SmartRulesTests: XCTestCase {
 
     sync.dropTargets()
     XCTAssertFalse(sync.isPending("p"))
-    world.stored["p"]?.insert("b")
+    land("b")
     sync.settleAll()
     XCTAssertTrue(world.removals.isEmpty)
     let account = try XCTUnwrap(stateFile.read().accounts["server|me"])
@@ -707,7 +716,7 @@ final class SmartRulesTests: XCTestCase {
     let sync = makeSync()
     await sync.update(playlist)
     sync.stop("p")
-    world.stored["p"]?.insert("b")
+    land("b")
     sync.settleAll()
     XCTAssertTrue(world.removals.isEmpty)
     XCTAssertFalse(makeSync().isPending("p"))
@@ -741,7 +750,7 @@ final class SmartRulesTests: XCTestCase {
     world.server["p"] = ["b"]
     let sync = makeSync()
     await sync.update(playlist)
-    world.stored["p"]?.insert("b")
+    land("b")
 
     world.account = "server|other"
     sync.settleAll()
@@ -759,7 +768,7 @@ final class SmartRulesTests: XCTestCase {
     world.playing = "x"
     let sync = makeSync()
     await sync.update(playlist)
-    world.stored["p"]?.insert("b")
+    land("b")
     sync.settleAll()
     XCTAssertEqual(world.stored["p"], ["b", "x"])
     XCTAssertEqual(world.removals.map(\.order), [["b"]])
@@ -778,7 +787,7 @@ final class SmartRulesTests: XCTestCase {
     let more = await sync.update(playlist)
     XCTAssertEqual(more, .started)
     XCTAssertTrue(sync.isPending("p"))
-    world.stored["p"]?.insert("c")
+    land("c")
     sync.settle("p")
     XCTAssertFalse(sync.isPending("p"))
     world.playing = nil
@@ -943,12 +952,9 @@ final class SmartRulesTests: XCTestCase {
     await until {
       RequestLog.shared.entries.contains { $0.text.contains("Smart lists 3 songs, 6 here") }
     }
-    XCTAssertTrue(
-      RequestLog.shared.entries.contains { $0.text.contains("Smart lists 3 songs, 6 here") })
 
     // Nothing goes when the new song is here; the screen offers the rest.
-    world.stored["p"]?.insert("x")
-    world.arriving = []
+    land("x")
     sync.settleAll()
     XCTAssertTrue(world.removals.isEmpty)
     let here: Set<String> = ["a", "b", "c", "d", "e", "f", "x"]
@@ -984,7 +990,7 @@ final class SmartRulesTests: XCTestCase {
     XCTAssertEqual(world.added, [["a", "f"]])
     XCTAssertTrue(sync.isPending("p"))
 
-    world.stored["p"]?.formUnion(["e", "f"])
+    land("e", "f")
     sync.settle("p")
     XCTAssertEqual(world.removals.map(\.keeping), [["a", "b", "c", "d", "e"]])
     XCTAssertEqual(world.removals.map(\.order), [["a", "b", "c", "d", "e"]])

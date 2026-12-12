@@ -74,10 +74,8 @@ final class DownloadSessionTests: XCTestCase {
   }
 
   func testJobStoreRoundTrip() throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
     let store = JSONFile<[DownloadJob]>.jobs(
-      at: directory.appendingPathComponent("jobs.json"), label: "download jobs")
+      at: try makeTemporaryFolder().appendingPathComponent("jobs.json"), label: "download jobs")
     XCTAssertEqual(store.load(), [])
 
     let album = Album(
@@ -102,11 +100,8 @@ final class DownloadSessionTests: XCTestCase {
   /// field and an album song with the fewest. A file that no longer reads
   /// leaves the transfers alone, and the next download starts the list over.
   func testJobFileOfBuild59StillReads() throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let store = JSONFile<[DownloadJob]>.jobs(
-      at: directory.appendingPathComponent("jobs.json"), label: "download jobs")
+      at: try makeTemporaryFolder().appendingPathComponent("jobs.json"), label: "download jobs")
     try Data(
       #"""
       [{"attempts":2,"collectionId":"pl","collectionName":"Mix","failed":true,"id":"pl:m1",
@@ -172,8 +167,7 @@ final class DownloadSessionTests: XCTestCase {
   /// A song is here only with its file, read per collection folder: a song
   /// two collections hold is here through the one whose file exists.
   func testOnlyFilesOnDiskCountAsHere() throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: root) }
+    let root = try makeTemporaryFolder()
     let album = root.appendingPathComponent("Media/al")
     try FileManager.default.createDirectory(at: album, withIntermediateDirectories: true)
     try Data("x".utf8).write(to: album.appendingPathComponent("m1.mp3"))

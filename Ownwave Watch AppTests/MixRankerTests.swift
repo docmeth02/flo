@@ -208,12 +208,10 @@ final class MixRankerTests: XCTestCase {
     let own = try XCTUnwrap(pick(ratings: [id: .init(stars: 5, source: .song)]))
     let album = try XCTUnwrap(pick(ratings: [id: .init(stars: 5, source: .album)]))
     let artist = try XCTUnwrap(pick(ratings: [id: .init(stars: 5, source: .artist)]))
-    XCTAssertTrue(own.scores.contains("rating=5+.35"), own.scores)
-    XCTAssertTrue(album.scores.contains("rating=5(album)+.35"), album.scores)
-    XCTAssertTrue(artist.scores.contains("rating=5(artist)+.35"), artist.scores)
-    XCTAssertTrue(own.reason.hasPrefix("boosted"), own.reason)
-    XCTAssertTrue(album.reason.hasPrefix("album boosted"), album.reason)
-    XCTAssertTrue(artist.reason.hasPrefix("artist boosted"), artist.reason)
+    XCTAssertEqual([own, album, artist].map(\.why.kind), [.rated, .rated, .rated])
+    XCTAssertEqual(own.why.note, "You rated this 5")
+    XCTAssertEqual(album.why.note, "From Album 0-0, an album you rated 5")
+    XCTAssertEqual(artist.why.note, "From an artist you rated 5")
   }
 
   /// An avoided artist's songs stay out unless their own rating says otherwise

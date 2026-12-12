@@ -44,12 +44,10 @@ final class ScrobbleOutboxTests: XCTestCase {
     [(songId: String, time: Date, storedRows: Int, complete: (Result<Void, Error>) -> Void)] = []
 
   override func setUpWithError() throws {
-    let container = CoreDataManager.inMemoryContainer()
-    store = Store()
-    store.persistentContainer = container
-
-    receiptsURL = FileManager.default.temporaryDirectory
-      .appendingPathComponent(UUID().uuidString).appendingPathComponent("receipts.json")
+    store = makeMemoryStore(Store())
+    // In a folder not made yet, where a test can put a file instead.
+    receiptsURL = try makeTemporaryFolder()
+      .appendingPathComponent("receipts").appendingPathComponent("receipts.json")
     triggers = PassthroughSubject()
     makeOutbox()
   }
@@ -78,7 +76,6 @@ final class ScrobbleOutboxTests: XCTestCase {
     // A retry timer still pending must find no outbox.
     outbox = nil
     store = nil
-    try? FileManager.default.removeItem(at: receiptsURL.deletingLastPathComponent())
   }
 
   private func payload(_ songId: String, at time: Date = Date()) -> ScrobblePayload {

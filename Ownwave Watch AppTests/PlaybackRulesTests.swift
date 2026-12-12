@@ -51,7 +51,7 @@ final class PlaybackRulesTests: XCTestCase {
 
   /// Only Navidrome's own answer to a login logs out; a bare 401 from a proxy
   /// and a lost connection keep the session.
-  func testLoginErrors() {
+  func testOnlyNavidromesOwnAnswerRejectsALogin() {
     let body = Data(#"{"error":"Invalid username or password"}"#.utf8)
     XCTAssertEqual(
       AuthError(login: status(401), body: body),

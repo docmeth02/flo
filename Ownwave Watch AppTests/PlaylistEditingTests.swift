@@ -47,8 +47,7 @@ final class PlaylistEditingTests: XCTestCase {
 
   /// The file of those orders as build 59 wrote it.
   func testTheRepeatsFileOfBuild59StillReads() throws {
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: url) }
+    let url = try makeTemporaryFolder().appendingPathComponent("playlist-repeats.json")
     try Data(#"{"p":["m1","m2","m1"]}"#.utf8).write(to: url)
     let file = JSONFile(fileURL: url, label: "test", empty: DownloadStore.repeats.empty)
     XCTAssertEqual(try file.read(), ["p": ["m1", "m2", "m1"]])
@@ -110,7 +109,11 @@ final class PlaylistEditingTests: XCTestCase {
     var older: AsyncStream<[Song]>.Continuation!
     let slow = AsyncStream<[Song]> { older = $0 }
     let first = Task { await loader.load { slow } }
-    await Task.yield()
+    // The older load is under way once the device's songs show.
+    let device = [Song.fixture("device")]
+    older.yield(device)
+    for _ in 0..<1000 where loader.songs != device { await Task.yield() }
+    XCTAssertEqual(loader.songs, device)
 
     loader.refresh()
     let newer = [Song.fixture("new")]
