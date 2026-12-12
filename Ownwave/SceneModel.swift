@@ -140,6 +140,18 @@ final class SceneModel: ObservableObject {
     deleting = nil
   }
 
+  /// Up Next's Clear, with the toast to take it back.
+  func clearUpNext() {
+    showUndo(of: player.clearUpNext(), "Cleared Up Next")
+  }
+
+  /// The toast for rows taken out of Up Next, whose Undo puts them back
+  /// where they were; none when nothing was taken out.
+  func showUndo(of removed: [RemovedQueueEntry], _ text: String) {
+    guard !removed.isEmpty else { return }
+    show(text) { [player] in player.undoRemove(removed) }
+  }
+
   /// Shows `text` at the bottom for a few seconds, with Undo when given.
   func show(_ text: String, undo: (() -> Void)? = nil) {
     let toast = Toast(text: text, undo: undo)

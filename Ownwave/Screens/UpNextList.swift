@@ -188,7 +188,7 @@ private struct QueueCollection: UIViewRepresentable {
             tint: self.list.tint, mode: self.list.mode, close: self.list.close,
             clear: { [weak self] in
               guard let list = self?.list else { return }
-              list.scene.clearUpNext(of: list.player)
+              list.scene.clearUpNext()
             }
           )
           .environmentObject(self.list.player)
@@ -212,7 +212,8 @@ private struct QueueCollection: UIViewRepresentable {
             .environmentObject(list.app)
             .environmentObject(list.scene)
             .environmentObject(list.pins)
-            .environment(\.openRoute, list.openRoute)
+            // Asked for at the tap: the window's shell may have changed.
+            .environment(\.openRoute, EnvironmentAction { [weak self] in self?.list.openRoute($0) })
         }
         .margins(.horizontal, UpNextRow.margin)
         .margins(.vertical, 10)
@@ -259,7 +260,7 @@ private struct QueueCollection: UIViewRepresentable {
       guard let index = index(of: id), let removed = player.removeFromQueue(at: index) else {
         return false
       }
-      list.scene.showUndo(of: [removed], in: player, "Removed from Up Next")
+      list.scene.showUndo(of: [removed], "Removed from Up Next")
       return true
     }
 
@@ -490,19 +491,5 @@ struct UpNextRow: View {
     .accessibilityActions {
       if let remove { Button("Remove", action: remove) }
     }
-  }
-}
-
-extension SceneModel {
-  /// Up Next's Clear, with the toast to take it back.
-  func clearUpNext(of player: PlayerViewModel) {
-    showUndo(of: player.clearUpNext(), in: player, "Cleared Up Next")
-  }
-
-  /// The toast for rows taken out of Up Next, whose Undo puts them back
-  /// where they were; none when nothing was taken out.
-  func showUndo(of removed: [RemovedQueueEntry], in player: PlayerViewModel, _ text: String) {
-    guard !removed.isEmpty else { return }
-    show(text) { player.undoRemove(removed) }
   }
 }

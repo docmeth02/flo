@@ -40,7 +40,7 @@ struct ItemMenuItems: View {
       if target.queueRow != nil {
         Button("Remove from Up Next", systemImage: "minus.circle") {
           let removed = actions.removeFromQueue(target)
-          scene.showUndo(of: removed.map { [$0] } ?? [], in: app.player, "Removed from Up Next")
+          scene.showUndo(of: removed.map { [$0] } ?? [], "Removed from Up Next")
         }
       } else {
         button("Add to Queue", "text.line.last.and.arrowtriangle.forward", .addToQueue)

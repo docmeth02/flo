@@ -50,7 +50,7 @@
         .map(MenuTarget.queued)
       let actions = MenuActions(player: player, pins: .shared, stars: .shared)
       switch (action, target) {
-      case ("clear", _): scene.clearUpNext(of: player)
+      case ("clear", _): scene.clearUpNext()
       case ("next", let target?):
         let text = await actions.perform(.playNext, on: target)
         debugLog("up next action hook: says \(text ?? "nothing")")
@@ -58,7 +58,7 @@
       case ("remove", let target?):
         let removed = actions.removeFromQueue(target)
         debugLog("up next action hook: removed \(removed?.song.title ?? "nothing")")
-        scene.showUndo(of: removed.map { [$0] } ?? [], in: player, "Removed from Up Next")
+        scene.showUndo(of: removed.map { [$0] } ?? [], "Removed from Up Next")
       case ("album", .song(let song, _, _, _)?):
         let album = await app.albums.album(
           id: song.albumId, name: song.albumName, artist: song.artist)
