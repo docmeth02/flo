@@ -515,6 +515,64 @@ final class ScrobbleOutboxTests: XCTestCase {
     XCTAssertEqual(outbox.pendingListens().map(\.songId), ["c"])
   }
 
+  /// A play, a rating of a song and of an artist and a like, all unsent,
+  /// and what is left of them.
+  private func makeWork() -> (drop: () -> Bool, left: () -> [String]) {
+    let ratings = RatingStore(defaults: makeDefaults(), canSend: { false }, send: { _, _ in })
+    let stars = StarStore(defaults: makeDefaults(), canSend: { false }, send: { _, _ in })
+    reachable = false
+    outbox.enqueue(payload("a"))
+    ratings.set(5, playbackID: "s1")
+    ratings.setArtist(4, artistId: "ar1")
+    stars.setSong(true, id: "s2")
+    return (
+      { AuthViewModel.dropPendingWork(outbox: self.outbox, ratings: ratings, stars: stars) },
+      {
+        self.storedRows.compactMap(\.songId)
+          + ["s1", "ar1"].filter(ratings.isPending) + ["s2"].filter(stars.isPending)
+      }
+    )
+  }
+
+  /// Whatever becomes of the plays, the user's logout takes the edits.
+  func testAnExplicitLogoutDropsTheEditsAlsoWhenThePlaysCannotBeDeleted() {
+    let (drop, left) = makeWork()
+    store.failSaves = true
+    work.settle(.logout(keepsWork: false), account: account, drop: drop)
+    XCTAssertEqual(left(), ["a"])
+    XCTAssertEqual(work.owner, "server|a")
+  }
+
+  func testAnExplicitLogoutLeavesNoWorkAndNoOwner() {
+    let (drop, left) = makeWork()
+    work.settle(.logout(keepsWork: false), account: account, drop: drop)
+    XCTAssertEqual(left(), [])
+    XCTAssertNil(work.owner)
+  }
+
+  func testALogoutThatKeepsTheWorkKeepsPlaysAndEditsForItsAccount() {
+    let (drop, left) = makeWork()
+    work.settle(.logout(keepsWork: true), account: account, drop: drop)
+    XCTAssertEqual(left(), ["a", "s1", "ar1", "s2"])
+    XCTAssertEqual(work.owner, "server|a")
+
+    work.settle(.signIn, account: account, drop: drop)
+    XCTAssertEqual(left(), ["a", "s1", "ar1", "s2"])
+    XCTAssertEqual(work.owner, "server|a")
+  }
+
+  func testAnotherAccountsSignInDropsKeptPlaysAndEdits() {
+    let (drop, left) = makeWork()
+    work.settle(.logout(keepsWork: true), account: account, drop: drop)
+    // Nobody is signed in, and nothing goes.
+    work.settle(.signIn, account: nil, drop: drop)
+    XCTAssertEqual(left(), ["a", "s1", "ar1", "s2"])
+
+    work.settle(.signIn, account: "server|b", drop: drop)
+    XCTAssertEqual(left(), [])
+    XCTAssertNil(work.owner)
+  }
+
   /// A row of the server's play log for the listen.
   private func logged(_ payload: ScrobblePayload, id: Int64 = 1, offset: Int64 = 0) -> ScrobbleRow {
     ScrobbleRow(

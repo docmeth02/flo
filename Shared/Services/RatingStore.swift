@@ -301,13 +301,16 @@ import Foundation
     if edits.isIdle, artistEdits.isIdle { Task { await refreshFromServer() } }
   }
 
+  /// Drops the edits the server has not taken; they are the account's on
+  /// record in `PendingWork`, which says when they go.
   func forgetPendingEdits() {
     edits.forgetAccount()
     artistEdits.forgetAccount()
     publish()
   }
 
-  /// Called on logout; internal for tests.
+  /// Called on logout; internal for tests. The unsent edits stay: a logout
+  /// that does not keep them drops them itself, before its actions run.
   func forgetAccount() {
     account += 1
     server = [:]
@@ -319,7 +322,7 @@ import Foundation
     artistConfirmed = [:]
     defaults.removeObject(forKey: UserDefaultsKeys.confirmedRatings)
     defaults.removeObject(forKey: UserDefaultsKeys.confirmedArtistRatings)
-    if UserDefaultsManager.pendingWorkAccount == nil { forgetPendingEdits() } else { publish() }
+    publish()
   }
 
   /// 1 to 5 by id, without the unrated.

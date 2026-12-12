@@ -226,15 +226,6 @@ final class SessionTests: XCTestCase {
         defaults: "https://music.example.com", keychain: .failure(Locked())), .keep)
   }
 
-  func testPendingWorkIsKeptForTheSameAccountAndDroppedForAnother() {
-    let anna = "music.example.com|anna"
-    XCTAssertFalse(AuthViewModel.dropsPendingWork(waiting: anna, signingInAs: anna))
-    XCTAssertTrue(
-      AuthViewModel.dropsPendingWork(waiting: anna, signingInAs: "music.example.com|ben"))
-    XCTAssertTrue(AuthViewModel.dropsPendingWork(waiting: anna, signingInAs: nil))
-    XCTAssertFalse(AuthViewModel.dropsPendingWork(waiting: nil, signingInAs: anna))
-  }
-
   /// The password changed on the server: the account's plays and edits wait
   /// for its next sign-in. Any other failure keeps the session.
   func testOnlyARejectedPasswordAtTheSilentReloginLogsOutAndKeepsPendingWork() {

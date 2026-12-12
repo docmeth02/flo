@@ -30,6 +30,8 @@ import Foundation
   private var account = 0
 
   /// `name` labels the debug log; `defaults` and `canSend` are for tests.
+  /// `canSend` is asked whenever edits wait, also for one just made: the
+  /// app's records their owner there.
   init(
     name: String, key: String, defaults: UserDefaults = .standard,
     canSend: @escaping () -> Bool = PendingEdits.serverReachable, send: @escaping Send
@@ -42,9 +44,11 @@ import Foundation
     values = defaults.dictionary(forKey: key) as? [String: Value] ?? [:]
   }
 
-  /// Sends only while logged in and the server answers.
+  /// Sends only while the edits are the signed-in account's, which they
+  /// become when they have no owner yet, and the server answers.
   nonisolated static func serverReachable() -> Bool {
-    AuthService.shared.accountKey != nil && ConnectivityMonitor.shared.canReachServer
+    PendingWork().claim(for: AuthService.shared.accountKey)
+      && ConnectivityMonitor.shared.canReachServer
   }
 
   subscript(id: String) -> Value? { values[id] }

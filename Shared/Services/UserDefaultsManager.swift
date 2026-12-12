@@ -163,14 +163,6 @@ enum UserDefaultsManager {
     }
   }
 
-  /// The account a session ended for without dropping its queued plays and
-  /// pending edits (its password changed on the server); they wait for it to
-  /// sign in again and go when another account does.
-  static var pendingWorkAccount: String? {
-    get { UserDefaults.standard.string(forKey: UserDefaultsKeys.pendingWorkAccount) }
-    set { UserDefaults.standard.set(newValue, forKey: UserDefaultsKeys.pendingWorkAccount) }
-  }
-
   /// A cellular download setting changed while the downloads could not be
   /// restarted; kept so a relaunch in between still restarts them.
   static var downloadsRestartOnActivation: Bool {

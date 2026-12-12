@@ -91,7 +91,7 @@ enum UserDefaultsKeys {
   static let pendingStarSongs = "pendingStarSongs"
   static let confirmedRatings = "confirmedRatings"
   static let confirmedArtistRatings = "confirmedArtistRatings"
-  // The account whose queued plays and pending edits outlived its session.
+  // The account the queued plays and pending edits belong to (PendingWork).
   static let pendingWorkAccount = "pendingWorkAccount"
   static let downloadsRestartOnActivation = "downloadsRestartOnActivation"
 }

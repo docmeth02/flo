@@ -181,12 +181,6 @@ import Foundation
     return .retryLater
   }
 
-  /// Whether the plays and edits `waiting` kept at its logout must go: only
-  /// the account that queued them may send them. Nil: none were kept.
-  static func dropsPendingWork(waiting: String?, signingInAs account: String?) -> Bool {
-    waiting != nil && waiting != account
-  }
-
   /// Silent re-login with the stored server, username and saved password. Only
   /// a rejected password logs out; any other failure, an unreadable Keychain
   /// included, keeps the session and retries once the network comes back.
@@ -290,8 +284,11 @@ import Foundation
       do throws(AuthError) {
         let data = try await AuthService.shared.login(
           serverUrl: serverUrl, username: username, password: password)
-        Self.settlePendingWork(
-          signingInAs: AuthService.accountKey(serverURL: serverUrl, userId: data.id))
+        // Before this login is in use, so it never sends another account's.
+        let account = AuthService.accountKey(serverURL: serverUrl, userId: data.id)
+        if !Self.settlePendingWork(.signIn, account: account) {
+          RequestLog.shared.note("login: not removed, another account's queued plays")
+        }
         self.persistAuthData(data, serverUrl: serverUrl)
         self.needsReauthentication = false
 
@@ -318,23 +315,34 @@ import Foundation
     }
   }
 
-  /// Plays and edits kept by `logout(keepingPendingWork:)` go to the server
-  /// only when the same account signs in again.
-  private static func settlePendingWork(signingInAs account: String?) {
-    guard let waiting = UserDefaultsManager.pendingWorkAccount else { return }
-    UserDefaultsManager.pendingWorkAccount = nil
-    guard dropsPendingWork(waiting: waiting, signingInAs: account) else { return }
-    ScrobbleQueueManager.shared.clearAll()
-    RatingStore.shared.forgetPendingEdits()
-    StarStore.shared.forgetPendingEdits()
+  /// What a sign-in or a logout of `account` means for the queued plays and
+  /// the unsent edits is `PendingWork`'s to say. False when plays that had to
+  /// go could not be deleted; its record keeps them from being sent.
+  private static func settlePendingWork(_ event: PendingWork.Event, account: String?) -> Bool {
+    var cleared = true
+    PendingWork().settle(event, account: account) {
+      cleared = dropPendingWork(outbox: .shared, ratings: .shared, stars: .shared)
+      return cleared
+    }
+    return cleared
+  }
+
+  /// Drops the queued plays and the unsent edits, the edits first: nothing
+  /// keeps them from going. False when the plays' delete could not be saved.
+  static func dropPendingWork(
+    outbox: ScrobbleQueueManager, ratings: RatingStore, stars: StarStore
+  ) -> Bool {
+    ratings.forgetPendingEdits()
+    stars.forgetPendingEdits()
+    return outbox.clearAll()
   }
 
   /// `keepingPendingWork` keeps the account's queued plays and unsent edits
   /// for its next sign-in; the account's other data goes either way.
   func logout(keepingPendingWork: Bool = false) {
     sessionGeneration += 1
-    UserDefaultsManager.pendingWorkAccount =
-      keepingPendingWork ? AuthService.shared.accountKey : nil
+    // Read while the session lasts; the pending work is settled for it below.
+    let account = AuthService.shared.accountKey
 
     // A keychain error must not skip the rest: a half logout leaves this
     // account's data and requests behind for the next.
@@ -370,13 +378,14 @@ import Foundation
     UserDefaultsManager.removeObject(key: UserDefaultsKeys.serverURL)
 
     // The library caches feed smart shuffle; the next account must not
-    // inherit this account's songs, albums or starred list. Queued scrobbles
-    // would be submitted with the next account's credentials.
+    // inherit this account's songs, albums or starred list. Queued plays and
+    // unsent edits would go out under the next account, unless this one
+    // still has to deliver them.
     LibraryCacheManager.shared.clearCache()
     Loudness.shared.clear()
     StreamCacheManager.shared.clearCache()
-    if UserDefaultsManager.pendingWorkAccount == nil {
-      ScrobbleQueueManager.shared.clearAll()
+    if !Self.settlePendingWork(.logout(keepsWork: keepingPendingWork), account: account) {
+      notRemoved.append("queued plays")
     }
     URLCache.shared.removeAllCachedResponses()
     CoverArtCacheManager.shared.clearCache()
