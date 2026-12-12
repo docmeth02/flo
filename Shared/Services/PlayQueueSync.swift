@@ -137,8 +137,8 @@ struct RemoteQueue: Equatable {
   static let debounce: Duration = .seconds(5)
   /// A fetch that is not asked for by the user waits this long after the last.
   static let fetchInterval: TimeInterval = 60
-  /// About 1500 songs; the server takes 10 MiB of form.
-  static let saveBudget = 400_000
+  /// The songs a save sends at most; the server takes 10 MiB of form.
+  static let saveLimit = 1500
 
   private weak var player: PlayerViewModel?
   private var events: AnyCancellable?
@@ -275,28 +275,31 @@ struct RemoteQueue: Equatable {
       var landed = false
       while saveWanted {
         saveWanted = false
-        guard AuthService.shared.accountKey != nil,
-          let snapshot = player?.snapshot(budgetBytes: Self.saveBudget)
+        guard AuthService.shared.accountKey != nil, let player,
+          let ids = player.queueIds(limit: Self.saveLimit)
         else {
           RequestLog.shared.trace("queue sync: skipped: nothing to save")
           continue
         }
+        let position = player.currentPosition
         guard ConnectivityMonitor.shared.canReachServer else {
           RequestLog.shared.trace("queue sync: skipped: offline")
           continue
         }
-        landed = await save(snapshot) || landed
+        landed = await save(ids, position: position) || landed
       }
       writer = nil
       if landed { fetch(force: false) }
     }
   }
 
-  private func save(_ snapshot: QueueSnapshot) async -> Bool {
+  /// Saves the queue from its current song on (`ids`), which stands at
+  /// `position` seconds.
+  private func save(_ ids: [String], position: Double) async -> Bool {
     let request: URLRequest
     do {
       request = try Self.saveRequest(
-        snapshot, server: UserDefaultsManager.serverBaseURL,
+        ids: ids, currentIndex: 0, position: position, server: UserDefaultsManager.serverBaseURL,
         credentials: AuthService.shared.sessionSnapshot().subsonicCredentials, client: Self.client)
     } catch {
       RequestLog.shared.trace("queue sync: skipped: \(error.localizedDescription)")
@@ -317,9 +320,7 @@ struct RemoteQueue: Equatable {
       RequestLog.shared.trace("queue sync: save failed: \(failure)")
       return false
     }
-    RequestLog.shared.trace(
-      "queue sync: saved \(snapshot.entries.count) \(snapshot.activeIndex) "
-        + "\(Int(snapshot.position)) s")
+    RequestLog.shared.trace("queue sync: saved \(ids.count) 0 \(Int(position)) s")
     return true
   }
 
@@ -451,9 +452,12 @@ extension PlayQueueSync {
     let position: Int
   }
 
-  /// The save as a form post, credentials in the query under `client`.
+  /// The save as a form post, credentials in the query under `client`:
+  /// the songs' ids in play order, which of them is current and where it
+  /// stands, in seconds.
   nonisolated static func saveRequest(
-    _ snapshot: QueueSnapshot, server: String, credentials: String, client: String
+    ids: [String], currentIndex: Int, position: Double, server: String, credentials: String,
+    client: String
   ) throws -> URLRequest {
     let url =
       server + API.SubsonicEndpoint.savePlayQueueByIndex
@@ -461,8 +465,7 @@ extension PlayQueueSync {
     var request = try URLRequest(url: url, method: .post)
     request.timeoutInterval = 15
     let form = SaveForm(
-      id: snapshot.entries.map(\.song.playbackID), currentIndex: snapshot.activeIndex,
-      position: Int((snapshot.position * 1000).rounded()))
+      id: ids, currentIndex: currentIndex, position: Int((position * 1000).rounded()))
     return try URLEncodedFormParameterEncoder.inOrder.encode(form, into: request)
   }
 

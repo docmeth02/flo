@@ -99,6 +99,14 @@ extension PlayerViewModel {
     ).trimmed(toFit: budgetBytes)
   }
 
+  /// The ids of the queue from the current song on, at most `limit`: what a
+  /// save to the server sends, which needs none of a snapshot's song data.
+  /// Nil for a radio station or an empty queue.
+  func queueIds(limit: Int) -> [String]? {
+    guard nowPlaying != nil, !isLiveRadio else { return nil }
+    return queue[activeQueueIdx...].prefix(limit).map { $0.id ?? "" }
+  }
+
   /// Whether the current song of `snapshot` can start here: it is on the
   /// device, or it may stream and the server answers.
   static func canStart(
