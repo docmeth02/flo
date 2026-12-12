@@ -542,10 +542,13 @@ class AlbumViewModel: ObservableObject {
     let artists = await loadedOrCached(self.artists, .artists)
     let playlists = await loadedOrCached(self.playlists, .playlists)
     guard AuthService.shared.sessionEpoch == epoch else { return false }
-    // A list the server answered with meanwhile stays.
-    if self.albums.isEmpty, !albums.isEmpty { self.albums = albums }
-    if self.artists.isEmpty, !artists.isEmpty { self.artists = artists }
-    if self.playlists.isEmpty, !playlists.isEmpty { self.playlists = playlists }
+    // A list the server answered with meanwhile stays, an empty one too.
+    func isUnloaded(_ library: Library) -> Bool { state(library).loadedAt == nil }
+    if self.albums.isEmpty, isUnloaded(.albums), !albums.isEmpty { self.albums = albums }
+    if self.artists.isEmpty, isUnloaded(.artists), !artists.isEmpty { self.artists = artists }
+    if self.playlists.isEmpty, isUnloaded(.playlists), !playlists.isEmpty {
+      self.playlists = playlists
+    }
     // Not offline: a failed load would be asked again on every return.
     if ConnectivityMonitor.shared.canReachServer {
       if self.albums.isEmpty { fetch(.albums) }
