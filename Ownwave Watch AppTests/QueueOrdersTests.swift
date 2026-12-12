@@ -81,48 +81,86 @@ final class QueueOrdersTests: XCTestCase {
 
   func testRemove() {
     var orders = shuffled()
-    orders.remove(row("c"))
+    orders.remove([row("c")])
     XCTAssertEqual(ids(orders.played), "aebd")
     XCTAssertEqual(ids(orders.stored), "abde")
     XCTAssertEqual(orders.currentIndex, 0)
     assertConsistent(orders, current: "a")
 
     orders = unshuffled()
-    orders.remove(row("d"))
+    orders.remove([row("d")])
     XCTAssertEqual(ids(orders.played), "abce")
+    assertConsistent(orders, current: "b")
+  }
+
+  /// Clear: the rows after the current one go from both orders, and the
+  /// rows played before it stay.
+  func testRemoveEverythingAfterTheCurrentRow() {
+    var orders = shuffled()
+    orders.remove(list("ebd"))
+    XCTAssertEqual(ids(orders.played), "ca")
+    XCTAssertEqual(ids(orders.stored), "ac")
+    assertConsistent(orders, current: "a")
+
+    orders = unshuffled()
+    orders.remove(list("cde"))
+    XCTAssertEqual(ids(orders.played), "ab")
     assertConsistent(orders, current: "b")
   }
 
   func testUndoPutsTheRowBack() {
     var orders = shuffled()
-    orders.remove(row("e"))
-    orders.reinsert(row("e"), at: 2, storedIndex: 4)
+    orders.remove([row("e")])
+    orders.reinsert([(row("e"), 2, 4)])
     XCTAssertEqual(ids(orders.played), "caebd")
     XCTAssertEqual(ids(orders.stored), "abcde")
     assertConsistent(orders, current: "a")
 
     orders = unshuffled()
-    orders.remove(row("d"))
-    orders.reinsert(row("d"), at: 3, storedIndex: 3)
+    orders.remove([row("d")])
+    orders.reinsert([(row("d"), 3, 3)])
     XCTAssertEqual(ids(orders.played), "abcde")
     assertConsistent(orders, current: "b")
+  }
+
+  /// Rows taken out together come back where each was in both orders,
+  /// whatever order they are handed back in. Where the queue moved past
+  /// their places they follow the current row in the order they had.
+  func testUndoPutsRowsTakenOutTogetherBackWhereEachWas() {
+    var orders = shuffled()
+    orders.remove(list("ebd"))
+    orders.reinsert([(row("d"), 4, 3), (row("e"), 2, 4), (row("b"), 3, 1)])
+    XCTAssertEqual(ids(orders.played), "caebd")
+    XCTAssertEqual(ids(orders.stored), "abcde")
+    assertConsistent(orders, current: "a")
+
+    orders = unshuffled()
+    orders.remove(list("cde"))
+    orders.reinsert([(row("e"), 4, 4), (row("c"), 2, 2), (row("d"), 3, 3)])
+    XCTAssertEqual(ids(orders.played), "abcde")
+    assertConsistent(orders, current: "b")
+
+    orders = QueueOrders(played: list("abxy"), stored: [], currentIndex: 3, isShuffling: false)
+    orders.reinsert([(row("c"), 2, 2), (row("d"), 3, 3), (row("e"), 4, 4)])
+    XCTAssertEqual(ids(orders.played), "abxycde")
+    assertConsistent(orders, current: "y")
   }
 
   /// A row removed before the current one comes back after it, and one whose
   /// place is gone goes to the end.
   func testUndoNeverGoesBeforeTheCurrentRow() {
     var orders = shuffled()
-    orders.remove(row("c"))
-    orders.reinsert(row("c"), at: 0, storedIndex: 2)
+    orders.remove([row("c")])
+    orders.reinsert([(row("c"), 0, 2)])
     XCTAssertEqual(ids(orders.played), "acebd")
     XCTAssertEqual(ids(orders.stored), "abcde")
     assertConsistent(orders, current: "a")
 
     orders = unshuffled()
-    orders.remove(row("a"))
-    orders.remove(row("e"))
-    orders.reinsert(row("a"), at: 0, storedIndex: 0)
-    orders.reinsert(row("e"), at: 9, storedIndex: 9)
+    orders.remove([row("a")])
+    orders.remove([row("e")])
+    orders.reinsert([(row("a"), 0, 0)])
+    orders.reinsert([(row("e"), 9, 9)])
     XCTAssertEqual(ids(orders.played), "bacde")
     assertConsistent(orders, current: "b")
   }

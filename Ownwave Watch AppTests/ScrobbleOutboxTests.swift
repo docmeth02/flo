@@ -91,6 +91,7 @@ final class ScrobbleOutboxTests: XCTestCase {
 
   /// Lets the outbox handle a send result, which it takes on the main actor.
   private func answer(_ index: Int, _ result: Result<Void, Error>) async {
+    await settle { sends.count > index }
     sends[index].complete(result)
     await settle()
   }
@@ -289,6 +290,38 @@ final class ScrobbleOutboxTests: XCTestCase {
   /// What `AuthViewModel` does with the rows at a sign-in and at a logout.
   private func settleWork(_ event: PendingWork.Event) {
     work.settle(event, account: account) { outbox.clearAll() }
+  }
+
+  /// A launch that could not read the rows lists none, and a sign-in of
+  /// another account then has nothing to delete: the rows are not gone, so
+  /// they stay nobody's until a delete has read and removed them. A play
+  /// meanwhile does not join them, and they keep their receipts.
+  func testRowsALaunchCouldNotReadAreNotClearedUnseen() async {
+    reachable = false
+    outbox.enqueue(payload("a"))
+    let receipts = ScrobbleReceipts(fileURL: receiptsURL)
+    let mark = ScrobbleReceipts.Receipt(
+      row: storedRows[0].objectID.uriRepresentation().absoluteString)
+    receipts.markUnanswered(mark)
+    store.failFetches = true
+    makeOutbox()
+    account = "server|b"
+    settleWork(.signIn)
+    XCTAssertEqual(work.owner, PendingWork.nobody)
+
+    reachable = true
+    outbox.enqueue(payload("b"))
+    await settle { sends.count == 1 }
+    XCTAssertEqual(sends.map(\.songId), ["b"])
+    store.failFetches = false
+    XCTAssertEqual(storedRows.map(\.songId), ["a"])
+    XCTAssertTrue(ScrobbleReceipts(fileURL: receiptsURL).isUnanswered(mark))
+
+    triggers.send()
+    await settle()
+    XCTAssertEqual(sends.count, 1)
+    XCTAssertTrue(storedRows.isEmpty)
+    XCTAssertEqual(work.owner, "server|b")
   }
 
   func testAPlayIsItsAccountsFromTheMomentItIsQueued() {
@@ -690,10 +723,11 @@ final class ScrobbleOutboxTests: XCTestCase {
       logged(listen, id: 1, offset: 60),
     ]
     triggers.send()
-    await settle()
+    await settle { sends.count == 2 }
     XCTAssertEqual(lookups.count, 1)
     XCTAssertEqual(sends.map(\.songId), ["a", "a"])
     await answer(1, .success(()))
+    await settle { storedRows.isEmpty }
     XCTAssertTrue(storedRows.isEmpty)
   }
 
@@ -869,7 +903,7 @@ final class ScrobbleOutboxTests: XCTestCase {
     outbox.enqueue(unanswered)
     reachable = true
     triggers.send()
-    await settle()
+    await settle { !sends.isEmpty }
     // The first is delivered but its delete fails, the second goes unanswered.
     store.failSaves = true
     await answer(0, .success(()))
@@ -891,7 +925,7 @@ final class ScrobbleOutboxTests: XCTestCase {
     // Read again, the delivered row is not sent and the other is looked up.
     makeOutbox()
     triggers.send()
-    await settle()
+    await settle { sends.count == 3 }
     XCTAssertEqual(lookups, [window(unanswered)])
     XCTAssertEqual(sends.map(\.songId), ["a", "b", "b"])
   }

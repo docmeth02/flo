@@ -49,6 +49,9 @@ struct CollectionDetailView: View {
   var blursCover = false
   /// The tracks' artist line is left out where it repeats this one.
   var artist = ""
+  /// An album's tracks stand under a heading per disc when it has more than
+  /// one.
+  var groupsDiscs = false
   let trackNumber: (_ index: Int, _ song: Song) -> Int
   /// Built on demand, so a playlist is only converted when it is played.
   let playable: () -> Album
@@ -206,7 +209,7 @@ struct CollectionDetailView: View {
   private var tracks: some View {
     TrackRows(
       songs: songs, playingId: playerViewModel.nowPlayingId, artist: artist, tint: tint,
-      context: title, trackNumber: trackNumber,
+      context: title, groupsDiscs: groupsDiscs, trackNumber: trackNumber,
       onHold: { song, context in
         menu = .song(song, context: context, isFromPlaylist: playable().isPlaylist)
       },
@@ -239,9 +242,10 @@ struct CollectionDetailView: View {
   }
 }
 
-/// The tracks on one platter, by position: a playlist can hold a song twice.
-/// Equal while what the rows show is unchanged, so a download's progress or
-/// a message from the iPhone leaves a long list alone.
+/// The tracks on one platter, by position: a playlist can hold a song twice;
+/// an album of several discs has a platter under a heading for each. Equal
+/// while what the rows show is unchanged, so a download's progress or a
+/// message from the iPhone leaves a long list alone.
 private struct TrackRows: View, Equatable {
   let songs: [Song]
   /// The id `PlayerViewModel.isCurrent` compares.
@@ -251,6 +255,7 @@ private struct TrackRows: View, Equatable {
   let tint: Color
   /// The collection's title, which the song menu names.
   let context: String
+  let groupsDiscs: Bool
   let trackNumber: (_ index: Int, _ song: Song) -> Int
   let onHold: (_ song: Song, _ context: String) -> Void
   let play: (_ index: Int) -> Void
@@ -259,11 +264,30 @@ private struct TrackRows: View, Equatable {
   // the actions read what they need when they run.
   static func == (lhs: Self, rhs: Self) -> Bool {
     lhs.songs == rhs.songs && lhs.playingId == rhs.playingId && lhs.artist == rhs.artist
-      && lhs.tint == rhs.tint && lhs.context == rhs.context
+      && lhs.tint == rhs.tint && lhs.context == rhs.context && lhs.groupsDiscs == rhs.groupsDiscs
   }
 
   var body: some View {
-    PlatterStack(songs, hairlineInset: TrackRowView.textInset) { index, song in
+    let discs = groupsDiscs ? Song.headedDiscs(of: songs) : []
+    if !discs.isEmpty {
+      VStack(alignment: .leading, spacing: 6) {
+        ForEach(discs, id: \.self) { disc in
+          CapsLabel("Disc \(disc.number)")
+            .padding(.leading, 10)
+            .padding(.top, disc == discs.first ? 0 : 6)
+            .debugAnchor("disc\(disc.number)")
+          platter(disc.songs)
+        }
+      }
+    } else {
+      platter(songs.indices)
+    }
+  }
+
+  /// The songs at `places`, each playing from its place in the whole list.
+  private func platter(_ places: Range<Int>) -> some View {
+    PlatterStack(Array(songs[places]), hairlineInset: TrackRowView.textInset) { offset, song in
+      let index = places.lowerBound + offset
       TrackRowView(
         trackNumber: trackNumber(index, song),
         title: song.title,

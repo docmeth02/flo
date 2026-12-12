@@ -207,9 +207,53 @@ extension Song {
     mediaFileId.isEmpty ? id : mediaFileId
   }
 
+  /// Whether the list the song came in says it is liked. A downloaded copy
+  /// and a queue row never do: StarStore knows of those.
+  var isListedLiked: Bool { starred || starredAt != nil }
+
+  /// The song with the like `listed`, the server's copy of it, has.
+  func liked(as listed: Song) -> Song {
+    var song = self
+    song.starred = listed.starred
+    song.starredAt = listed.starredAt
+    return song
+  }
+
   /// An album's track order: by disc, then by track.
   static func albumOrder(_ lhs: Song, _ rhs: Song) -> Bool {
     (lhs.discNumber, lhs.trackNumber) < (rhs.discNumber, rhs.trackNumber)
+  }
+
+  /// A disc of an album: its number, and where its songs are in the
+  /// album's list.
+  struct Disc: Hashable {
+    let number: Int
+    let songs: Range<Int>
+  }
+
+  /// The discs of an album's `songs`, which are in `albumOrder`, each with
+  /// the range of its songs there, so a row still plays from its place in
+  /// the whole list. A song without a disc number counts to the first
+  /// disc. An album that names one disc or none is one disc.
+  static func discs(of songs: [Song]) -> [Disc] {
+    var discs: [Disc] = []
+    for (index, song) in songs.enumerated() {
+      let number = max(song.discNumber, 1)
+      if let last = discs.last, last.number == number {
+        discs[discs.count - 1] = Disc(number: number, songs: last.songs.lowerBound..<index + 1)
+      } else {
+        discs.append(Disc(number: number, songs: index..<index + 1))
+      }
+    }
+    return discs
+  }
+
+  /// The discs to put a heading over: an album's when it has more than
+  /// one. Not for a playlist shown as an album, whose songs are in its own
+  /// order and carry their albums' disc numbers.
+  static func headedDiscs(of songs: [Song]) -> [Disc] {
+    let discs = discs(of: songs)
+    return discs.count > 1 ? discs : []
   }
 
   /// Whether the song is by this artist: by id, or by the same artist as
@@ -225,5 +269,34 @@ extension Song {
     }
     guard let own = ArtistIdentity.key(name: artist, mbid: nil) else { return false }
     return own == ArtistIdentity.key(name: name, mbid: nil)
+  }
+}
+
+/// What a song's row says of the listener's verdict on it: a heart for a
+/// liked song, and Boosted or Avoided for the two ratings that steer Smart
+/// Shuffle. Any other rating makes no statement.
+enum SongMark: Hashable, CaseIterable {
+  case liked, boosted, avoided
+
+  /// The mark of a rating, 0 for unrated: only a Boost and an Avoid have one.
+  init?(rating: Int) {
+    switch rating {
+    case RatingStore.boost: self = .boosted
+    case RatingStore.avoid: self = .avoided
+    default: return nil
+    }
+  }
+
+  /// A row's marks in the order it shows them.
+  static func marks(isLiked: Bool, rating: Int) -> [SongMark] {
+    (isLiked ? [.liked] : []) + [SongMark(rating: rating)].compactMap { $0 }
+  }
+
+  var title: String {
+    switch self {
+    case .liked: "Liked"
+    case .boosted: "Boosted"
+    case .avoided: "Avoided"
+    }
   }
 }

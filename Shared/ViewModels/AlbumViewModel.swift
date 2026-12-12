@@ -159,10 +159,13 @@ class AlbumViewModel: ObservableObject {
     }
   }
 
-  /// The downloaded songs with the server's others, in disc and track order.
+  /// The downloaded songs with the server's others, in disc and track
+  /// order. A download is shown with the like its server copy lists.
   static func mergeAlbumSongs(local: [Song], remote: [Song]) -> [Song] {
+    let listed = Dictionary(remote.map { ($0.id, $0) }) { first, _ in first }
+    let downloads = local.map { song in listed[song.id].map(song.liked(as:)) ?? song }
     let localIds = Set(local.map(\.id))
-    return (local + remote.filter { !localIds.contains($0.id) }).sorted(by: Song.albumOrder)
+    return (downloads + remote.filter { !localIds.contains($0.id) }).sorted(by: Song.albumOrder)
   }
 
   // MARK: - Library lists
@@ -512,11 +515,11 @@ class AlbumViewModel: ObservableObject {
   }
 
   /// The server's list of a playlist, with the downloaded songs in place of
-  /// theirs so the rows show as downloaded. A song the list holds twice has
-  /// its download once.
+  /// theirs so the rows show as downloaded, each with the like the list
+  /// gives it. A song the list holds twice has its download once.
   static func mergePlaylistSongs(local: [Song], remote: [Song]) -> [Song] {
     var downloads = Dictionary(local.map { ($0.mediaFileId, $0) }) { first, _ in first }
-    return remote.map { downloads.removeValue(forKey: $0.mediaFileId) ?? $0 }
+    return remote.map { downloads.removeValue(forKey: $0.mediaFileId)?.liked(as: $0) ?? $0 }
   }
 
   /// `list` as loaded, or while it is empty its cached copy, read off the
@@ -539,10 +542,13 @@ class AlbumViewModel: ObservableObject {
     let artists = await loadedOrCached(self.artists, .artists)
     let playlists = await loadedOrCached(self.playlists, .playlists)
     guard AuthService.shared.sessionEpoch == epoch else { return false }
-    // A list the server answered with meanwhile stays.
-    if self.albums.isEmpty, !albums.isEmpty { self.albums = albums }
-    if self.artists.isEmpty, !artists.isEmpty { self.artists = artists }
-    if self.playlists.isEmpty, !playlists.isEmpty { self.playlists = playlists }
+    // A list the server answered with meanwhile stays, an empty one too.
+    func isUnloaded(_ library: Library) -> Bool { state(library).loadedAt == nil }
+    if self.albums.isEmpty, isUnloaded(.albums), !albums.isEmpty { self.albums = albums }
+    if self.artists.isEmpty, isUnloaded(.artists), !artists.isEmpty { self.artists = artists }
+    if self.playlists.isEmpty, isUnloaded(.playlists), !playlists.isEmpty {
+      self.playlists = playlists
+    }
     // Not offline: a failed load would be asked again on every return.
     if ConnectivityMonitor.shared.canReachServer {
       if self.albums.isEmpty { fetch(.albums) }
@@ -558,6 +564,16 @@ class AlbumViewModel: ObservableObject {
     let library = await loadedOrCached(albums, .albums)
     return (downloadedAlbums + library).first { $0.id == id }
       ?? Album(id: id, name: name, albumArtist: artist, artist: artist)
+  }
+
+  /// The album liked as the library lists it: a downloaded copy, and one
+  /// made for Go to Album, list no like of their own. StarStore's edits go
+  /// over it as over any listed state.
+  @MainActor func asListed(_ album: Album) -> Album {
+    guard let listed = albums.first(where: { $0.id == album.id }) else { return album }
+    var album = album
+    album.starred = listed.starred
+    return album
   }
 
   /// The cached copy of a library list, read off the main thread, for code

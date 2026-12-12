@@ -119,7 +119,7 @@ extension MenuTarget {
     case .artist(let artist):
       artist.albumCount > 0 ? "Artist · \(counted(artist.albumCount, "album"))" : "Artist"
     case .album(let album): "Album · \(album.albumArtist)"
-    case .song(let song, _, _): "Song · \(song.artist)"
+    case .song(let song, _, _, _): "Song · \(song.artist)"
     case .playlist, .radio: subtitle
     }
   }

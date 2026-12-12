@@ -30,6 +30,17 @@ extension XCTestCase {
   @MainActor func settle() async {
     for _ in 0..<5 { await Task.yield() }
   }
+
+  /// Waits until `holds`, for work that leaves the main actor on its way (a
+  /// file written on its own queue) or takes more turns on a busy machine
+  /// than `settle()` yields. Gives up after `limit`, so the assertion after
+  /// it still reports.
+  @MainActor func settle(limit: Duration = .seconds(10), until holds: () -> Bool) async {
+    let deadline = ContinuousClock.now + limit
+    while !holds(), ContinuousClock.now < deadline {
+      try? await Task.sleep(for: .milliseconds(1))
+    }
+  }
 }
 
 /// A server call that waits until the test answers it; `record` keeps the

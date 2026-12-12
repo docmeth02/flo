@@ -29,8 +29,9 @@ import SwiftUI
   /// `variable`=<anchor> scrolls the view marked `debugAnchor(<anchor>)` to
   /// `position` on the screen, the bottom by default, five seconds after the
   /// view appears: FLO_DEBUG_HOME_SCROLL=card|pinned|recent|library|settings,
-  /// FLO_DEBUG_SETTINGS_SCROLL=syncPlaylists, FLO_DEBUG_DETAIL_SCROLL=actions,
-  /// FLO_DEBUG_DOWNLOADS_SCROLL=albums.
+  /// FLO_DEBUG_SETTINGS_SCROLL=syncPlaylists, FLO_DEBUG_DETAIL_SCROLL=actions
+  /// or disc<N> (an album's disc heading), FLO_DEBUG_DOWNLOADS_SCROLL=albums,
+  /// FLO_DEBUG_QUEUE_SCROLL=clear.
   struct DebugScroll: ViewModifier {
     let variable: String
     var position: UnitPoint = .bottom

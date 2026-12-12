@@ -93,7 +93,7 @@
       case "liked": screen = AnyView(WatchLikedView())
       case "liked-songs": screen = AnyView(WatchStarredSongsView())
       case "cached":
-        if case .song(let song, _, _) = target {
+        if case .song(let song, _, _, _) = target {
           screen = AnyView(WatchCachedSongsView(songs: [song]))
         }
       case "artist":

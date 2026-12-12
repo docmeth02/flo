@@ -288,7 +288,7 @@ private struct ItemMenuPresenter: ViewModifier {
       guard let artist = await target.artistToOpen() else { return MenuActions.artistNotFound }
       debugLog("menu opens artist \(artist.id) \(artist.name)")
       opened?.wrappedValue.artist = artist
-    case (.goToAlbum, .song(let song, _, _)):
+    case (.goToAlbum, .song(let song, _, _, _)):
       let album = await albumViewModel.album(
         id: song.albumId, name: song.albumName, artist: song.artist)
       debugLog("menu opens album \(album.id) \(album.name)")

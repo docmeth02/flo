@@ -52,6 +52,32 @@ final class QueueEditingTests: XCTestCase {
     assertStored(["a", "z", "x", "y", "c"])
   }
 
+  /// Now Playing names the album beside the artist only where the source
+  /// above does not: not for a queue played from that album, not for a song
+  /// without an album, which the queue files under its source, and not for
+  /// a station.
+  func testARowNamesItsAlbumOnlyWhereItsSourceDoesNot() {
+    func shownAlbum(_ song: Song, from context: String) -> String? {
+      service.makeEntry(song: song, context: context, isFromPlaylist: false).shownAlbum
+    }
+    let song = Song.fixture("a", albumName: "Album")
+    XCTAssertEqual(shownAlbum(song, from: "Liked Songs"), "Album")
+    XCTAssertEqual(shownAlbum(song, from: SongCollection.Name.smartShuffle), "Album")
+    XCTAssertNil(shownAlbum(song, from: "Album"))
+    XCTAssertNil(shownAlbum(.fixture("b", albumName: ""), from: "Liked Songs"))
+    XCTAssertNil(shownAlbum(.fixture("d", albumName: "[Unknown Album]"), from: "Liked Songs"))
+
+    let station = Radio(id: "r", name: "Station", streamUrl: "https://radio.example/stream")
+      .toPlayable()
+    XCTAssertNil(shownAlbum(station.songs[0], from: station.name))
+    var tagged = entries("c")[0]
+    tagged.albumName = nil
+    XCTAssertNil(tagged.shownAlbum)
+    tagged = service.makeEntry(song: station.songs[0], context: "Other", isFromPlaylist: false)
+    tagged.albumName = "Album"
+    XCTAssertNil(tagged.shownAlbum)
+  }
+
   /// Undo rebuilds a removed row from its values; it must be the same song.
   func testUndoSnapshotRebuildsTheRow() {
     let original = entries("b")[0]

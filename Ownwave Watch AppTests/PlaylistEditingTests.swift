@@ -218,7 +218,7 @@ final class PlaylistEditingTests: XCTestCase {
     let lists = AsyncStream<CollectionSongs.List> { server = $0 }
     let loading = Task { await loader.load { lists } }
     server.yield(([], false))
-    for _ in 0..<10 { await Task.yield() }
+    await settle { loader.songs.isEmpty }
     XCTAssertTrue(loader.songs.isEmpty)
     XCTAssertTrue(loader.isLoading)
     server.yield(([Song.fixture("a")], true))

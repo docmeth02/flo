@@ -11,17 +11,19 @@ struct AlbumView: View {
   @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var player: PlayerViewModel
   @EnvironmentObject private var albumViewModel: AlbumViewModel
-  // Redraws the track hearts when a song is liked from its menu.
+  // Redraw the tracks' marks when a song is liked or rated from its menu.
   @ObservedObject private var stars = StarStore.shared
+  @ObservedObject private var ratings = RatingStore.shared
   @Environment(\.palette) private var palette
   @Environment(\.contentWidth) private var width
 
   @StateObject private var loader = CollectionSongs()
   @State private var shades: CoverShades?
 
-  /// The album with the tracks shown, for playing, downloading and the menu.
+  /// The album with the tracks shown and the like the library lists, for
+  /// playing, downloading, the heart and the menu.
   private var loadedAlbum: Album {
-    var loaded = album
+    var loaded = albumViewModel.asListed(album)
     loaded.songs = loader.songs
     return loaded
   }
@@ -137,19 +139,26 @@ struct AlbumView: View {
 
   // MARK: - Tracks
 
-  /// In a wide column they sit bare under the cover's gradient. Without
-  /// songs: loading, or not on the device and the server out of reach.
+  /// In a wide column they sit bare under the cover's gradient. An album
+  /// of several discs lists each under its number. Without songs: loading,
+  /// or not on the device and the server out of reach.
   @ViewBuilder private var tracks: some View {
     if !loader.songs.isEmpty {
-      TrackList {
-        ForEach(Array(loader.songs.enumerated()), id: \.element.id) { index, song in
-          TrackRow(
-            number: song.trackNumber, song: song, tint: tint,
-            menu: .song(song, context: album.name, isFromPlaylist: false)
-          ) {
-            scene.play(loadedAlbum, startingAt: index)
+      let discs = album.isPlaylist ? [] : Song.headedDiscs(of: loader.songs)
+      if !discs.isEmpty {
+        VStack(alignment: .leading, spacing: 18) {
+          ForEach(discs, id: \.self) { disc in
+            VStack(alignment: .leading, spacing: 8) {
+              Text("Disc \(disc.number)")
+                .capsLabel()
+                .foregroundStyle(palette.secondary)
+                .padding(.horizontal, 4)
+              trackList(disc.songs)
+            }
           }
         }
+      } else {
+        trackList(loader.songs.indices)
       }
     } else if loader.isLoading {
       StateView(kind: .loading)
@@ -157,13 +166,29 @@ struct AlbumView: View {
       StateView(kind: .empty(CollectionSongs.unavailableText), systemImage: Glyph.album)
     }
   }
+
+  /// The songs at `places` in the album's list, each playing the album from
+  /// its place there.
+  private func trackList(_ places: Range<Int>) -> some View {
+    TrackList {
+      ForEach(Array(zip(places, loader.songs[places])), id: \.1.id) { index, song in
+        TrackRow(
+          number: song.trackNumber, song: song, marks: player.marks(of: song), tint: tint,
+          menu: .song(song, context: album.name, isFromPlaylist: false)
+        ) {
+          scene.play(loadedAlbum, startingAt: index)
+        }
+      }
+    }
+  }
 }
 
-/// A numbered track: a waveform in the cover tint while it plays, a small
-/// heart when liked, its length and the ••• menu.
+/// A numbered track: a waveform in the cover tint while it plays, its
+/// marks, its length and the ••• menu.
 private struct TrackRow: View {
   let number: Int
   let song: Song
+  let marks: [SongMark]
   let tint: Color
   let menu: MenuTarget
   let play: () -> Void
@@ -190,11 +215,7 @@ private struct TrackRow: View {
         .foregroundStyle(playing ? tint : palette.text)
         .lineLimit(1)
       Spacer(minLength: 0)
-      if player.isStarred(song) {
-        Image(systemName: "heart.fill")
-          .font(.system(size: 12))
-          .foregroundStyle(Color.liked)
-      }
+      SongMarks(marks: marks)
       Text(song.duration.minuteSecond)
         .font(.rowSubtitle.monospacedDigit())
         .foregroundStyle(palette.secondary)

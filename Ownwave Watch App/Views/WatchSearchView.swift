@@ -186,7 +186,7 @@ struct WatchSearchView: View {
   /// A song plays, an album, artist or playlist opens.
   private func open(_ target: MenuTarget) {
     switch target {
-    case .song(let song, _, _): play(song)
+    case .song(let song, _, _, _): play(song)
     case .album(let album): opened.album = album
     case .artist(let artist): opened.artist = artist
     case .playlist(let playlist): openedPlaylist = playlist

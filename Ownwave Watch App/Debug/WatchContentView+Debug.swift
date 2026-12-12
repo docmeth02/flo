@@ -291,7 +291,8 @@
 
     // FLO_DEBUG_SCREEN=<name> pushes one screen four seconds after
     // launch, for screenshots: albums, artists, playlists, album, playlist
-    // (FLO_DEBUG_SCREEN_ID=<id> opens that playlist instead of the first),
+    // (FLO_DEBUG_SCREEN_ID=<id> opens that album or playlist instead of the
+    // first),
     // artist, liked, radios, downloads, settings, queue, search
     // (FLO_DEBUG_SEARCH=<query> fills in the query); player selects the
     // player page; login and login-error show the sign-in screen as a sheet.
@@ -311,7 +312,10 @@
       case "playlists": view = AnyView(WatchPlaylistsListView())
       case "artists": view = AnyView(WatchArtistsListView())
       case "album":
-        guard let album = try? await LibraryAPI.getAlbum().first else {
+        let id = ProcessInfo.processInfo.environment["FLO_DEBUG_SCREEN_ID"]
+        guard
+          let album = try? await LibraryAPI.getAlbum().first(where: { id == nil || $0.id == id })
+        else {
           return debugLog("screen hook: no albums")
         }
         view = AnyView(WatchAlbumDetailView(album: album))

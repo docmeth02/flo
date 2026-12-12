@@ -36,14 +36,22 @@ struct ItemMenuItems: View {
     }
     if target.canQueue {
       button("Play Next", "text.line.first.and.arrowtriangle.forward", .playNext)
-      button("Add to Queue", "text.line.last.and.arrowtriangle.forward", .addToQueue)
+      // A row of Up Next is queued already.
+      if target.queueRow != nil {
+        Button("Remove from Up Next", systemImage: "minus.circle") {
+          let removed = actions.removeFromQueue(target)
+          scene.showUndo(of: removed.map { [$0] } ?? [], "Removed from Up Next")
+        }
+      } else {
+        button("Add to Queue", "text.line.last.and.arrowtriangle.forward", .addToQueue)
+      }
     }
     if target.canLike {
       let liked = actions.isLiked(target)
       button(liked ? "Unlike" : "Like", liked ? "heart.slash" : "heart", .like)
     }
     Section {
-      if case .song(let song, _, _) = target, target.offersAlbum(except: shownItemId) {
+      if case .song(let song, _, _, _) = target, target.offersAlbum(except: shownItemId) {
         Button("Go to Album", systemImage: Glyph.album) {
           Task {
             let album = await app.albums.album(
@@ -106,7 +114,7 @@ struct ItemMenuItems: View {
   /// queue.
   @ViewBuilder private var addToPlaylist: some View {
     switch target {
-    case .song(let song, _, _):
+    case .song(let song, _, _, _):
       Button("Add to Playlist", systemImage: "text.badge.plus") {
         scene.addToPlaylist(SceneModel.PlaylistAddition(song: song))
       }
@@ -132,7 +140,7 @@ struct ItemMenuItems: View {
   /// an album's album, artist or genre.
   @ViewBuilder private var newSmartPlaylist: some View {
     let starts = smartStarts
-    if case .artist(let artist) = target, Self.isKnown(artist.name) {
+    if case .artist(let artist) = target, artist.name.isKnownTag {
       Button("New Smart Playlist", systemImage: Glyph.smartPlaylist) {
         // A name the library only credits on songs is no album artist.
         scene.newSmartPlaylist(
@@ -156,11 +164,11 @@ struct ItemMenuItems: View {
     let artist: (field: SmartRules.Field, name: String)
     let genre: String?
     switch target {
-    case .song(let song, _, _):
+    case .song(let song, _, _, _):
       album = song.albumName
       artist = (.artist, song.artist)
       genre =
-        ([song.genre] + (song.genres ?? [])).compactMap { $0 }.first(where: Self.isKnown)
+        ([song.genre] + (song.genres ?? [])).compactMap { $0 }.first(where: \.isKnownTag)
         ?? genres.genre(of: song)
     // A downloaded playlist shown as an album has no album, artist or genre.
     case .album(let shown) where !shown.isPlaylist:
@@ -171,29 +179,18 @@ struct ItemMenuItems: View {
       return []
     }
     var starts: [(title: String, rule: SmartRules.Rule)] = []
-    if Self.isKnown(album) {
+    if album.isKnownTag {
       starts.append(("From This Album", SmartRules.Rule(.album, .is, .text(album))))
     }
-    if Self.isKnown(artist.name) {
+    if artist.name.isKnownTag {
       starts.append(
         ("From \(artist.name)", SmartRules.Rule(artist.field, .is, .text(artist.name))))
     }
-    if let genre, Self.isKnown(genre) {
+    if let genre, genre.isKnownTag {
       starts.append(("From Genre “\(genre)”", SmartRules.Rule(.genre, .is, .text(genre))))
     }
     return starts
   }
-
-  /// A name a rule can match: not empty, and not a stand-in for a missing
-  /// tag (the app's "Unknown Genre", Navidrome's "[Unknown Artist]").
-  private static func isKnown(_ name: String) -> Bool {
-    let name = name.trimmingCharacters(in: .whitespaces)
-    return !name.isEmpty && !standIns.contains(name)
-  }
-
-  private static let standIns: Set<String> = [
-    "Unknown Artist", "Unknown Album", "Unknown Genre", "[Unknown Artist]", "[Unknown Album]",
-  ]
 
   private func button(_ title: String, _ systemImage: String, _ action: MenuActions.Action)
     -> some View

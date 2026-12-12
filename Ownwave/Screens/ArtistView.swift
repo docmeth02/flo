@@ -11,6 +11,9 @@ struct ArtistView: View {
   @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var player: PlayerViewModel
   @EnvironmentObject private var albumViewModel: AlbumViewModel
+  // Redraw the top songs' marks when one is liked or rated from its menu.
+  @ObservedObject private var stars = StarStore.shared
+  @ObservedObject private var ratings = RatingStore.shared
   @Environment(\.palette) private var palette
   @Environment(\.contentWidth) private var width
 
@@ -146,8 +149,8 @@ struct ArtistView: View {
         }
       }
       Platter(flows: true) {
-        ForEach(Array(topSongs.enumerated()), id: \.element.id) { index, _ in
-          TopSongRow(artist: artist, songs: topSongs, index: index)
+        ForEach(Array(topSongs.enumerated()), id: \.element.id) { index, song in
+          TopSongRow(artist: artist, songs: topSongs, index: index, marks: player.marks(of: song))
         }
       }
     }
@@ -175,6 +178,10 @@ struct TopSongsView: View {
   let artist: Artist
 
   @EnvironmentObject private var scene: SceneModel
+  @EnvironmentObject private var player: PlayerViewModel
+  // Redraw the songs' marks when one is liked or rated from its menu.
+  @ObservedObject private var stars = StarStore.shared
+  @ObservedObject private var ratings = RatingStore.shared
   @State private var songs: [Song] = []
   // Loading from its first frame: the songs are asked for as it appears.
   @State private var state = ListState(isLoading: true)
@@ -199,8 +206,9 @@ struct TopSongsView: View {
           }
           // Ranked, so a wide column reads them row by row.
           LazyPlatter(count: songs.count) {
-            ForEach(Array(songs.enumerated()), id: \.element.id) { index, _ in
-              TopSongRow(artist: artist, songs: songs, index: index).platterRow(index)
+            ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
+              TopSongRow(artist: artist, songs: songs, index: index, marks: player.marks(of: song))
+                .platterRow(index)
             }
           }
         } else {
@@ -239,13 +247,14 @@ private struct TopSongRow: View {
   let artist: Artist
   let songs: [Song]
   let index: Int
+  let marks: [SongMark]
 
   @EnvironmentObject private var scene: SceneModel
 
   var body: some View {
     let song = songs[index]
     let menu = MenuTarget.song(song, context: artist.name, isFromPlaylist: false)
-    SongRow(song: song, menu: menu, subtitle: song.albumName, artSize: 40) {
+    SongRow(song: song, menu: menu, marks: marks, subtitle: song.albumName, artSize: 40) {
       scene.play(
         SongCollection.artist(id: artist.id, name: artist.name, songs: songs), startingAt: index)
     } trailing: {

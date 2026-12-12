@@ -8,9 +8,10 @@ import SwiftUI
 import UIKit
 
 /// The song playing and the songs after it in play order, with drag handles
-/// to reorder them and a swipe to remove one with Undo. SwiftUI's List shows
-/// reorder handles only in edit mode, where swipe actions are off, so this is
-/// a UIKit list of SwiftUI rows. The playing song scrolls with the rows.
+/// to reorder them, a swipe to remove one with Undo and the item menu on a
+/// long press. SwiftUI's List shows reorder handles only in edit mode, where
+/// swipe actions are off, so this is a UIKit list of SwiftUI rows. The
+/// playing song scrolls with the rows.
 struct UpNextList: View {
   enum Mode: Equatable {
     /// Now Playing's second page, under a header that returns to the player,
@@ -34,16 +35,23 @@ struct UpNextList: View {
   /// a pull down at the top. Nil where the player shows beside the list.
   let close: (() -> Void)?
 
+  @EnvironmentObject private var app: AppModel
   @EnvironmentObject private var scene: SceneModel
   @EnvironmentObject private var player: PlayerViewModel
+  @EnvironmentObject private var pins: PinStore
   @Environment(\.palette) private var palette
   @Environment(\.colorScheme) private var scheme
+  @Environment(\.openRoute) private var openRoute
 
   var body: some View {
     QueueCollection(
       upNext: Array(player.upNext), tint: tint, mode: mode,
-      palette: palette, scheme: scheme, insets: insets, scene: scene,
-      player: player, close: close)
+      palette: palette, scheme: scheme, insets: insets, app: app, scene: scene, pins: pins,
+      openRoute: openRoute, player: player, close: close
+    )
+    #if DEBUG
+      .task { await Self.runDebugAction(app: app, scene: scene, openRoute: openRoute) }
+    #endif
   }
 }
 
@@ -56,7 +64,12 @@ private struct QueueCollection: UIViewRepresentable {
   let palette: Palette
   let scheme: ColorScheme
   let insets: EdgeInsets
+  // The item menu on a row needs these: a hosted row gets nothing from the
+  // list's environment.
+  let app: AppModel
   let scene: SceneModel
+  let pins: PinStore
+  let openRoute: EnvironmentAction<Route>
   let player: PlayerViewModel
   let close: (() -> Void)?
 
@@ -171,9 +184,15 @@ private struct QueueCollection: UIViewRepresentable {
         [weak self] cell, _, _ in
         guard let self else { return }
         cell.contentConfiguration = UIHostingConfiguration {
-          UpNextHeader(tint: self.list.tint, mode: self.list.mode, close: self.list.close)
-            .environmentObject(self.list.player)
-            .environment(\.palette, self.list.palette)
+          UpNextHeader(
+            tint: self.list.tint, mode: self.list.mode, close: self.list.close,
+            clear: { [weak self] in
+              guard let list = self?.list else { return }
+              list.scene.clearUpNext()
+            }
+          )
+          .environmentObject(self.list.player)
+          .environment(\.palette, self.list.palette)
         }
         .margins(.all, 0)
         cell.backgroundConfiguration = .clear()
@@ -181,11 +200,20 @@ private struct QueueCollection: UIViewRepresentable {
       let song = UICollectionView.CellRegistration<UICollectionViewListCell, NSManagedObjectID> {
         [weak self] cell, _, id in
         guard let self, let entry = entries[id] else { return }
+        let list = list
         let palette = list.palette
         let isPanel = list.mode.isPanel
         cell.contentConfiguration = UIHostingConfiguration {
           UpNextRow(entry: entry, remove: { [weak self] in _ = self?.remove(id) })
+            // The menu acts on the row it was opened on, wherever the queue
+            // moved it meanwhile.
+            .itemMenu(.queued(entry))
             .environment(\.palette, palette)
+            .environmentObject(list.app)
+            .environmentObject(list.scene)
+            .environmentObject(list.pins)
+            // Asked for at the tap: the window's shell may have changed.
+            .environment(\.openRoute, EnvironmentAction { [weak self] in self?.list.openRoute($0) })
         }
         .margins(.horizontal, UpNextRow.margin)
         .margins(.vertical, 10)
@@ -232,11 +260,7 @@ private struct QueueCollection: UIViewRepresentable {
       guard let index = index(of: id), let removed = player.removeFromQueue(at: index) else {
         return false
       }
-      // Undo puts the song back only into the queue it came from.
-      let queue = player.queueReplacements
-      list.scene.show("Removed from Up Next") {
-        if player.queueReplacements == queue { player.undoRemove(removed) }
-      }
+      list.scene.showUndo(of: [removed], "Removed from Up Next")
       return true
     }
 
@@ -316,11 +340,13 @@ private struct QueueCollection: UIViewRepresentable {
   }
 }
 
-/// The list's top: the page's header, the song playing and how many follow.
+/// The list's top: the page's header, the song playing, how many follow
+/// and Clear.
 private struct UpNextHeader: View {
   let tint: Color
   let mode: UpNextList.Mode
   let close: (() -> Void)?
+  let clear: () -> Void
 
   @EnvironmentObject private var player: PlayerViewModel
   @Environment(\.palette) private var palette
@@ -342,14 +368,23 @@ private struct UpNextHeader: View {
       }
       if let song = player.nowPlaying { current(song).padding(.top, mode.isPanel ? 0 : 16) }
       if count > 0 {
-        Text("Next · \(counted(count, "song"))")
-          .font(.counter)
-          .tracking(0.12 * 11)
-          .textCase(.uppercase)
-          .foregroundStyle(palette.secondary)
-          .padding(.horizontal, 4)
-          .padding(.top, 22)
-          .padding(.bottom, 8)
+        HStack(alignment: .firstTextBaseline) {
+          Text("Next · \(counted(count, "song"))").foregroundStyle(palette.secondary)
+          Spacer(minLength: 8)
+          Button(action: clear) {
+            // The small text alone is too small a target.
+            Text("Clear").contentShape(Rectangle().inset(by: -10))
+          }
+          .buttonStyle(.plain)
+          .foregroundStyle(tint)
+          .accessibilityLabel("Clear Up Next")
+        }
+        .font(.counter)
+        .tracking(0.12 * 11)
+        .textCase(.uppercase)
+        .padding(.horizontal, 4)
+        .padding(.top, 22)
+        .padding(.bottom, 8)
       } else {
         EndOfQueue().padding(.top, 38)
       }

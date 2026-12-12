@@ -11,8 +11,10 @@ struct HomeView: View {
   @EnvironmentObject private var player: PlayerViewModel
   @EnvironmentObject private var albumViewModel: AlbumViewModel
   @EnvironmentObject private var pins: PinStore
-  // Redraws the liked songs when one is unliked from its menu.
+  // Redraw the liked songs and their marks when one is unliked or rated
+  // from its menu.
   @ObservedObject private var stars = StarStore.shared
+  @ObservedObject private var ratings = RatingStore.shared
   @Environment(\.palette) private var palette
   @Environment(\.openLibrary) private var openLibrary
   @Environment(\.contentWidth) private var width
@@ -316,10 +318,10 @@ struct HomeView: View {
             index, song in
             let menu = MenuTarget.song(
               song, context: SongCollection.Name.liked, isFromPlaylist: false)
-            SongRow(song: song, menu: menu) {
+            SongRow(song: song, menu: menu, marks: player.marks(of: song)) {
               scene.play(SongCollection.liked(songs), startingAt: index)
             } trailing: {
-              Image(systemName: "heart.fill").foregroundStyle(Color.liked)
+              EmptyView()
             }
           }
         }

@@ -17,6 +17,9 @@ struct SearchView: View {
   @EnvironmentObject private var albums: AlbumViewModel
   @EnvironmentObject private var player: PlayerViewModel
   @EnvironmentObject private var pins: PinStore
+  // Redraw the songs' marks when one is liked or rated from its menu.
+  @ObservedObject private var stars = StarStore.shared
+  @ObservedObject private var ratings = RatingStore.shared
   @Environment(\.palette) private var palette
   @Environment(\.contentWidth) private var width
   @Environment(\.openLibrary) private var openLibrary
@@ -398,13 +401,15 @@ struct SearchView: View {
   @ViewBuilder
   private func row(_ target: MenuTarget) -> some View {
     switch target {
-    case .song(let song, _, _):
+    case .song(let song, _, _, _):
       // The album tells two versions of one title apart.
       let subtitle = [song.artist, song.albumName].filter { !$0.isEmpty }.joined(separator: " · ")
-      SongRow(song: song, menu: target, subtitle: subtitle, artSize: 42) {
+      SongRow(
+        song: song, menu: target, marks: player.marks(of: song), subtitle: subtitle, artSize: 42
+      ) {
         play(song)
       } trailing: {
-        EmptyView()
+        ItemMenuButton(target: target)
       }
     case .playlist(let playlist):
       opening(target) {
@@ -442,7 +447,7 @@ struct SearchView: View {
   private func opening(_ target: MenuTarget, @ViewBuilder label: () -> some View) -> some View {
     Group {
       switch target {
-      case .song(let song, _, _):
+      case .song(let song, _, _, _):
         Button {
           play(song)
         } label: {
@@ -525,7 +530,7 @@ struct SearchView: View {
   private func topArt(_ target: MenuTarget, side: CGFloat = 64) -> some View {
     Group {
       switch target {
-      case .song(let song, _, _): CoverArt(albumId: song.albumId, radius: 12)
+      case .song(let song, _, _, _): CoverArt(albumId: song.albumId, radius: 12)
       case .album(let album): CoverArt(albumId: album.id, radius: 12)
       case .artist(let artist): ArtistArt(artist: artist)
       default: GlyphTile.artist
@@ -564,7 +569,7 @@ struct SearchView: View {
       .accessibilityLabel("Artist Radio")
     case .album(let album):
       playButton(side: side) { play(album) }
-    case .song(let song, _, _):
+    case .song(let song, _, _, _):
       playButton(side: side) { play(song) }
     case .playlist, .radio:
       EmptyView()

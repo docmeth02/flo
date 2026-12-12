@@ -15,6 +15,9 @@ struct RemovedQueueEntry {
   let index: Int
   /// Index in the stored order the row had; differs from `index` while shuffling.
   let storedIndex: Int
+  /// The queue the row was in, by the player's count of new queues: Undo
+  /// puts it back into that queue only.
+  let queue: Int
 }
 
 /// The play order and the stored order of the queue, and the edits the user
@@ -53,8 +56,9 @@ struct QueueOrders<Row: AnyObject> {
     edit { $0.append(contentsOf: rows) }
   }
 
-  mutating func remove(_ row: Row) {
-    edit { $0.removeAll { $0 === row } }
+  mutating func remove(_ rows: [Row]) {
+    let removed = Set(rows.map(ObjectIdentifier.init))
+    edit { $0.removeAll { removed.contains(ObjectIdentifier($0)) } }
   }
 
   mutating func moveNext(_ row: Row) {
@@ -81,12 +85,24 @@ struct QueueOrders<Row: AnyObject> {
     updateCurrentIndex()
   }
 
-  /// Undo of a removal: puts `row` back at `index` in the play order, but
-  /// never before the current row, where it would not play again, and at
-  /// `storedIndex` in the stored order; at the end where the order got shorter.
-  mutating func reinsert(_ row: Row, at index: Int, storedIndex: Int) {
-    played.insert(row, at: min(max(index, currentIndex + 1), played.count))
-    if isShuffling { stored.insert(row, at: min(storedIndex, stored.count)) }
+  /// Undo of a removal: puts each row back at its `index` in the play
+  /// order, but never before the current row, where it would not play
+  /// again, and at its `storedIndex` in the stored order; at the end where
+  /// the order got shorter. Rows taken out together go back in the order of
+  /// their places, so each lands where it was, and those whose places are
+  /// gone follow one another as they did.
+  mutating func reinsert(_ rows: [(row: Row, index: Int, storedIndex: Int)]) {
+    var next = currentIndex + 1
+    for entry in rows.sorted(by: { $0.index < $1.index }) {
+      let index = min(max(entry.index, next), played.count)
+      played.insert(entry.row, at: index)
+      next = index + 1
+    }
+    if isShuffling {
+      for entry in rows.sorted(by: { $0.storedIndex < $1.storedIndex }) {
+        stored.insert(entry.row, at: min(entry.storedIndex, stored.count))
+      }
+    }
     updateCurrentIndex()
   }
 
@@ -105,7 +121,7 @@ struct QueueOrders<Row: AnyObject> {
   }
 }
 
-/// Play Next, Add to Queue, remove and Undo. Every edit goes through
+/// Play Next, Add to Queue, remove, Clear and Undo. Every edit goes through
 /// `QueueOrders` on the play order (`queue`) and the stored order
 /// (`unshuffledQueue`), saves in one go and publishes both only when that
 /// worked.
@@ -128,23 +144,53 @@ extension PlayerViewModel {
   /// current song, an index out of range, or a failed save.
   func removeFromQueue(at index: Int) -> RemovedQueueEntry? {
     guard isEditable, queue.indices.contains(index), index != activeQueueIdx else { return nil }
-    let entity = queue[index]
-    // Read before the save deletes the entity.
-    let removed = RemovedQueueEntry(
-      song: Song(from: entity), context: entity.contextName ?? "",
-      isFromPlaylist: entity.isFromPlaylist, index: index,
-      storedIndex: unshuffledQueue.firstIndex { $0 === entity } ?? index)
-    return editQueue { $0.remove(entity) } ? removed : nil
+    return remove(at: [index]).first
   }
 
-  /// Puts a removed row back where it was, or at the end when the queue
-  /// changed so much that its place is gone.
+  /// Clear in Up Next: takes every row after the current song out of the
+  /// queue. The song and the rows played before it stay, so Previous still
+  /// works, and at the song's end the queue has run out like any other.
+  /// Empty for a station, with nothing up next and for a failed save.
+  func clearUpNext() -> [RemovedQueueEntry] {
+    guard isEditable else { return [] }
+    return remove(at: Array(activeQueueIdx + 1..<queue.count))
+  }
+
+  /// Takes the rows at `indices` (play order, none of them the current
+  /// song's) out in one save; empty when that failed.
+  private func remove(at indices: [Int]) -> [RemovedQueueEntry] {
+    guard !indices.isEmpty else { return [] }
+    let rows = indices.map { queue[$0] }
+    // Read before the save deletes the entities.
+    let removed = zip(indices, rows).map { index, entity in
+      RemovedQueueEntry(
+        song: Song(from: entity), context: entity.contextName ?? "",
+        isFromPlaylist: entity.isFromPlaylist, index: index,
+        storedIndex: unshuffledQueue.firstIndex { $0 === entity } ?? index,
+        queue: queueReplacements)
+    }
+    return editQueue { $0.remove(rows) } ? removed : []
+  }
+
+  /// Puts removed rows back where they were, or at the end where the queue
+  /// changed so much that their places are gone. Only into the queue they
+  /// were taken from: once another was started they stay out. Rows taken
+  /// from a shuffled order that shuffle has left since go by their places
+  /// in the stored order, which plays now.
   @discardableResult
-  func undoRemove(_ entry: RemovedQueueEntry) -> Bool {
-    guard isEditable else { return false }
-    let entity = environment.queueStore().makeEntry(
-      song: entry.song, context: entry.context, isFromPlaylist: entry.isFromPlaylist)
-    return editQueue { $0.reinsert(entity, at: entry.index, storedIndex: entry.storedIndex) }
+  func undoRemove(_ entries: [RemovedQueueEntry]) -> Bool {
+    guard isEditable, !entries.isEmpty,
+      entries.allSatisfy({ $0.queue == queueReplacements })
+    else { return false }
+    let store = environment.queueStore()
+    let rows = entries.map { entry in
+      (
+        row: store.makeEntry(
+          song: entry.song, context: entry.context, isFromPlaylist: entry.isFromPlaylist),
+        index: isShuffling ? entry.index : entry.storedIndex, storedIndex: entry.storedIndex
+      )
+    }
+    return editQueue { $0.reinsert(rows) }
   }
 
   /// Moves the row at `index` (play order) right after the current song.

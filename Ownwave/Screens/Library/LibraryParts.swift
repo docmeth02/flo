@@ -38,24 +38,10 @@ struct AlbumTile: View {
             .lineLimit(2)
             .multilineTextAlignment(.leading)
             .typesettingLanguage(Locale.Language(identifier: "en"))
-          HStack(spacing: 4) {
-            Text(subtitle ?? album.albumArtist)
-            switch mark {
-            case .downloaded:
-              Image(systemName: "arrow.down.circle.fill")
-                .foregroundStyle(Color.downloaded)
-                .accessibilityLabel("Downloaded")
-            case .pinned:
-              Image(systemName: "pin.fill")
-                .foregroundStyle(palette.accent)
-                .accessibilityLabel("Pinned")
-            case nil:
-              EmptyView()
-            }
-          }
-          .font(.meta)
-          .foregroundStyle(palette.secondary)
-          .lineLimit(1)
+          AlbumLine(text: subtitle ?? album.albumArtist, mark: mark)
+            .font(.meta)
+            .foregroundStyle(palette.secondary)
+            .lineLimit(1)
         }
       }
       .frame(width: width)
@@ -63,6 +49,33 @@ struct AlbumTile: View {
     }
     .buttonStyle(.plain)
     .itemMenu(.album(album))
+  }
+}
+
+/// The line under an album's name with the glyph of its mark after it, in
+/// a tile and in a row of the Library's album list.
+struct AlbumLine: View {
+  let text: String
+  let mark: AlbumTile.Mark?
+
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    HStack(spacing: 4) {
+      Text(text)
+      switch mark {
+      case .downloaded:
+        Image(systemName: "arrow.down.circle.fill")
+          .foregroundStyle(Color.downloaded)
+          .accessibilityLabel("Downloaded")
+      case .pinned:
+        Image(systemName: "pin.fill")
+          .foregroundStyle(palette.accent)
+          .accessibilityLabel("Pinned")
+      case nil:
+        EmptyView()
+      }
+    }
   }
 }
 
