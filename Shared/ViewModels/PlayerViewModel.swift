@@ -237,11 +237,11 @@ class PlayerViewModel: ObservableObject {
     observeBuffering()
     observeSystem()
     restoreQueue()
-    self.setupRemoteCommandCenter()
+    if environment.registersRemoteCommands { self.setupRemoteCommandCenter() }
     observeStores()
 
     #if DEBUG
-      runDebugLaunchActions()
+      if environment.runsDebugActions { runDebugLaunchActions() }
     #endif
   }
 
@@ -255,7 +255,7 @@ class PlayerViewModel: ObservableObject {
     // Every successful probe republishes true; a heart lookup skipped offline
     // is made, a song waiting for the server reloads, and a pre-cache that
     // failed while it was gone gets another go.
-    reachabilityObservation = ConnectivityMonitor.shared.$isServerReachable
+    reachabilityObservation = environment.reachability.reachable()
       .filter { $0 }
       .receive(on: DispatchQueue.main)
       .sink { [weak self] _ in
@@ -357,7 +357,7 @@ class PlayerViewModel: ObservableObject {
       self?.avoidObservation = RatingStore.shared.avoided
         .sink { [weak self] id in
           guard let self, self.isPlaying, !self.isLiveRadio,
-            id == self.nowPlayingId || id == NowPlayingTarget.current?.artistId
+            id == self.nowPlayingId || id == self.environment.siriTarget.current()?.artistId
           else { return }
           self.nextSong(userInitiated: true, leaving: true)
         }
@@ -450,7 +450,7 @@ class PlayerViewModel: ObservableObject {
     MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     MainActor.assumeIsolated {
       updateRatingCommands()
-      NowPlayingTarget.current = nil
+      environment.siriTarget.clear()
     }
   }
 
@@ -505,7 +505,7 @@ class PlayerViewModel: ObservableObject {
     // Before its 10 s this only cancels downloads no longer upcoming; the
     // song after next may already be on its way.
     precacheUpcoming()
-    StreamCacheManager.shared.setCurrentlyPlaying(mediaFileId: song.id ?? "")
+    environment.cache.setPlaying(song.id ?? "")
 
     // The item itself is attached by play(), so a queue restored at launch
     // streams nothing until the user presses Play.
@@ -561,7 +561,7 @@ class PlayerViewModel: ObservableObject {
   func applyLoudness() -> Double? {
     let gain =
       environment.normalizeVolume() && !isLiveRadio
-      ? nowPlayingId.flatMap(Loudness.shared.gain) : nil
+      ? nowPlayingId.flatMap(environment.gain) : nil
     player?.volume = gain.map(Loudness.volume) ?? 1
     return gain
   }
@@ -600,8 +600,7 @@ class PlayerViewModel: ObservableObject {
     // restored at launch.
     MainActor.assumeIsolated { loadStarred(refresh: true) }
 
-    PlaybackReporter.shared.reportPlayback(
-      state: .starting, nowPlaying: song, positionSeconds: self.pendingStartPosition)
+    environment.report(.starting, song, self.pendingStartPosition)
   }
 
   /// Tells the server where the announced song stands; PlaybackReporter drops a
@@ -609,9 +608,7 @@ class PlayerViewModel: ObservableObject {
   private func reportPlayback(_ state: PlaybackReportState, at position: Double? = nil) {
     guard !needsNowPlayingAnnouncement, let song = nowPlaying, !isLiveRadio
     else { return }
-    PlaybackReporter.shared.reportPlayback(
-      state: state, nowPlaying: song,
-      positionSeconds: position ?? currentPosition)
+    environment.report(state, song, position ?? currentPosition)
   }
 
   /// Reports the song as stopped before playback moves on, while its entity
@@ -746,8 +743,8 @@ class PlayerViewModel: ObservableObject {
     MainActor.assumeIsolated { publishSiriTarget() }
     // Mixes keep the song library, and so the gains, fresh; this does for a
     // listener without them, for a restored or handed-over queue as well.
-    if environment.normalizeVolume(), ConnectivityMonitor.shared.canReachServer {
-      SmartPlaybackService.shared.refreshStaleSongLibrary()
+    if environment.normalizeVolume(), environment.reachability.canReachServer() {
+      environment.refreshLibrary(true)
     }
     RequestLog.shared.note(
       "audio activate \(gen) playing=\(isPlaying) item=\(playerItem != nil)")
@@ -909,7 +906,7 @@ class PlayerViewModel: ObservableObject {
     self.isPlaying = false
     // The system's clock runs on from the last rate it was given.
     updateNowPlayingInfo(progress: 0, rate: 0.0)
-    MainActor.assumeIsolated { NowPlayingTarget.current = nil }
+    MainActor.assumeIsolated { environment.siriTarget.clear() }
   }
 
   func seek(to progress: Double) {
@@ -1055,11 +1052,11 @@ class PlayerViewModel: ObservableObject {
   @MainActor func playSomething() async -> Bool {
     var record: MixRecord?
     let played = await playWhenBuilt {
-      let mix = await SmartPlaybackService.shared.mix(count: 15, mode: .playSomething)
+      let mix = await environment.mix(15, .playSomething)
       record = mix.record
       return .smartShuffle(mix.songs)
     }
-    if played, let record { RecommendationLog.shared.markPlayed(record) }
+    if played, let record { environment.markPlayed(record) }
     return played
   }
 
@@ -1303,14 +1300,13 @@ class PlayerViewModel: ObservableObject {
   func precacheUpcoming() {
     let upcoming = upcomingQueueIndices(2)
     // A song edited out of the next two stops downloading.
-    StreamCacheManager.shared.cancelAllInFlight(keeping: Set(upcoming.compactMap { queue[$0].id }))
+    environment.cache.cancelInFlight(Set(upcoming.compactMap { queue[$0].id }))
     guard hasTriggeredCache, !isLiveRadio else { return }
     for idx in upcoming {
       let entry = queue[idx]
       guard let id = entry.id, !id.isEmpty else { continue }
-      StreamSources.shared.prefetchTranscodeDecision(songId: id)
-      StreamCacheManager.shared.cacheSong(
-        mediaFileId: id, originalSuffix: entry.suffix, from: entry)
+      environment.prefetch(id)
+      environment.cache.cacheSong(id, entry.suffix, entry)
     }
   }
 

@@ -41,7 +41,7 @@ extension PlayerViewModel {
     // Nothing of the replaced queue is left waiting: no song for streaming,
     // no pre-cache download.
     isStreamingBlocked = false
-    StreamCacheManager.shared.cancelAllInFlight()
+    environment.cache.cancelInFlight([])
 
     // A queued end notification from the previous track must not advance the
     // radio queue; live streams have no track end.

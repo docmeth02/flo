@@ -24,9 +24,7 @@ extension PlayerViewModel {
       self.secondsListened >= 5, self.progress < 0.3
     else { return }
 
-    PlaybackJournal.shared.recordSkip(
-      song, origin: song.playbackOrigin,
-      listenedSeconds: self.secondsListened)
+    environment.recordSkip(song, song.playbackOrigin, self.secondsListened)
   }
 
   /// Something the user started, a logout or a long break ends the session.
@@ -48,9 +46,8 @@ extension PlayerViewModel {
     debugLog(
       "qualified after \(String(format: "%.1f", secondsListened))s of "
         + "\(String(format: "%.0f", totalDuration))s")
-    PlaybackJournal.shared.recordHeard(
-      song, origin: song.playbackOrigin, listenedSeconds: secondsListened)
-    PlaybackReporter.shared.submit(song)
+    environment.recordHeard(song, song.playbackOrigin, secondsListened)
+    environment.submit(song)
     acceptNowPlaying()
   }
 
@@ -61,9 +58,8 @@ extension PlayerViewModel {
     lastAcceptedSong = (id, song.artistName ?? "", song.albumId ?? "")
     guard anchorGenres.isEmpty else { return }
     let session = sessionStartedAt
-    Task { @MainActor [weak self] in
-      let genres =
-        await SmartPlaybackService.shared.libraryIndex(allowSync: false).songs[id]?.genres ?? []
+    Task { @MainActor [weak self, environment] in
+      let genres = await environment.genres(id)
       guard let self, self.sessionStartedAt == session, self.anchorGenres.isEmpty else { return }
       self.anchorGenres = Set(genres)
     }
@@ -116,21 +112,17 @@ extension PlayerViewModel {
     // The mix must not start playing behind the user's back.
     continuationGeneration = playGeneration
 
-    Task { [weak self] in
+    Task { [weak self, environment] in
       // A session without an anchor yet keeps to the seed's genres.
       let anchorGenres =
-        sessionGenres.isEmpty
-        ? Set(
-          await SmartPlaybackService.shared.libraryIndex(allowSync: false).songs[seedId]?.genres
-            ?? [])
-        : sessionGenres
+        sessionGenres.isEmpty ? Set(await environment.genres(seedId)) : sessionGenres
       debugLog(
         "keep playing: seed=\(seedId) accepted=\(accepted != nil) artist=\(seed.artist) "
           + "album=\(seed.albumId) anchorGenres=\(anchorGenres.sorted()) "
           + "sessionMinutes=\(String(format: "%.1f", sessionMinutes)) queueIds=\(queueIds.count)")
-      let (songs, record) = await SmartPlaybackService.shared.mix(
-        count: 10,
-        mode: .keepPlaying(
+      let (songs, record) = await environment.mix(
+        10,
+        .keepPlaying(
           SmartPlaybackService.KeepPlayingContext(
             seed: seed, anchorGenres: anchorGenres, sessionMinutes: sessionMinutes,
             queueIds: queueIds)))
@@ -182,7 +174,7 @@ extension PlayerViewModel {
         // Through addToQueue, so shuffle state and failure counts reset like
         // for any other new queue.
         self.addToQueue(idx: 0, item: queue)
-        if let record { RecommendationLog.shared.markPlayed(record) }
+        if let record { self.environment.markPlayed(record) }
       }
     }
   }
