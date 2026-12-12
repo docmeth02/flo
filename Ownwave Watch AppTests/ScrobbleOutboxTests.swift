@@ -294,22 +294,32 @@ final class ScrobbleOutboxTests: XCTestCase {
 
   /// A launch that could not read the rows lists none, and a sign-in of
   /// another account then has nothing to delete: the rows are not gone, so
-  /// they stay nobody's until a delete has read and removed them.
+  /// they stay nobody's until a delete has read and removed them. A play
+  /// meanwhile does not join them, and they keep their receipts.
   func testRowsALaunchCouldNotReadAreNotClearedUnseen() async {
     reachable = false
     outbox.enqueue(payload("a"))
+    let receipts = ScrobbleReceipts(fileURL: receiptsURL)
+    let mark = ScrobbleReceipts.Receipt(
+      row: storedRows[0].objectID.uriRepresentation().absoluteString)
+    receipts.markUnanswered(mark)
     store.failFetches = true
     makeOutbox()
     account = "server|b"
     settleWork(.signIn)
-    store.failFetches = false
     XCTAssertEqual(work.owner, PendingWork.nobody)
-    XCTAssertEqual(storedRows.count, 1)
 
     reachable = true
+    outbox.enqueue(payload("b"))
+    await settle { sends.count == 1 }
+    XCTAssertEqual(sends.map(\.songId), ["b"])
+    store.failFetches = false
+    XCTAssertEqual(storedRows.map(\.songId), ["a"])
+    XCTAssertTrue(ScrobbleReceipts(fileURL: receiptsURL).isUnanswered(mark))
+
     triggers.send()
     await settle()
-    XCTAssertTrue(sends.isEmpty)
+    XCTAssertEqual(sends.count, 1)
     XCTAssertTrue(storedRows.isEmpty)
     XCTAssertEqual(work.owner, "server|b")
   }

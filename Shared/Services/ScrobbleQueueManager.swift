@@ -129,9 +129,9 @@ struct ScrobblePayload {
     func sendDirectly() {
       Task { [send] in try? await send(payload.songId, payload.listenTime) }
     }
-    if case .drop = settle(), !scrobbles.isEmpty {
-      // A play never joins rows that had to go and still cannot be deleted:
-      // one direct attempt beats losing it.
+    if case .drop = settle(), work.owner == PendingWork.nobody {
+      // A play never joins rows that had to go and still cannot be deleted,
+      // listed or not: one direct attempt beats losing it.
       return sendDirectly()
     }
 
@@ -177,12 +177,14 @@ struct ScrobblePayload {
   /// again, lists none. Read first as well, so rows that a failed fetch
   /// left out of the list go with it.
   private func deleteRows() -> Bool {
-    reload()
+    let read = reload()
     scrobbles.forEach { store.viewContext.delete($0) }
-    // Rows a failed delete brings back keep their receipts.
     let saved = store.saveRecord()
-    if saved { receipts.removeAll() }
-    return reload() && saved && scrobbles.isEmpty
+    let gone = reload() && read && saved && scrobbles.isEmpty
+    // Rows that are still there, unread or brought back by a failed
+    // delete, keep their receipts and marks.
+    if gone { receipts.removeAll() }
+    return gone
   }
 
   /// What the account signed in may do with the rows; it is recorded as
