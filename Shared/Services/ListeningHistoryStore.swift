@@ -103,9 +103,12 @@ actor ListeningHistoryStore {
     center.addObserver(forName: .networkBecameOnline, object: nil, queue: nil) { _ in
       Task { await ListeningHistoryStore.shared.refreshAfterReconnect() }
     }
-    // Detached, so the rows go off the main thread from the start.
+    // Detached at the logout's priority, so the rows go off the main thread
+    // from the start.
     SessionEvents.onLogout {
-      Task.detached { await ListeningHistoryStore.shared.forgetLoggedOutAccounts() }
+      Task.detached(priority: Task.currentPriority) {
+        await ListeningHistoryStore.shared.forgetLoggedOutAccounts()
+      }
     }
   }
 
