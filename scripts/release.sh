@@ -47,7 +47,6 @@ build=$((current + 1))
 ruby scripts/check-project.rb || fail "the project does not match its folders (above)"
 
 work=$(mktemp -d)
-log="$work/xcodebuild.log"
 # Every exit before the upload, a failure or a dry run, takes the bump back.
 bumped=false
 finish() {
@@ -62,14 +61,17 @@ bumped=true
 echo "release: build $build from $branch at $(git rev-parse --short HEAD)"
 
 echo "release: testing"
+log="$work/watch-tests.log"
 xcodebuild test -project Ownwave.xcodeproj -scheme "Ownwave Watch App" \
   -destination "platform=watchOS Simulator,id=$simulator" >"$log" 2>&1 \
   || fail "tests failed, see $log"
+log="$work/engine-tests.log"
 xcodebuild test -project Ownwave.xcodeproj -scheme "Ownwave EngineTests" \
   -destination "platform=iOS Simulator,id=$iphone_simulator" >"$log" 2>&1 \
   || fail "engine tests failed, see $log"
 
 echo "release: archiving"
+log="$work/archive.log"
 xcodebuild archive -project Ownwave.xcodeproj -scheme "Ownwave" -configuration Release \
   -destination "generic/platform=iOS" -archivePath "$work/ownwave.xcarchive" "${auth[@]}" \
   >"$log" 2>&1 || fail "archive failed, see $log"
@@ -99,6 +101,20 @@ if $dry_run; then
   exit 0
 fi
 
+# The tree must still be the one built: the same branch and commit, and no
+# change but the bump. Asked before the upload, so that a tree changed during
+# the tests or the archive is not uploaded, and again after it, since a change
+# made meanwhile is neither committed with the bump nor taken back.
+unchanged() {
+  [[ $(git branch --show-current) == "$branch" && $(git rev-parse HEAD) == "$head" ]] \
+    && git diff --cached --quiet && git diff --quiet -- . ":(exclude)$project" \
+    && git show "HEAD:$project" \
+      | sed "s/CURRENT_PROJECT_VERSION = $current;/CURRENT_PROJECT_VERSION = $build;/" \
+      | cmp -s - "$project"
+}
+unchanged || { git status --short --branch >&2; fail "the branch, commit or tree changed" \
+  "during the run (status above), nothing uploaded"; }
+
 echo "release: uploading"
 # A failed upload takes the bump back like any failure. The export can still
 # fail after App Store Connect took the build (a timeout while it waits for
@@ -106,24 +122,20 @@ echo "release: uploading"
 # up from the same one, is refused at the upload after its tests and archive.
 # Before running again, set every CURRENT_PROJECT_VERSION to the number that
 # went up and commit that by hand, so the next run uploads the one after it.
+log="$work/upload.log"
 xcodebuild -exportArchive -archivePath "$work/ownwave.xcarchive" \
   -exportOptionsPlist scripts/export.plist -exportPath "$work/export" "${auth[@]}" \
   >"$log" 2>&1 || fail "upload failed, see $log"
 # Build $build is on App Store Connect now; its number must stay taken.
 bumped=false
 
-# The tree must still be the one built: the same branch and commit, and no
-# change but the bump. A change made during the run is neither committed with
-# the bump nor taken back.
-[[ $(git branch --show-current) == "$branch" && $(git rev-parse HEAD) == "$head" ]] \
-  && git diff --cached --quiet && git diff --quiet -- . ":(exclude)$project" \
-  && git show "HEAD:$project" \
-    | sed "s/CURRENT_PROJECT_VERSION = $current;/CURRENT_PROJECT_VERSION = $build;/" \
-    | cmp -s - "$project" \
-  || { git status --short --branch >&2; fail "build $build uploaded, but the branch, commit" \
-    "or tree changed during the run (status above); commit the bump and move testflight by hand"; }
+unchanged || { git status --short --branch >&2; fail "build $build uploaded, but the branch," \
+  "commit or tree changed during the upload (status above); commit the bump and move testflight" \
+  "by hand"; }
 git commit -q -m "bump build number to $build" -- "$project" \
   || fail "build $build uploaded, commit the bump by hand"
 echo "release: build $build uploaded and committed"
 git branch -f testflight HEAD || fail "move testflight to $(git rev-parse --short HEAD) by hand"
 echo "release: testflight moved to $(git rev-parse --short HEAD); push when ready"
+# Kept until here: a failure's message points at its log in it.
+rm -rf "$work"
