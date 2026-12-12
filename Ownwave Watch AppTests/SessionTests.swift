@@ -250,4 +250,136 @@ final class SessionTests: XCTestCase {
     XCTAssertEqual(AuthViewModel.afterExpiry(savedPassword: .found("secret")), .renew)
     XCTAssertEqual(AuthViewModel.afterExpiry(savedPassword: .unreadable(Locked())), .renew)
   }
+
+  // MARK: - PendingWork
+
+  private let anna = "music.example.com|anna"
+  private let ben = "music.example.com|ben"
+
+  private func step(
+    owner: String?, account: String?, _ event: PendingWork.Event
+  ) -> PendingWork.Step {
+    PendingWork.step(owner: owner, account: account, event: event)
+  }
+
+  func testWorkBecomesTheSignedInAccountsWhenItIsUsedWithoutAnOwner() {
+    XCTAssertEqual(step(owner: nil, account: anna, .use), .own(anna))
+    XCTAssertEqual(step(owner: anna, account: anna, .use), .own(anna))
+  }
+
+  /// Signed out, or signed in with a login that cannot be read.
+  func testWorkIsNeitherSentNorDroppedWhileNoAccountIsKnown() {
+    for owner in [nil, anna] {
+      XCTAssertEqual(step(owner: owner, account: nil, .use), .hold)
+      XCTAssertEqual(step(owner: owner, account: nil, .signIn), .hold)
+    }
+  }
+
+  /// Plays the sign-in cannot delete are nobody's from then on.
+  func testASignInKeepsItsOwnWorkAndDropsAnotherAccounts() {
+    let nobody = PendingWork.nobody
+    XCTAssertEqual(step(owner: anna, account: anna, .signIn), .own(anna))
+    XCTAssertEqual(
+      step(owner: anna, account: ben, .signIn), .drop(then: nil, unlessCleared: nobody))
+    XCTAssertEqual(
+      step(owner: nobody, account: ben, .signIn), .drop(then: nil, unlessCleared: nobody))
+    // Nothing is recorded for work that has no owner: the first use does.
+    XCTAssertEqual(step(owner: nil, account: anna, .signIn), .hold)
+  }
+
+  /// Only a sign-in or a logout drops work: an account key that differs
+  /// without one sends nothing and loses nothing.
+  func testAnotherAccountsWorkWaitsForItsOwnerWhenItIsUsed() {
+    XCTAssertEqual(step(owner: anna, account: ben, .use), .hold)
+  }
+
+  func testPlaysThatCouldNotBeDeletedGoAtTheNextUseAndNobodySendsThem() {
+    let nobody = PendingWork.nobody
+    XCTAssertEqual(step(owner: nobody, account: ben, .use), .drop(then: ben, unlessCleared: nobody))
+    XCTAssertEqual(step(owner: nobody, account: nil, .use), .hold)
+    XCTAssertNil(AuthService.accountKey(serverURL: "https://music.example.com", userId: ""))
+  }
+
+  func testAnExplicitLogoutDropsTheWorkAndLeavesAnOwnerOnlyWhileItsPlaysAreNotDeleted() {
+    let logout = PendingWork.Event.logout(keepsWork: false)
+    let nobody = PendingWork.nobody
+    XCTAssertEqual(step(owner: anna, account: anna, logout), .drop(then: nil, unlessCleared: anna))
+    XCTAssertEqual(step(owner: nil, account: anna, logout), .drop(then: nil, unlessCleared: anna))
+    XCTAssertEqual(step(owner: anna, account: nil, logout), .drop(then: nil, unlessCleared: anna))
+    XCTAssertEqual(step(owner: anna, account: ben, logout), .drop(then: nil, unlessCleared: anna))
+    XCTAssertEqual(
+      step(owner: nobody, account: ben, logout), .drop(then: nil, unlessCleared: nobody))
+    XCTAssertEqual(step(owner: nil, account: nil, logout), .drop(then: nil, unlessCleared: nil))
+  }
+
+  func testALogoutThatKeepsTheWorkRecordsItsAccount() {
+    let logout = PendingWork.Event.logout(keepsWork: true)
+    let nobody = PendingWork.nobody
+    XCTAssertEqual(step(owner: nil, account: anna, logout), .own(anna))
+    XCTAssertEqual(step(owner: anna, account: anna, logout), .own(anna))
+    XCTAssertEqual(step(owner: anna, account: ben, logout), .own(ben))
+    // Nobody to keep it for.
+    XCTAssertEqual(step(owner: anna, account: nil, logout), .drop(then: nil, unlessCleared: anna))
+    XCTAssertEqual(step(owner: nil, account: nil, logout), .drop(then: nil, unlessCleared: nil))
+    // Plays that still have to be deleted are never kept for anybody.
+    XCTAssertEqual(
+      step(owner: nobody, account: ben, logout), .drop(then: nil, unlessCleared: nobody))
+  }
+
+  func testSettlingRecordsTheOwnerTheStepLeaves() {
+    let work = PendingWork(defaults: makeDefaults())
+    var drops = 0
+    func noDrop() -> Bool {
+      XCTFail("dropped")
+      return false
+    }
+
+    XCTAssertEqual(work.settle(.signIn, account: anna, drop: noDrop), .hold)
+    XCTAssertNil(work.owner)
+    XCTAssertEqual(work.settle(.use, account: nil, drop: noDrop), .hold)
+    XCTAssertNil(work.owner)
+    XCTAssertEqual(work.settle(.use, account: anna, drop: noDrop), .own(anna))
+    XCTAssertEqual(work.owner, anna)
+
+    // A logout's delete that could not be saved leaves the plays their
+    // owner's, a sign-in's nobody's.
+    work.settle(.logout(keepsWork: false), account: anna) {
+      drops += 1
+      return false
+    }
+    XCTAssertEqual(work.owner, anna)
+    work.settle(.signIn, account: ben) {
+      drops += 1
+      return false
+    }
+    XCTAssertEqual(work.owner, PendingWork.nobody)
+    work.settle(.use, account: ben) {
+      drops += 1
+      return false
+    }
+    XCTAssertEqual(work.owner, PendingWork.nobody)
+    work.settle(.use, account: ben) {
+      drops += 1
+      return true
+    }
+    XCTAssertEqual(work.owner, ben)
+    XCTAssertEqual(drops, 4)
+  }
+
+  func testAClaimTakesWorkWithoutAnOwnerAndNeverAnotherAccounts() {
+    let work = PendingWork(defaults: makeDefaults())
+    XCTAssertFalse(work.claim(for: nil))
+    XCTAssertNil(work.owner)
+    XCTAssertTrue(work.claim(for: anna))
+    XCTAssertEqual(work.owner, anna)
+    XCTAssertTrue(work.claim(for: anna))
+    XCTAssertFalse(work.claim(for: ben))
+    XCTAssertFalse(work.claim(for: nil))
+    XCTAssertEqual(work.owner, anna)
+
+    // Nor work whose plays still have to be deleted.
+    work.settle(.signIn, account: ben) { false }
+    XCTAssertFalse(work.claim(for: ben))
+    XCTAssertEqual(work.owner, PendingWork.nobody)
+  }
 }
