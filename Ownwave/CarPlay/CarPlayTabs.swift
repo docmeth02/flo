@@ -56,12 +56,7 @@ extension CarPlayController {
   /// songs, and the stations once one is pinned.
   private func loadHome() async {
     albums.fetch(.starredSongs, maxAge: ListState.reloadAfter)
-    guard let lists = await albums.loadHomeLists() else { return }
-    // The car's rows read the view model, so the cached copies go there
-    // unless a list loaded since.
-    if albums.albums.isEmpty { albums.albums = lists.albums }
-    if albums.artists.isEmpty { albums.artists = lists.artists }
-    if albums.playlists.isEmpty { albums.playlists = lists.playlists }
+    guard await albums.loadHomeLists() else { return }
     if !PinStore.shared.pinned(.radio).isEmpty, ConnectivityMonitor.shared.canReachServer {
       radios.fetchAllRadios()
     }

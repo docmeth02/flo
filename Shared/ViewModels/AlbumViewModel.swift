@@ -7,13 +7,13 @@ import Combine
 import Foundation
 
 class AlbumViewModel: ObservableObject {
-  @Published var artists: [Artist] = []
-  @Published var playlists: [Playlist] = []
+  @Published private(set) var artists: [Artist] = []
+  @Published private(set) var playlists: [Playlist] = []
   /// Albums by artist id and when they came, so the screens of two artists
   /// (the phone's and the car's) never empty each other's.
   @Published private var artistAlbums: [String: (albums: [Album], loadedAt: Date)] = [:]
-  @Published var albums: [Album] = []
-  @Published var starredSongs: [Song] = []
+  @Published private(set) var albums: [Album] = []
+  @Published private(set) var starredSongs: [Song] = []
   @Published var downloadedAlbums: [Album] = []
   @Published private(set) var recentAlbums: [Album] = []
 
@@ -505,27 +505,29 @@ class AlbumViewModel: ObservableObject {
   }
 
   /// What Home shows on every return: the recent albums, and the lists pins
-  /// are looked up in, loaded or cached. While the server answers, a list
-  /// with no copy at all is asked for, and the artists are cached for Siri.
-  /// Nil after a logout meanwhile.
-  @MainActor func loadHomeLists() async -> (
-    albums: [Album], artists: [Artist], playlists: [Playlist]
-  )? {
+  /// are looked up in, each taken from its cached copy while none is
+  /// loaded. That leaves the list's state alone, so its Library screen still
+  /// asks the server. While the server answers, a list with no copy at all
+  /// is asked for, and the artists are cached for Siri. False after a logout
+  /// meanwhile.
+  @MainActor func loadHomeLists() async -> Bool {
     let epoch = AuthService.shared.sessionEpoch
     await loadRecentAlbums()
     let albums = await loadedOrCached(self.albums, .albums)
     let artists = await loadedOrCached(self.artists, .artists)
     let playlists = await loadedOrCached(self.playlists, .playlists)
-    guard AuthService.shared.sessionEpoch == epoch else { return nil }
-    // Kept, so the next return to Home does not read the cache again.
+    guard AuthService.shared.sessionEpoch == epoch else { return false }
+    // A list the server answered with meanwhile stays.
+    if self.albums.isEmpty, !albums.isEmpty { self.albums = albums }
     if self.artists.isEmpty, !artists.isEmpty { self.artists = artists }
+    if self.playlists.isEmpty, !playlists.isEmpty { self.playlists = playlists }
     // Not offline: a failed load would be asked again on every return.
     if ConnectivityMonitor.shared.canReachServer {
-      if albums.isEmpty { fetch(.albums) }
-      if artists.isEmpty { fetch(.artists) }
-      if playlists.isEmpty { fetch(.playlists) }
+      if self.albums.isEmpty { fetch(.albums) }
+      if self.artists.isEmpty { fetch(.artists) }
+      if self.playlists.isEmpty { fetch(.playlists) }
     }
-    return (albums, artists, playlists)
+    return true
   }
 
   /// The album with this id from the downloads or the library, else one made
