@@ -73,6 +73,8 @@ class PlayerViewModel: ObservableObject {
   var bufferingObservation: AnyCancellable?
   var interruptionObservation = Set<AnyCancellable>()
   private var reachabilityObservation: AnyCancellable?
+  // Removed with the player: tests make many.
+  private var logout: NSObjectProtocol?
   private var loudnessObservation = Set<AnyCancellable>()
   var modeObservation: AnyCancellable?
   // The stored order while shuffling (`queue` is the play order), else empty.
@@ -165,7 +167,7 @@ class PlayerViewModel: ObservableObject {
   private func observeSystem() {
     self.observeInterruptionNotifications()
 
-    SessionEvents.onLogout { [weak self] in self?.clearForLogout() }
+    logout = SessionEvents.onLogout { [weak self] in self?.clearForLogout() }
 
     // Every successful probe republishes true; a heart lookup skipped offline
     // is made, a song waiting for the server reloads, and a pre-cache that
@@ -1294,6 +1296,7 @@ class PlayerViewModel: ObservableObject {
   }
 
   deinit {
+    if let logout { SessionEvents.remove(logout) }
     if let timeObserverToken = attached?.timeObserverToken {
       player?.removeTimeObserver(timeObserverToken)
     }
