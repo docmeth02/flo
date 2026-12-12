@@ -59,14 +59,22 @@ class StreamCacheManager {
       }
     }
 
-    // Without the server, or without streaming on this network, a copy cached
-    // at another bitrate beats no playback.
-    guard !ConnectivityMonitor.shared.canReachServer || bitrate == nil else { return nil }
+    guard
+      Self.usesAnyBitrate(
+        canReachServer: ConnectivityMonitor.shared.canReachServer, streamingBitRate: bitrate)
+    else { return nil }
 
     return CoreDataManager.shared.getRecordByKey(
       entity: CacheEntity.self, key: \CacheEntity.mediaFileId, value: mediaFileId
     )
     .lazy.compactMap { self.readyFileURL(for: $0, touch: touch) }.first
+  }
+
+  /// Whether a copy cached at another bitrate than the streaming one may
+  /// play: without the server, or without streaming on this network, it
+  /// beats no playback.
+  static func usesAnyBitrate(canReachServer: Bool, streamingBitRate: String?) -> Bool {
+    !canReachServer || streamingBitRate == nil
   }
 
   /// The file of a ready cache record, refreshing its access time when
@@ -93,10 +101,17 @@ class StreamCacheManager {
   /// again on every later play, and says whether it was one. Main thread; a
   /// file outside the cache, such as a download, is left alone.
   func evict(fileURL: URL) -> Bool {
-    guard fileURL.deletingLastPathComponent().path == cacheDirectory.path else { return false }
+    guard let key = Self.recordKey(of: fileURL, in: cacheDirectory) else { return false }
     try? fileManager.removeItem(at: fileURL)
-    removeCacheRecord(key: fileURL.deletingPathExtension().lastPathComponent)
+    removeCacheRecord(key: key)
     return true
+  }
+
+  /// The cache key of the record whose copy is `fileURL`, which is named by
+  /// it; nil for a file outside `directory`.
+  static func recordKey(of fileURL: URL, in directory: URL) -> String? {
+    guard fileURL.deletingLastPathComponent().path == directory.path else { return nil }
+    return fileURL.deletingPathExtension().lastPathComponent
   }
 
   func cacheSong(
@@ -384,31 +399,40 @@ class StreamCacheManager {
     guard maxSize > 0 else { return }
 
     let sortDescriptor = NSSortDescriptor(key: "lastAccessedAt", ascending: true)
-    let records = CoreDataManager.shared.getRecordsByEntity(
-      entity: CacheEntity.self, sortDescriptors: [sortDescriptor])
+    let ready = CoreDataManager.shared.getRecordsByEntity(
+      entity: CacheEntity.self, sortDescriptors: [sortDescriptor]
+    ).filter { $0.state == State.ready.rawValue }
+    let playing: String? = syncQueue.sync { currentlyPlayingSongId }
+    guard
+      let victims = Self.victims(
+        ready.map { ($0.mediaFileId, $0.fileSize) }, limit: maxSize, playing: playing)
+    else { return }
 
-    let totalSize = records.filter { $0.state == State.ready.rawValue }
-      .reduce(Int64(0)) { $0 + $1.fileSize }
-    guard totalSize > maxSize else { return }
-
-    var currentSize = totalSize
-    let currentlyPlaying: String? = syncQueue.sync { currentlyPlayingSongId }
-
-    for record in records where record.state == State.ready.rawValue {
-      guard currentSize > maxSize else { break }
-
-      if let playing = currentlyPlaying, record.mediaFileId == playing { continue }
-
-      let size = record.fileSize
-
+    for record in victims.map({ ready[$0] }) {
       if let filePath = record.filePath {
         try? fileManager.removeItem(at: cacheDirectory.appendingPathComponent(filePath))
       }
-
       CoreDataManager.shared.viewContext.delete(record)
-      currentSize -= size
     }
 
     CoreDataManager.shared.saveRecord()
+  }
+
+  /// The ready copies to drop, as positions in `copies`, which run from the
+  /// one played longest ago: the oldest first until the rest fits `limit`,
+  /// never the copy of the song playing. Nil while they fit as they are.
+  static func victims(
+    _ copies: [(mediaFileId: String?, size: Int64)], limit: Int64, playing: String?
+  ) -> [Int]? {
+    var size = copies.reduce(Int64(0)) { $0 + $1.size }
+    guard size > limit else { return nil }
+    var victims: [Int] = []
+    for (index, copy) in copies.enumerated() {
+      guard size > limit else { break }
+      if let playing, copy.mediaFileId == playing { continue }
+      victims.append(index)
+      size -= copy.size
+    }
+    return victims
   }
 }
