@@ -64,6 +64,33 @@ extension PlayerViewModel {
     }
   }
 
+  /// The item in the player with what is its alone: its observers, where it
+  /// starts in the track, where it comes from, and the deadlines that guard
+  /// it. All of it goes when the item is detached.
+  struct AttachedItem {
+    let item: AVPlayerItem
+    var timeObserverToken: Any?
+    var statusObservation: AnyCancellable?
+    var endObservation: AnyCancellable?
+    var failureObservation: AnyCancellable?
+    var accessLogObservation: AnyCancellable?
+    var loadedRangesObservation: AnyCancellable?
+    /// When the transcode last received data.
+    var bufferGrewAt: Date?
+    /// The item has played; before that the load watchdog guards it.
+    var hasPlayed = false
+    /// Track seconds at the item's time 0; above 0 only for a transcode the
+    /// server started mid-track.
+    var streamOffset: Double = 0
+    var isRemote = false
+    var isTranscoded = false
+    /// Its failure was already counted; KVO, the failure notification and
+    /// Play can all report the same one.
+    var countedFailed = false
+    var loadWatchdog: DispatchWorkItem?
+    var stallDeadline: DispatchWorkItem?
+  }
+
   // A start the system may still interrupt while it sets up the output. On
   // watchOS 26 the activation succeeds without an output; the speaker or the
   // headphones are only brought up once the player renders, and bringing them

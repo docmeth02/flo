@@ -694,7 +694,7 @@ final class PlayerStateTests: XCTestCase {
     assertFields(
       of: player, ["song.listened": "150.0", "song.observed": "100.0", "song.qualified": "true"])
     let mark = world.effects.count
-    for second in 101...150 { player.observed(time: Double(second), isRunning: true) }
+    hear(player, 101...150)
     assertFields(
       of: player, ["song.listened": "200.0", "song.observed": "150.0", "song.qualified": "true"])
     assertEffects(since: mark, ["cache only c", "prefetch c", "cache c"])
@@ -783,10 +783,11 @@ final class PlayerStateTests: XCTestCase {
       [
         "counter.load": "31", "counter.noProgress": "41", "counter.starLookup": "71",
         "flags.failed": "false", "flags.loading": "false", "flags.waiting": "false", "item": "none",
-        "item.accessLog": "none", "item.countedFailed": "none", "item.end": "none",
-        "item.failure": "none", "item.hasPlayed": "false", "item.loadedRanges": "none",
-        "item.offset": "0.0", "item.stall": "none", "item.status": "none",
-        "item.timeObserver": "none", "item.watchdog": "cancelled", "keep.after": "none",
+        "item.accessLog": "none", "item.bufferGrewAt": "none", "item.countedFailed": "none",
+        "item.end": "none", "item.failure": "none", "item.hasPlayed": "false",
+        "item.loadedRanges": "none", "item.offset": "0.0", "item.remote": "false",
+        "item.stall": "none", "item.status": "none", "item.timeObserver": "none",
+        "item.transcoded": "false", "item.watchdog": "none", "keep.after": "none",
         "queue.finished": "false", "song.announcementOwed": "true", "song.cacheTriggered": "false",
         "song.cover": "", "song.duration": "200.0", "song.handedOff": "none",
         "song.listened": "0.0", "song.observed": "132.0", "song.qualified": "false",
@@ -794,13 +795,12 @@ final class PlayerStateTests: XCTestCase {
         "song.serverStarred": "false", "song.starLookupFailed": "false", "song.starred": "false",
         "song.startPosition": "132.0", "wait": "none",
       ])
-    // Left from the song before: that streaming was blocked, its source, and
-    // a build under way.
+    // Left from the song before: that streaming was blocked, and a build
+    // under way.
     assertFields(
       of: player,
       [
-        "flags.blocked": "true", "item.bufferGrewAt": "set", "item.remote": "true",
-        "item.transcoded": "true", "keep.building": "true", "song.skippedSinceHandOff": "true",
+        "flags.blocked": "true", "keep.building": "true", "song.skippedSinceHandOff": "true",
       ])
     assertEffects(since: mark, ["cache only c", "now playing b"])
     XCTAssertEqual(events.values, [.changed])
@@ -819,16 +819,16 @@ final class PlayerStateTests: XCTestCase {
         "counter.load": "31", "counter.noProgress": "41", "counter.play": "11",
         "counter.starLookup": "71", "flags.failed": "false", "flags.loading": "false",
         "flags.waiting": "false", "item": "none", "item.accessLog": "none",
-        "item.countedFailed": "none", "item.end": "none", "item.failure": "none",
-        "item.hasPlayed": "false", "item.loadedRanges": "none", "item.offset": "0.0",
-        "item.stall": "none", "item.status": "none", "item.timeObserver": "none",
-        "item.watchdog": "cancelled", "keep.after": "none", "queue.finished": "false",
-        "song.announcementOwed": "true", "song.cacheTriggered": "false", "song.cover": "",
-        "song.duration": "200.0", "song.handedOff": "none", "song.listened": "0.0",
-        "song.observed": "0.0", "song.progress": "0.0", "song.qualified": "false",
-        "song.reloadedFailed": "none", "song.restarted": "none", "song.resumedAt": "none",
-        "song.serverStarred": "false", "song.starLookupFailed": "false", "song.starred": "false",
-        "song.startPosition": "0.0",
+        "item.bufferGrewAt": "none", "item.countedFailed": "none", "item.end": "none",
+        "item.failure": "none", "item.hasPlayed": "false", "item.loadedRanges": "none",
+        "item.offset": "0.0", "item.remote": "false", "item.stall": "none", "item.status": "none",
+        "item.timeObserver": "none", "item.transcoded": "false", "item.watchdog": "none",
+        "keep.after": "none", "queue.finished": "false", "song.announcementOwed": "true",
+        "song.cacheTriggered": "false", "song.cover": "", "song.duration": "200.0",
+        "song.handedOff": "none", "song.listened": "0.0", "song.observed": "0.0",
+        "song.progress": "0.0", "song.qualified": "false", "song.reloadedFailed": "none",
+        "song.restarted": "none", "song.resumedAt": "none", "song.serverStarred": "false",
+        "song.starLookupFailed": "false", "song.starred": "false", "song.startPosition": "0.0",
         "start.pending": "resumes=0 played=0.0 activating=true interrupted=false",
         "start.settle": "none", "stored.listened": "0", "stored.progress": "none",
         "stored.qualified": "0", "wait": "none",
@@ -846,12 +846,14 @@ final class PlayerStateTests: XCTestCase {
       [
         "counter.load": "31", "counter.noProgress": "42", "counter.play": "11",
         "flags.loading": "false", "flags.playing": "false", "flags.waiting": "false",
-        "item": "none", "item.accessLog": "none", "item.countedFailed": "none", "item.end": "none",
-        "item.failure": "none", "item.hasPlayed": "false", "item.loadedRanges": "none",
-        "item.offset": "0.0", "item.stall": "none", "item.status": "none",
-        "item.timeObserver": "none", "item.watchdog": "cancelled", "keep.after": "none",
-        "song.announcementOwed": "true", "song.listened": "0.0", "song.observed": "0.0",
-        "song.progress": "0.0", "song.qualified": "false", "song.startPosition": "0.0",
+        "item": "none", "item.accessLog": "none", "item.bufferGrewAt": "none",
+        "item.countedFailed": "none", "item.end": "none", "item.failure": "none",
+        "item.hasPlayed": "false", "item.loadedRanges": "none", "item.offset": "0.0",
+        "item.remote": "false", "item.stall": "none", "item.status": "none",
+        "item.timeObserver": "none", "item.transcoded": "false", "item.watchdog": "none",
+        "keep.after": "none", "song.announcementOwed": "true", "song.listened": "0.0",
+        "song.observed": "0.0", "song.progress": "0.0", "song.qualified": "false",
+        "song.startPosition": "0.0",
         "start.pending": "resumes=1 played=1.5 activating=false interrupted=true",
         "start.resumeAfterInterruption": "false", "start.settle": "none", "stored.listened": "0",
         "stored.qualified": "0", "wait": "none",
@@ -914,16 +916,17 @@ final class PlayerStateTests: XCTestCase {
         "counter.start": "21", "counter.userStarts": "51", "flags.blocked": "false",
         "flags.failed": "false", "flags.loading": "false", "flags.playing": "false",
         "flags.waiting": "false", "item": "none", "item.accessLog": "none",
-        "item.countedFailed": "none", "item.end": "none", "item.failure": "none",
-        "item.hasPlayed": "false", "item.loadedRanges": "none", "item.offset": "0.0",
-        "item.stall": "none", "item.status": "none", "item.timeObserver": "none",
-        "item.watchdog": "cancelled", "keep.after": "none", "queue.finished": "false",
-        "queue.ids": "", "queue.index": "0", "queue.shuffling": "false", "queue.stored": "",
-        "session.accepted": "none", "session.genres": "", "session.started": "none",
-        "song.cover": "", "song.progress": "0.0", "song.reloadedFailed": "none",
-        "start.pending": "none", "start.resumeAfterInterruption": "false", "start.settle": "none",
-        "start.watch": "none", "stored.index": "none", "stored.listened": "0",
-        "stored.qualified": "0", "stored.queue": "", "wait": "none",
+        "item.bufferGrewAt": "none", "item.countedFailed": "none", "item.end": "none",
+        "item.failure": "none", "item.hasPlayed": "false", "item.loadedRanges": "none",
+        "item.offset": "0.0", "item.remote": "false", "item.stall": "none", "item.status": "none",
+        "item.timeObserver": "none", "item.transcoded": "false", "item.watchdog": "none",
+        "keep.after": "none", "queue.finished": "false", "queue.ids": "", "queue.index": "0",
+        "queue.shuffling": "false", "queue.stored": "", "session.accepted": "none",
+        "session.genres": "", "session.started": "none", "song.cover": "", "song.progress": "0.0",
+        "song.reloadedFailed": "none", "start.pending": "none",
+        "start.resumeAfterInterruption": "false", "start.settle": "none", "start.watch": "none",
+        "stored.index": "none", "stored.listened": "0", "stored.qualified": "0", "stored.queue": "",
+        "wait": "none",
       ])
     // Left of the account that went: what was heard of its song, the heart,
     // the failures counted, the station and a build under way; nothing reads
@@ -931,8 +934,7 @@ final class PlayerStateTests: XCTestCase {
     assertFields(
       of: player,
       [
-        "flags.generatingMix": "true", "item.bufferGrewAt": "set", "item.remote": "true",
-        "item.transcoded": "true", "keep.building": "true", "queue.failures": "2",
+        "flags.generatingMix": "true", "keep.building": "true", "queue.failures": "2",
         "queue.radio": "https://dirty.example/stream", "session.lastPlayback": "set",
         "song.announcementOwed": "false", "song.cacheTriggered": "true", "song.duration": "65.0",
         "song.handedOff": "handed", "song.listened": "61.0", "song.observed": "62.0",
@@ -970,10 +972,11 @@ final class PlayerStateTests: XCTestCase {
         "counter.load": "31", "counter.noProgress": "41", "counter.play": "11",
         "counter.replacements": "61", "counter.start": "21", "counter.userStarts": "51",
         "flags.blocked": "false", "flags.failed": "false", "flags.waiting": "false",
-        "item.accessLog": "none", "item.countedFailed": "none", "item.end": "none",
-        "item.failure": "none", "item.hasPlayed": "false", "item.inPlayer": "current",
-        "item.loadedRanges": "none", "item.offset": "0.0", "item.stall": "none",
-        "item.watchdog": "cancelled", "keep.after": "none", "queue.failures": "0",
+        "item.accessLog": "none", "item.bufferGrewAt": "none", "item.countedFailed": "none",
+        "item.end": "none", "item.failure": "none", "item.hasPlayed": "false",
+        "item.inPlayer": "current", "item.loadedRanges": "none", "item.offset": "0.0",
+        "item.remote": "false", "item.stall": "none", "item.transcoded": "false",
+        "item.watchdog": "none", "keep.after": "none", "queue.failures": "0",
         "queue.ids": "station", "queue.index": "0", "queue.radio": "file://localhost/dev/null",
         "queue.shuffling": "false", "queue.stored": "", "session.accepted": "none",
         "session.genres": "", "session.started": "none", "song.announcementOwed": "true",
@@ -982,12 +985,11 @@ final class PlayerStateTests: XCTestCase {
         "start.pending": "resumes=0 played=0.0 activating=true interrupted=false",
         "start.settle": "none", "stored.queue": "station", "wait": "none",
       ])
-    // Left of the song before: its source, which the station takes for its
-    // own, what was heard and stored of it, and its heart.
+    // Left of the song before: what was heard and stored of it, and its
+    // heart.
     assertFields(
       of: player,
       [
-        "item.bufferGrewAt": "set", "item.remote": "true", "item.transcoded": "true",
         "song.cacheTriggered": "true", "song.listened": "61.0", "song.observed": "62.0",
         "song.reloadedFailed": "reloaded", "song.restarted": "restarted", "song.resumedAt": "64.0",
         "song.starred": "true", "song.startPosition": "63.0",
@@ -1006,14 +1008,12 @@ final class PlayerStateTests: XCTestCase {
       of: player, since: before,
       [
         "counter.load": "31", "counter.noProgress": "41", "item": "none", "item.accessLog": "none",
-        "item.countedFailed": "none", "item.end": "none", "item.failure": "none",
-        "item.hasPlayed": "false", "item.loadedRanges": "none", "item.offset": "0.0",
-        "item.stall": "none", "item.status": "none", "item.timeObserver": "none",
-        "item.watchdog": "cancelled", "keep.after": "none",
+        "item.bufferGrewAt": "none", "item.countedFailed": "none", "item.end": "none",
+        "item.failure": "none", "item.hasPlayed": "false", "item.loadedRanges": "none",
+        "item.offset": "0.0", "item.remote": "false", "item.stall": "none", "item.status": "none",
+        "item.timeObserver": "none", "item.transcoded": "false", "item.watchdog": "none",
+        "keep.after": "none",
       ])
-    // Left for the next item: the source and when its data last grew.
-    assertFields(
-      of: player, ["item.bufferGrewAt": "set", "item.remote": "true", "item.transcoded": "true"])
   }
 
   func testEndStartEndsEverythingWaitingToStart() async {
@@ -1043,18 +1043,18 @@ final class PlayerStateTests: XCTestCase {
         "counter.replacements": "61", "counter.starLookup": "71", "counter.start": "21",
         "counter.userStarts": "51", "flags.failed": "false", "flags.loading": "false",
         "flags.waiting": "false", "item": "none", "item.accessLog": "none",
-        "item.countedFailed": "none", "item.end": "none", "item.failure": "none",
-        "item.hasPlayed": "false", "item.loadedRanges": "none", "item.offset": "0.0",
-        "item.stall": "none", "item.status": "none", "item.timeObserver": "none",
-        "item.watchdog": "cancelled", "keep.after": "none", "queue.failures": "0",
-        "queue.finished": "false", "queue.ids": "x,y", "queue.shuffling": "false",
-        "queue.stored": "", "session.accepted": "none", "session.genres": "",
-        "session.started": "none", "song.announcementOwed": "true", "song.cacheTriggered": "false",
-        "song.cover": "", "song.duration": "200.0", "song.handedOff": "none",
-        "song.listened": "0.0", "song.observed": "0.0", "song.progress": "0.0",
-        "song.qualified": "false", "song.reloadedFailed": "none", "song.restarted": "none",
-        "song.resumedAt": "none", "song.serverStarred": "false", "song.starLookupFailed": "false",
-        "song.starred": "false", "song.startPosition": "0.0",
+        "item.bufferGrewAt": "none", "item.countedFailed": "none", "item.end": "none",
+        "item.failure": "none", "item.hasPlayed": "false", "item.loadedRanges": "none",
+        "item.offset": "0.0", "item.remote": "false", "item.stall": "none", "item.status": "none",
+        "item.timeObserver": "none", "item.transcoded": "false", "item.watchdog": "none",
+        "keep.after": "none", "queue.failures": "0", "queue.finished": "false", "queue.ids": "x,y",
+        "queue.shuffling": "false", "queue.stored": "", "session.accepted": "none",
+        "session.genres": "", "session.started": "none", "song.announcementOwed": "true",
+        "song.cacheTriggered": "false", "song.cover": "", "song.duration": "200.0",
+        "song.handedOff": "none", "song.listened": "0.0", "song.observed": "0.0",
+        "song.progress": "0.0", "song.qualified": "false", "song.reloadedFailed": "none",
+        "song.restarted": "none", "song.resumedAt": "none", "song.serverStarred": "false",
+        "song.starLookupFailed": "false", "song.starred": "false", "song.startPosition": "0.0",
         "start.pending": "resumes=0 played=0.0 activating=true interrupted=false",
         "start.settle": "none", "stored.listened": "0", "stored.qualified": "0",
         "stored.queue": "x,y", "wait": "none",
@@ -1084,11 +1084,12 @@ final class PlayerStateTests: XCTestCase {
         "counter.replacements": "61", "counter.starLookup": "71", "counter.start": "22",
         "counter.userStarts": "51", "flags.blocked": "false", "flags.failed": "false",
         "flags.loading": "false", "flags.playing": "false", "flags.waiting": "false",
-        "item": "none", "item.accessLog": "none", "item.countedFailed": "none", "item.end": "none",
-        "item.failure": "none", "item.hasPlayed": "false", "item.loadedRanges": "none",
-        "item.offset": "0.0", "item.stall": "none", "item.status": "none",
-        "item.timeObserver": "none", "item.watchdog": "cancelled", "keep.after": "none",
-        "queue.failures": "0", "queue.finished": "false", "queue.ids": "x,y",
+        "item": "none", "item.accessLog": "none", "item.bufferGrewAt": "none",
+        "item.countedFailed": "none", "item.end": "none", "item.failure": "none",
+        "item.hasPlayed": "false", "item.loadedRanges": "none", "item.offset": "0.0",
+        "item.remote": "false", "item.stall": "none", "item.status": "none",
+        "item.timeObserver": "none", "item.transcoded": "false", "item.watchdog": "none",
+        "keep.after": "none", "queue.failures": "0", "queue.finished": "false", "queue.ids": "x,y",
         "queue.mode": "repeatAlbum", "queue.shuffling": "false", "queue.stored": "",
         "session.accepted": "none", "session.genres": "", "session.started": "none",
         "song.announcementOwed": "true", "song.cacheTriggered": "false", "song.cover": "",
@@ -1134,11 +1135,12 @@ final class PlayerStateTests: XCTestCase {
       [
         "counter.load": "31", "counter.noProgress": "41", "flags.blocked": "false",
         "flags.failed": "false", "item": "none", "item.accessLog": "none",
-        "item.countedFailed": "none", "item.end": "none", "item.failure": "none",
-        "item.hasPlayed": "false", "item.loadedRanges": "none", "item.offset": "0.0",
-        "item.stall": "none", "item.status": "none", "item.timeObserver": "none",
-        "item.watchdog": "cancelled", "keep.after": "none", "song.observed": "32.5",
-        "song.progress": "0.5", "song.startPosition": "32.5",
+        "item.bufferGrewAt": "none", "item.countedFailed": "none", "item.end": "none",
+        "item.failure": "none", "item.hasPlayed": "false", "item.loadedRanges": "none",
+        "item.offset": "0.0", "item.remote": "false", "item.stall": "none", "item.status": "none",
+        "item.timeObserver": "none", "item.transcoded": "false", "item.watchdog": "none",
+        "keep.after": "none", "song.observed": "32.5", "song.progress": "0.5",
+        "song.startPosition": "32.5",
       ])
     assertEffects(since: mark, ["report playing b at 32.5", "source b at 32"])
   }
@@ -1600,8 +1602,10 @@ final class PlayerStateTests: XCTestCase {
 
   // MARK: The play count
 
-  /// Ticks of a song that plays on, one a second, through `seconds`.
+  /// Ticks of a song that plays on, one a second, through `seconds`. A tick
+  /// only ever comes from an item in place.
   private func hear(_ player: Player, _ seconds: ClosedRange<Int>) {
+    if player.playerItem == nil { player.arrangeIdleItem() }
     for second in seconds { player.observed(time: Double(second), isRunning: true) }
   }
 
@@ -1691,7 +1695,7 @@ extension PlayerViewModel {
   /// An item that was never given to the AVPlayer, so nothing loads or
   /// sounds, as the item in place.
   fileprivate func arrangeIdleItem() {
-    playerItem = AVPlayerItem(url: URL(fileURLWithPath: "/dev/null"))
+    attached = AttachedItem(item: AVPlayerItem(url: URL(fileURLWithPath: "/dev/null")))
   }
 
   /// The adopted start whose outcome a handoff waits for.
@@ -1700,5 +1704,5 @@ extension PlayerViewModel {
   fileprivate func arrangeShownAsPlaying() { isPlaying = true }
   fileprivate func arrangeFailedSong() { isMediaFailed = true }
   fileprivate func arrangeFailures(_ count: Int) { consecutiveFailures = count }
-  fileprivate func arrangeItemFromTheSongsStart() { streamOffset = 0 }
+  fileprivate func arrangeItemFromTheSongsStart() { attached?.streamOffset = 0 }
 }

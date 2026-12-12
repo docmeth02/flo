@@ -89,7 +89,7 @@
         // so the real recovery path runs.
         Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] timer in
           guard let self, self.songProgress.lastObservedTime >= resumeAt,
-            self.currentSourceIsRemote,
+            self.attached?.isRemote == true,
             let item = self.playerItem
           else { return }
           timer.invalidate()
@@ -106,7 +106,8 @@
         let after = stall.first.flatMap({ Double($0) })
       {
         DispatchQueue.main.asyncAfter(deadline: .now() + 5 + after) { [weak self] in
-          guard let self, self.isPlaying, self.currentSourceIsRemote, let item = self.playerItem
+          guard let self, self.isPlaying, self.attached?.isRemote == true,
+            let item = self.playerItem
           else {
             debugLog("stall: no remote item playing")
             return

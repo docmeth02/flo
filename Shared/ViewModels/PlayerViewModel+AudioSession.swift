@@ -177,7 +177,7 @@ extension PlayerViewModel {
       platformKeeps: environment.keepsStartThroughInterruptions)
     {
       if !isPlaying { pendingStart?.interruptedWhileActivating = true }
-      loadWatchdog?.cancel()
+      attached?.loadWatchdog?.cancel()
       resumeAfterInterruption = true
       armSettle()
       return

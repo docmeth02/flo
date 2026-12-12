@@ -22,8 +22,8 @@ class PlayerViewModel: ObservableObject {
       applyLoudness()
     }
   }
-  var playerItem: AVPlayerItem?
-  var timeObserverToken: Any?
+  var attached: AttachedItem?
+  var playerItem: AVPlayerItem? { attached?.item }
 
   @Published var queue: [QueueEntity] = []
   @Published var playbackMode = PlaybackMode.defaultPlayback
@@ -68,10 +68,6 @@ class PlayerViewModel: ObservableObject {
   static let settleDelay: TimeInterval = 1.5
   static let maxSettleResumes = 3
   static let startHeardAfter: Double = 3
-  var accessLogObservation: AnyCancellable?
-  var loadedRangesObservation: AnyCancellable?
-  // When the current transcode last received data.
-  var bufferGrewAt: Date?
 
   var isFinished: Bool = false
   var isAutoContinuing: Bool = false
@@ -82,9 +78,7 @@ class PlayerViewModel: ObservableObject {
   /// play, pause or stop since means the user took over.
   var continuationGeneration = 0
   var totalDuration: Double = 0.0
-  var playerItemObservation: AnyCancellable?
   var bufferingObservation: AnyCancellable?
-  var playbackEndObservation: AnyCancellable?
   var interruptionObservation = Set<AnyCancellable>()
   private var reachabilityObservation: AnyCancellable?
   private var loudnessObservation = Set<AnyCancellable>()
@@ -107,15 +101,11 @@ class PlayerViewModel: ObservableObject {
   static let maxConsecutiveFailures = 3
   // Long enough for a slow cellular start, short enough not to feel stuck.
   static let loadTimeout: TimeInterval = 20
-  var loadWatchdog: DispatchWorkItem?
   // A remote song waiting for data mid-song gets this long before it is
   // reloaded where it stopped; a hanging connection never fails the item.
   static let stallTimeout: TimeInterval = 15
-  var stallDeadline: DispatchWorkItem?
   // Bumped whenever a no-progress check in flight no longer applies.
   var noProgressCheck = 0
-  // The current item has played; before that the load watchdog guards it.
-  var itemHasPlayed = false
   var connectionWait: ConnectionWait? {
     didSet {
       let waiting = connectionWait != nil
@@ -124,22 +114,13 @@ class PlayerViewModel: ObservableObject {
   }
   static let connectionProbeInterval: TimeInterval = 30
   static let connectionWaitLimit: TimeInterval = 5 * 60
-  var playbackFailureObservation: AnyCancellable?
   var radioURL: URL?
-  // The item whose failure was already counted; KVO, the failure notification
-  // and Play can all report the same one.
-  weak var countedFailedItem: AVPlayerItem?
-  // Track seconds at the current item's time 0; above 0 only for a transcode
-  // the server started mid-track.
-  var streamOffset: Double = 0
   /// Where a song loaded again picks up: where it broke once it was under way,
   /// else where it was meant to begin, so one that barely started starts over.
   var resumePosition: Double {
     songProgress.lastObservedTime > 5
       ? floor(songProgress.lastObservedTime) : songProgress.pendingStartPosition
   }
-  var currentSourceIsRemote = false
-  var currentSourceIsTranscoded = false
   // Bumped whenever the item is detached; a stream source resolved for an
   // older load is dropped. playGeneration moves with play/pause and cannot
   // tell.
@@ -576,13 +557,16 @@ class PlayerViewModel: ObservableObject {
     // against the new track's duration would advance a second time. The item
     // identity check drops those stale callbacks.
     let observedItem = self.playerItem
-    timeObserverToken = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) {
+    attached?.timeObserverToken = player.addPeriodicTimeObserver(
+      forInterval: interval, queue: .main
+    ) {
       [weak self, weak observedItem] time in
       guard let self = self, let observedItem = observedItem,
         self.playerItem === observedItem, time.isNumeric
       else { return }
       self.observed(
-        time: self.streamOffset + CMTimeGetSeconds(time), isRunning: (self.player?.rate ?? 0) > 0)
+        time: (self.attached?.streamOffset ?? 0) + CMTimeGetSeconds(time),
+        isRunning: (self.player?.rate ?? 0) > 0)
     }
   }
 
@@ -777,7 +761,7 @@ class PlayerViewModel: ObservableObject {
 
     // A failed item cannot play, nor can one already counted as failed
     // (ready but silent); a fresh one gets one more chance.
-    if let item = self.playerItem, item.status == .failed || item === self.countedFailedItem,
+    if let item = self.playerItem, item.status == .failed || self.attached?.countedFailed == true,
       let song = self.nowPlaying
     {
       let trackId = song.id
@@ -823,7 +807,7 @@ class PlayerViewModel: ObservableObject {
     cancelStall()
     // AVPlayer resumes a stalled item by waiting on its dead connection; Play
     // loads a fresh one where it stopped.
-    if itemHasPlayed, currentSourceIsRemote, !isLiveRadio,
+    if let attached, attached.hasPlayed, attached.isRemote, !isLiveRadio,
       player?.timeControlStatus == .waitingToPlayAtSpecifiedRate
     {
       songProgress.pendingStartPosition = resumePosition
@@ -856,7 +840,7 @@ class PlayerViewModel: ObservableObject {
     progress = 0
     resetNowPlayingDefaults()
     // A transcode started mid-song has no start to seek back to.
-    if streamOffset > 0 || playerItem == nil {
+    if attached.map({ $0.streamOffset > 0 }) ?? true {
       detachItem()
     } else {
       player?.seek(to: CMTime.zero)
@@ -890,8 +874,9 @@ class PlayerViewModel: ObservableObject {
     continuationAfter = nil
 
     switch Self.seekStep(
-      hasItem: playerItem != nil, isPlaying: isPlaying, isTranscoded: currentSourceIsTranscoded,
-      target: target, offset: streamOffset, position: songProgress.lastObservedTime)
+      hasItem: playerItem != nil, isPlaying: isPlaying,
+      isTranscoded: attached?.isTranscoded ?? false, target: target,
+      offset: attached?.streamOffset ?? 0, position: songProgress.lastObservedTime)
     {
     case .waitsForPlay:
       // A load still under way would attach at its old target, and without an
@@ -912,10 +897,12 @@ class PlayerViewModel: ObservableObject {
       // A short jump forward is not heard either.
       songProgress.lastObservedTime = target
       player?.seek(
-        to: CMTime(seconds: target - streamOffset, preferredTimescale: CMTimeScale(NSEC_PER_SEC)))
+        to: CMTime(
+          seconds: target - (attached?.streamOffset ?? 0),
+          preferredTimescale: CMTimeScale(NSEC_PER_SEC)))
       // A fresh grace period from the new position.
       cancelStall()
-      if itemHasPlayed { armStallDeadline() } else { armLoadWatchdog() }
+      if attached?.hasPlayed == true { armStallDeadline() } else { armLoadWatchdog() }
     }
     self.updateNowPlayingInfo(progress: progress, rate: isPlaying ? 1.0 : 0.0)
     // While playing, the ticks that follow tell the queue sync.
@@ -1312,7 +1299,7 @@ class PlayerViewModel: ObservableObject {
   }
 
   deinit {
-    if let timeObserverToken = timeObserverToken {
+    if let timeObserverToken = attached?.timeObserverToken {
       player?.removeTimeObserver(timeObserverToken)
     }
     player?.pause()
@@ -1428,20 +1415,20 @@ extension QueueEntity {
 
         "item": held(playerItem),
         "item.inPlayer": item(player?.currentItem),
-        "item.timeObserver": held(timeObserverToken),
-        "item.status": held(playerItemObservation),
-        "item.end": held(playbackEndObservation),
-        "item.failure": held(playbackFailureObservation),
-        "item.accessLog": held(accessLogObservation),
-        "item.loadedRanges": held(loadedRangesObservation),
-        "item.bufferGrewAt": held(bufferGrewAt),
-        "item.hasPlayed": "\(itemHasPlayed)",
-        "item.offset": "\(streamOffset)",
-        "item.remote": "\(currentSourceIsRemote)",
-        "item.transcoded": "\(currentSourceIsTranscoded)",
-        "item.countedFailed": item(countedFailedItem),
-        "item.watchdog": work(loadWatchdog),
-        "item.stall": work(stallDeadline),
+        "item.timeObserver": held(attached?.timeObserverToken),
+        "item.status": held(attached?.statusObservation),
+        "item.end": held(attached?.endObservation),
+        "item.failure": held(attached?.failureObservation),
+        "item.accessLog": held(attached?.accessLogObservation),
+        "item.loadedRanges": held(attached?.loadedRangesObservation),
+        "item.bufferGrewAt": held(attached?.bufferGrewAt),
+        "item.hasPlayed": "\(attached?.hasPlayed ?? false)",
+        "item.offset": "\(attached?.streamOffset ?? 0)",
+        "item.remote": "\(attached?.isRemote ?? false)",
+        "item.transcoded": "\(attached?.isTranscoded ?? false)",
+        "item.countedFailed": attached?.countedFailed == true ? "current" : "none",
+        "item.watchdog": work(attached?.loadWatchdog),
+        "item.stall": work(attached?.stallDeadline),
 
         "start.pending": pendingStart.map {
           "resumes=\($0.resumes) played=\($0.played) activating=\($0.isActivating)"
@@ -1510,26 +1497,19 @@ extension QueueEntity {
       starLookupFailed = true
 
       let item = AVPlayerItem(url: URL(fileURLWithPath: "/dev/null"))
-      playerItem = item
-      // Its callbacks go to a queue of their own, so taking it away on the
-      // main thread has nothing queued there to wait for.
-      timeObserverToken = player?.addPeriodicTimeObserver(
-        forInterval: CMTime(seconds: 3600, preferredTimescale: 1),
-        queue: DispatchQueue(label: "flo.debug.observer")
-      ) { _ in }
-      playerItemObservation = AnyCancellable {}
-      playbackEndObservation = AnyCancellable {}
-      playbackFailureObservation = AnyCancellable {}
-      accessLogObservation = AnyCancellable {}
-      loadedRangesObservation = AnyCancellable {}
-      bufferGrewAt = Date(timeIntervalSince1970: 1)
-      itemHasPlayed = true
-      streamOffset = 67
-      currentSourceIsRemote = true
-      currentSourceIsTranscoded = true
-      countedFailedItem = item
-      loadWatchdog = DispatchWorkItem {}
-      stallDeadline = DispatchWorkItem {}
+      attached = AttachedItem(
+        item: item,
+        // Its callbacks go to a queue of their own, so taking it away on the
+        // main thread has nothing queued there to wait for.
+        timeObserverToken: player?.addPeriodicTimeObserver(
+          forInterval: CMTime(seconds: 3600, preferredTimescale: 1),
+          queue: DispatchQueue(label: "flo.debug.observer")
+        ) { _ in },
+        statusObservation: AnyCancellable {}, endObservation: AnyCancellable {},
+        failureObservation: AnyCancellable {}, accessLogObservation: AnyCancellable {},
+        loadedRangesObservation: AnyCancellable {}, bufferGrewAt: Date(timeIntervalSince1970: 1),
+        hasPlayed: true, streamOffset: 67, isRemote: true, isTranscoded: true, countedFailed: true,
+        loadWatchdog: DispatchWorkItem {}, stallDeadline: DispatchWorkItem {})
 
       isPlaying = true
       isMediaLoading = true

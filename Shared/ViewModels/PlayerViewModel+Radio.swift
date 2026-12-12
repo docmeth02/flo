@@ -17,8 +17,9 @@ extension PlayerViewModel {
 
   private func attachRadioItem(_ url: URL) {
     replacePlayerIfFailed()
-    playerItem = Self.streamItem(url)
-    player?.replaceCurrentItem(with: playerItem)
+    let item = Self.streamItem(url)
+    attached = AttachedItem(item: item)
+    player?.replaceCurrentItem(with: item)
     observeItemStatus(trackId: nowPlayingId)
     addPeriodicTimeObserver()
   }

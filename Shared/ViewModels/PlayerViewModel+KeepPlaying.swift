@@ -222,7 +222,7 @@ extension PlayerViewModel {
   /// continuation loading until the build ends; each of its ends clears that
   /// or puts a song in place that loads anew.
   private func silenceSkippedSong() {
-    loadWatchdog?.cancel()
+    attached?.loadWatchdog?.cancel()
     cancelStall()
     player?.pause()
     isMediaFailed = false
