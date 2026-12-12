@@ -226,4 +226,19 @@ extension UserDefaults {
   /// "Normalize volume" under its key, as a property the player can observe:
   /// the Settings screens and the watch link write the key itself.
   @objc dynamic var normalizeVolume: Bool { bool(forKey: UserDefaultsKeys.normalizeVolume) }
+
+  // The other settings the iPhone shares with the watch, each named as its
+  // key so the iPhone's link can observe a write: the values are read
+  // through `UserDefaultsManager`, which knows their defaults.
+  @objc dynamic var shareWatchSettings: Any? { object(forKey: UserDefaultsKeys.shareWatchSettings) }
+  @objc dynamic var cellularBitRate: Any? { object(forKey: UserDefaultsKeys.cellularBitRate) }
+  @objc dynamic var downloadBitRate: Any? { object(forKey: UserDefaultsKeys.downloadBitRate) }
+  @objc dynamic var keepPlaying: Any? { object(forKey: UserDefaultsKeys.keepPlaying) }
+  @objc dynamic var downloadOverCellular: Any? {
+    object(forKey: UserDefaultsKeys.downloadOverCellular)
+  }
+  @objc dynamic var mixVariety: Any? { object(forKey: UserDefaultsKeys.mixVariety) }
+  @objc dynamic var showMixReasons: Any? { object(forKey: UserDefaultsKeys.showMixReasons) }
+  @objc dynamic var syncQueue: Any? { object(forKey: UserDefaultsKeys.syncQueue) }
+  @objc dynamic var syncSmartPlaylists: Any? { object(forKey: UserDefaultsKeys.syncPlaylists) }
 }

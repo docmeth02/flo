@@ -52,10 +52,7 @@ struct WatchView: View {
     .onChange(of: scene.tour == .send && !suggestions.isEmpty, initial: true) {
       if $1 { withAnimation { position.scrollTo(id: TourStep.send, anchor: .top) } }
     }
-    .onChange(of: shareSettings) {
-      UserDefaultsManager.shareWatchSettings = $1
-      link.updateWatch()
-    }
+    .onChange(of: shareSettings) { UserDefaultsManager.shareWatchSettings = $1 }
     .task {
       albumViewModel.fetchDownloadedAlbums()
       await albumViewModel.loadRecentAlbums()

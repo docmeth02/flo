@@ -469,7 +469,6 @@ private struct VarietyCard: View {
     }
     .padding(EdgeInsets(top: 18, leading: 16, bottom: 16, trailing: 16))
     .sensoryFeedback(.selection, trigger: variety)
-    .onChange(of: variety) { WatchLink.shared.updateWatch() }
   }
 
   private var index: Int { Self.stops.firstIndex(of: variety) ?? 1 }
