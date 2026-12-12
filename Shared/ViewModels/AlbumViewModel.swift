@@ -325,9 +325,16 @@ class AlbumViewModel: ObservableObject {
   }
 
   /// The playlist as the list has it now: a screen may hold it from before
-  /// an earlier change, which a later one must not take back.
-  @MainActor private func current(_ playlist: Playlist) -> Playlist {
+  /// an earlier change, which a later one must not take back, and shows a
+  /// rename or new rules without being left.
+  @MainActor func current(_ playlist: Playlist) -> Playlist {
     playlists.first { $0.id == playlist.id } ?? playlist
+  }
+
+  /// The library's playlist a downloaded playlist is, from the cached list
+  /// offline too; nil for an album and for a playlist the library lost.
+  @MainActor func playlist(ofDownload album: Album) -> Playlist? {
+    album.isPlaylist ? playlists.first { $0.id == album.id } : nil
   }
 
   /// How many songs the playlist has as far as this device knows: the

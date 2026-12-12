@@ -20,6 +20,10 @@ extension Int64 {
 extension String {
   /// Songs neither on the device nor reachable on the server.
   static let notAvailableOffline = "Not available offline"
+
+  /// A row's line while its songs arrive: "Downloading · 40%".
+  static func downloading(percent: Int) -> String { "Downloading · \(percent)%" }
+
   /// The server was asked for a collection's songs and gave no usable answer.
   static let songsNotLoaded = "Could not load the songs"
   /// The phone while `TranscodingSettings.streamingBitRate` is nil.
