@@ -96,7 +96,7 @@ struct LibraryView: View {
       if !albumViewModel.downloadedAlbums.contains(where: { $0.id == id }) {
         albumViewModel.fetchDownloadedAlbums()
       } else if chip == .downloads {
-        songCounts[id] = DownloadStore.downloadedMediaFileIds(collectionId: id).count
+        songCounts[id] = DownloadStore.storedMediaFileIds(collectionId: id).count
       }
       if chip == .downloads { measureDownloads() }
     }

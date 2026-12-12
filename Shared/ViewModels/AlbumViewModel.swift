@@ -551,12 +551,9 @@ class AlbumViewModel: ObservableObject {
   }
 
   func fetchDownloadedAlbums() {
-    // One row per album is enough to tell it still has songs.
-    downloadedAlbums = DownloadStore.downloadedAlbums().filter { album in
-      !CoreDataManager.shared.getRecordByKey(
-        entity: SongEntity.self, key: \SongEntity.albumId, value: album.id, limit: 1
-      ).isEmpty
-    }
+    // Listed only with a song whose file is here.
+    let here = DownloadStore.downloadedSongCounts()
+    downloadedAlbums = DownloadStore.downloadedAlbums().filter { here[$0.id] != nil }
   }
 }
 

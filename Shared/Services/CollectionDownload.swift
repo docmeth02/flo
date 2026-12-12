@@ -26,6 +26,59 @@ enum CollectionDownload {
     case underway
   }
 
+  /// A collection's download as its screen shows it.
+  enum State: Equatable {
+    case none
+    case downloading(percent: Int)
+    /// The new songs of a playlist's update arriving.
+    case updating(percent: Int)
+    /// Sent to the watch by the iPhone, which alone can stop it.
+    case receiving(percent: Int)
+    /// An album with only some of its songs here.
+    case partial(missing: Int)
+    /// Songs the server would not deliver after their retries; a Download
+    /// queues them again.
+    case failed
+    case done
+  }
+
+  /// What the device holds of a collection. Main thread.
+  struct Stored: Equatable {
+    /// Its record, which Downloads lists it by and a playlist's update
+    /// follows.
+    var hasRecord = false
+    /// The media ids of its songs whose files are here.
+    var ids: Set<String> = []
+
+    init() {}
+
+    init(collectionId: String) {
+      hasRecord = DownloadStore.hasRecord(collectionId: collectionId)
+      ids = DownloadStore.storedMediaFileIds(collectionId: collectionId)
+    }
+  }
+
+  /// The state of a collection's download, songs on their way first: its own
+  /// downloads, a playlist's update while `isUpdating`, then what the iPhone
+  /// still sends (`receiving`, the percent that arrived), which is on its
+  /// way and not missing, so it comes before a failure. Else by the files
+  /// here, with or without the record, and before `songs` are loaded: an
+  /// album that lacks some of the songs listed is partial, while a playlist
+  /// is a snapshot whose songs missing here are new ones its update brings.
+  static func state(
+    status: DownloadSession.Status, receiving: Int?, stored: Stored, songs: [Song],
+    isPlaylist: Bool, isUpdating: Bool
+  ) -> State {
+    if case .downloading(let percent) = status {
+      return isUpdating ? .updating(percent: percent) : .downloading(percent: percent)
+    }
+    if let receiving { return .receiving(percent: receiving) }
+    if status == .failed { return .failed }
+    guard !stored.ids.isEmpty else { return .none }
+    let missing = isPlaylist ? 0 : songs.filter { !stored.ids.contains($0.playbackID) }.count
+    return missing > 0 ? .partial(missing: missing) : .done
+  }
+
   /// What `.noSongs` tells the user on either device.
   static let noSongsMessage = "No songs to download"
 

@@ -382,11 +382,9 @@ enum DownloadStore {
   }
 
   /// Whether the collection has its record and a song with its file here.
-  static func checkIfAlbumDownloaded(albumID: String) -> Bool {
-    hasRecord(collectionId: albumID)
-      && !CoreDataManager.shared.getRecordByKey(
-        entity: SongEntity.self, key: \SongEntity.albumId, value: albumID
-      ).withFiles().isEmpty
+  static func isDownloaded(collectionId: String) -> Bool {
+    hasRecord(collectionId: collectionId)
+      && !storedMediaFileIds(collectionId: collectionId).isEmpty
   }
 
   /// Removes a downloaded album or playlist: every song file at its stored

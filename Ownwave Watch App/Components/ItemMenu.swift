@@ -306,7 +306,7 @@ private struct ItemMenuPresenter: ViewModifier {
 
   private func lookUpDownload(_ target: MenuTarget?) {
     absentCollection = target.flatMap(collection).flatMap {
-      DownloadStore.checkIfAlbumDownloaded(albumID: $0.id) ? nil : $0.id
+      DownloadStore.isDownloaded(collectionId: $0.id) ? nil : $0.id
     }
   }
 

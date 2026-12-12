@@ -316,6 +316,71 @@ final class DownloadSessionTests: XCTestCase {
     XCTAssertEqual(completed, 2)
   }
 
+  /// The state a collection's screen shows, by the songs listed "a" and "b"
+  /// and the files here.
+  private func state(
+    _ status: DownloadSession.Status = .idle, receiving: Int? = nil, here: Set<String> = [],
+    hasRecord: Bool = true, listed: [String] = ["a", "b"], isPlaylist: Bool = false,
+    isUpdating: Bool = false
+  ) -> CollectionDownload.State {
+    var stored = CollectionDownload.Stored()
+    stored.hasRecord = hasRecord
+    stored.ids = here
+    return CollectionDownload.state(
+      status: status, receiving: receiving, stored: stored,
+      songs: listed.map { song($0, mediaFileId: $0) }, isPlaylist: isPlaylist,
+      isUpdating: isUpdating)
+  }
+
+  /// Songs on their way show before anything the device holds, a playlist's
+  /// update by its own name.
+  func testSongsDownloadingShowFirstAndAnUpdateAsOne() {
+    XCTAssertEqual(state(.downloading(percent: 40)), .downloading(percent: 40))
+    XCTAssertEqual(
+      state(.downloading(percent: 40), receiving: 10, here: ["a"]), .downloading(percent: 40))
+    XCTAssertEqual(
+      state(.downloading(percent: 40), here: ["a"], isPlaylist: true, isUpdating: true),
+      .updating(percent: 40))
+    // An update that is not downloading has no songs arriving.
+    XCTAssertEqual(state(here: ["a", "b"], isPlaylist: true, isUpdating: true), .done)
+  }
+
+  /// What the iPhone still sends is on its way, not missing or failed.
+  func testSongsFromTheIPhoneShowBeforeAFailure() {
+    XCTAssertEqual(state(.failed, receiving: 50, here: ["a"]), .receiving(percent: 50))
+    XCTAssertEqual(state(receiving: 0), .receiving(percent: 0))
+    XCTAssertEqual(state(.failed, here: ["a"]), .failed)
+    XCTAssertEqual(state(.failed), .failed)
+  }
+
+  /// An album with some of its listed songs here says how many are missing;
+  /// a playlist is a snapshot, whose songs missing here are new ones.
+  func testAnAlbumLackingSongsIsPartialAndAPlaylistIsNot() {
+    XCTAssertEqual(state(here: ["a"]), .partial(missing: 1))
+    XCTAssertEqual(state(here: ["a"], listed: ["a", "b", "c"]), .partial(missing: 2))
+    XCTAssertEqual(state(here: ["a"], isPlaylist: true), .done)
+    // A song here that the album no longer lists is none missing.
+    XCTAssertEqual(state(here: ["a", "b", "old"]), .done)
+  }
+
+  /// Done goes by the files alone: before the songs are loaded, and without
+  /// the record a failed save or an older build left out.
+  func testFilesHereAreADownloadBeforeTheSongsLoadAndWithoutARecord() {
+    XCTAssertEqual(state(here: ["a", "b"]), .done)
+    XCTAssertEqual(state(here: ["a"], listed: []), .done)
+    XCTAssertEqual(state(here: ["a", "b"], hasRecord: false), .done)
+    XCTAssertEqual(state(here: ["a"], hasRecord: false, isPlaylist: true), .done)
+  }
+
+  /// Nothing here is no download, whatever is listed or recorded: a record
+  /// whose files are gone downloads again.
+  func testNoFilesHereIsNoDownload() {
+    XCTAssertEqual(state(), .none)
+    XCTAssertEqual(state(listed: []), .none)
+    XCTAssertEqual(state(hasRecord: true, isPlaylist: true), .none)
+    XCTAssertEqual(state(hasRecord: false), .none)
+  }
+
   /// A playlist's rows take the places its order names, a song it names
   /// twice the first; the songs it does not name follow as they were.
   func testAPlaylistsRowsTakeTheOrdersPlaces() {

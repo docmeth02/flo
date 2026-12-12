@@ -78,6 +78,14 @@ final class DownloadSession: NSObject, ObservableObject {
   /// download, which stays (`PlaylistSync`).
   let songsRemoved = PassthroughSubject<String, Never>()
 
+  /// Sent when what the device holds of the collection may have changed: a
+  /// song of it was saved, songs left its download, or downloads were
+  /// removed, whichever they were.
+  func changes(of collectionId: String) -> AnyPublisher<Void, Never> {
+    downloadFinished.merge(with: songsRemoved).filter { $0 == collectionId }.map { _ in }
+      .merge(with: downloadsRemoved).eraseToAnyPublisher()
+  }
+
   private lazy var session = URLSession.background(
     identifier: "\(Bundle.main.bundleIdentifier ?? "flo").downloads", delegate: self)
 
