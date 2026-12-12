@@ -21,7 +21,7 @@ import Foundation
 /// the daily run takes only the new songs, and leaves the rest to the
 /// playlist's Update, which its screen then offers.
 @MainActor final class PlaylistSync: ObservableObject {
-  static let shared = PlaylistSync(
+  static let shared: PlaylistSync = .init(
     store: JSONFile(
       fileURL: URL.applicationSupportDirectory.appendingPathComponent("playlist-sync.json"),
       label: "playlist sync", empty: State(),
@@ -71,8 +71,9 @@ import Foundation
     /// Removes the playlist's songs outside `keeping` and orders the rest;
     /// with nothing to keep, the whole download.
     var remove: (_ playlistId: String, _ keeping: Set<String>, _ order: [String]) throws -> Void
-    /// The media id of the song playing, whose file stays for now.
-    var playing: () -> String?
+    /// The media id of the song in the player, playing or waiting there,
+    /// whose file stays for now; nil for none. Throws while it cannot be told.
+    var playing: () throws -> String?
     var now: () -> Date
     /// How long the daily run waits, so the plays, likes and ratings still
     /// to be sent reach the server before it builds its lists.
@@ -173,9 +174,9 @@ import Foundation
 
   /// The playlists of the account signed in whose update is still arriving.
   @Published private(set) var pending: Set<String> = []
-  /// The playlists whose update has everything but waits for the song
-  /// playing to let go of a file that left, with that song's media id: done
-  /// as far as a screen shows.
+  /// The playlists whose update has everything but waits for the song in
+  /// the player to let go of a file that left, with that song's media id:
+  /// done as far as a screen shows.
   private var heldByPlayback: [String: String] = [:]
 
   private let store: JSONFile<State>
@@ -190,6 +191,9 @@ import Foundation
   /// A daily run is waiting or under way.
   private(set) var isChecking = false
   private var observers: Set<AnyCancellable> = []
+  /// The app's player once it exists, whose song the live `playing` answers.
+  fileprivate weak var player: PlayerViewModel?
+  private var songChanges: AnyCancellable?
 
   init(store: JSONFile<State>, environment: Environment) {
     self.store = store
@@ -224,6 +228,22 @@ import Foundation
     #if DEBUG
       runDebugActions()
     #endif
+  }
+
+  /// Follows `player`, the app's one: a file an update left for its song
+  /// goes when another song takes its place. Again for the same player
+  /// changes nothing.
+  func attach(_ player: PlayerViewModel) {
+    guard player !== self.player else { return }
+    self.player = player
+    // Its song is the row of `queue` at `activeQueueIdx`, so these two tell
+    // every change of it: another song, a new queue, the queue cleared at a
+    // logout. Both publish before they change, and a new queue sets one
+    // after the other, so the song is asked for a turn later.
+    songChanges = player.$queue.map { _ in () }
+      .merge(with: player.$activeQueueIdx.map { _ in () })
+      .receive(on: DispatchQueue.main)
+      .sink { [weak self] in self?.playbackMoved() }
   }
 
   // MARK: - Update
@@ -337,10 +357,11 @@ import Foundation
   }
 
   /// How a download (`here`) differs from the list. The song an update left
-  /// for playback (`wasHeld`) is no news: it goes by itself when it ends.
+  /// for playback (`wasHeld`) is no news: it goes by itself when another
+  /// song takes its place.
   private func difference(server: [String], here: Set<String>, wasHeld: Bool) -> Drift {
     var here = here
-    if wasHeld, let playing = environment.playing(), !server.contains(playing) {
+    if wasHeld, let playing = try? environment.playing(), !server.contains(playing) {
       here.remove(playing)
     }
     return Drift(server: server, here: here)
@@ -354,8 +375,8 @@ import Foundation
     guard loadState(), let account = environment.account(),
       let target = state.accounts[account]?.targets[id]
     else { return }
-    // Nothing is left to do for it until that song stops playing.
-    if let held = heldByPlayback[id], held == environment.playing() { return }
+    // Nothing is left to do for it until another song takes that one's place.
+    if let held = heldByPlayback[id], held == (try? environment.playing()) { return }
     var keeping = Set(target)
     let stored = environment.stored(id)
     guard keeping.isSubset(of: stored) else {
@@ -363,8 +384,15 @@ import Foundation
       if !environment.isArriving(id) { drop(id, of: account) }
       return
     }
-    // Its file plays on, and the update stays open until it can go too.
-    let playing = environment.playing().flatMap { stored.contains($0) ? $0 : nil }
+    let inPlayer: String?
+    do {
+      inPlayer = try environment.playing()
+    } catch {
+      // Any of the files may be the one in use: none goes in this pass.
+      return RequestLog.shared.note("playlist sync: songs kept, the queue was not read: \(error)")
+    }
+    // Its file stays in use, and the update stays open until it can go too.
+    let playing = inPlayer.flatMap { stored.contains($0) ? $0 : nil }
     let waitsForPlayback = playing.map { keeping.insert($0).inserted } ?? false
     do {
       try environment.remove(id, keeping, target)
@@ -377,7 +405,8 @@ import Foundation
     publishPending()
   }
 
-  /// The song playing changed: a file an update left for it can go now.
+  /// Another song is in the player: a file an update left for the one before
+  /// can go now.
   func playbackMoved() {
     if !heldByPlayback.isEmpty { settleAll() }
   }
@@ -541,7 +570,16 @@ extension PlaylistSync.Environment {
       }
       DownloadStore.setPlaylistPositions(playlistId: id, order: order)
     },
-    playing: { NowPlayingTarget.current.flatMap { $0.isLiveRadio ? nil : $0.playbackID } },
+    playing: {
+      // A restored queue's song too, which Play starts from its file. While
+      // the player holds none, or does not exist yet (a launch in the
+      // background, or its first moments), the stored queue's, which the next
+      // player restores.
+      guard let song = PlaylistSync.shared.player?.nowPlaying else {
+        return try PlayerViewModel.storedSongId()
+      }
+      return song.isLiveRadio ? nil : song.id
+    },
     now: Date.init,
     settleDelay: .seconds(5))
 }

@@ -254,6 +254,41 @@ final class PlaybackRulesTests: XCTestCase {
     XCTAssertEqual(Player.storedQueue(rows: 5, isRadio: false, volatileStore: true), .keep)
   }
 
+  /// The song a launch puts in the player is the row at the stored index,
+  /// the last row for an index past the end; no queue and a station name
+  /// none, and a queue that waits unread cannot say.
+  func testTheStoredQueueNamesTheSongALaunchRestores() throws {
+    typealias Player = PlayerViewModel
+    let service = PlaybackService(context: CoreDataManager.inMemoryContainer().viewContext)
+    func store(_ ids: String...) throws -> [QueueEntity] {
+      let rows = ids.map {
+        service.makeEntry(song: Song.fixture($0), context: "Album", isFromPlaylist: false)
+      }
+      XCTAssertTrue(service.store(order: rows))
+      return try service.fetchQueue()
+    }
+    func song(_ rows: [QueueEntity], at index: Int) throws -> String? {
+      try Player.storedSongId(rows: rows, index: index, volatileStore: false)
+    }
+
+    let queue = try store("a", "b", "c")
+    XCTAssertEqual(try song(queue, at: 1), "b")
+    // Shuffled and played as "cab" with "a" playing, the rows stay stored as
+    // "abc" and the index is "a"'s place among them.
+    XCTAssertEqual(try song(queue, at: 0), "a")
+    XCTAssertEqual(try song(queue, at: 7), "c")
+    XCTAssertEqual(Player.storedIndex(7, rows: 3), 2)
+    XCTAssertEqual(Player.storedIndex(1, rows: 3), 1)
+    // Without rows the index is left for a launch that can read them.
+    XCTAssertEqual(Player.storedIndex(4, rows: 0), 4)
+    XCTAssertThrowsError(try Player.storedSongId(rows: queue, index: 1, volatileStore: true))
+
+    XCTAssertNil(try song(try store(), at: 0))
+    let station = try store("s")
+    station[0].duration = .infinity
+    XCTAssertNil(try song(station, at: 0))
+  }
+
   /// The watch keeps a start through its output setup's interruptions, a
   /// bounded number of times; the phone pauses on every interruption.
   func testInterruptionKeepsOnlyAWatchStartUnderWay() {

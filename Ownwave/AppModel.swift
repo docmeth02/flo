@@ -24,6 +24,7 @@ final class AppModel: ObservableObject {
 
   private init() {
     PlayQueueSync.shared.attach(player)
+    PlaylistSync.shared.attach(player)
   }
 
   /// Shows `text` in the window in front: for the watch link and the
