@@ -250,13 +250,7 @@ struct WatchNowPlayingView: View {
       .contentShape(Circle())
   }
 
-  /// Fetching the stream, waiting for its data, as after a skip, or for the
-  /// server to be back.
-  private var isLoading: Bool {
-    !playerViewModel.isMediaFailed
-      && (playerViewModel.isMediaLoading || playerViewModel.isBuffering
-        || playerViewModel.isWaitingForConnection)
-  }
+  private var isLoading: Bool { playerViewModel.isLoading }
 
   /// A quarter arc going round once a second while the song loads. The
   /// timeline only exists while it is drawn and only runs while the player

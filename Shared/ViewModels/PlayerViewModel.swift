@@ -1281,6 +1281,19 @@ extension PlayerViewModel {
     if isPlaying { pause() } else { play() }
   }
 
+  /// Fetching the stream, waiting for its data, as after a skip, or for the
+  /// server to be back: what the spinner of both players shows. A song that
+  /// failed shows none.
+  var isLoading: Bool {
+    Self.isLoading(
+      failed: isMediaFailed, loading: isMediaLoading, buffering: isBuffering,
+      waiting: isWaitingForConnection)
+  }
+
+  static func isLoading(failed: Bool, loading: Bool, buffering: Bool, waiting: Bool) -> Bool {
+    !failed && (loading || buffering || waiting)
+  }
+
   /// The album of the song in the player, empty while the queue is.
   var nowPlayingAlbumId: String {
     nowPlaying?.albumId ?? ""

@@ -150,6 +150,7 @@
 		53CC1BEF33968130D27670BA /* RatingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17258430B8997B70CB97CC82 /* RatingStore.swift */; };
 		543628A613FD26082975D8FC /* EditorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22B2A889BFEF1593C8AA0FBA /* EditorSheet.swift */; };
 		5493F47DE4E5039A5F602A32 /* ArtistRadio.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0AD2E752F4B2B6900577062 /* ArtistRadio.swift */; };
+		54C818747A4218969A000747 /* PlayerStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FDC1371A4FA5E0C168E0499 /* PlayerStateTests.swift */; };
 		551AE04281368809F3C6D350 /* SmartRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36494D93F07B7335E0563C88 /* SmartRules.swift */; };
 		55C50EB150383B9E1D113347 /* PendingEdits.swift in Sources */ = {isa = PBXBuildFile; fileRef = C82E4A2833D5B79A9B7841EB /* PendingEdits.swift */; };
 		56219B1B710720F6A7E43060 /* RecommendationLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1388C037165FF767131D19D /* RecommendationLog.swift */; };
@@ -339,6 +340,7 @@
 		AD62670C9AD1BC6C85BC9779 /* LibraryAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4875DFF2C149D9000D9BAEB /* LibraryAPI.swift */; };
 		ADC990DEAE33749FF281E185 /* WatchLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6699C44D5AD9144242023B3 /* WatchLinkTests.swift */; };
 		AE7F1A65448E794104094F96 /* HandoffTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE5BE6381A53898FC8EE8EDA /* HandoffTests.swift */; };
+		AE86211292DA33EA407BA436 /* PlayerStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FDC1371A4FA5E0C168E0499 /* PlayerStateTests.swift */; };
 		AF8F4066A6464664404ECF80 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C33E4D7DFB09BB760978CACE /* Assets.xcassets */; };
 		B0330DD0198F131B14456A89 /* WatchAlbumDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66B14F36AC2C06239FAD68BF /* WatchAlbumDetailView.swift */; };
 		B0611701133028FDB6E3471F /* Album.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4289F492C12392B00C3A4FD /* Album.swift */; };
@@ -648,6 +650,7 @@
 		6CA1E05BC293CD0606FB46EC /* PlayerViewModel+QueueEditing.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "PlayerViewModel+QueueEditing.swift"; sourceTree = "<group>"; };
 		6D7E85400EE91596AC2581D9 /* PhoneLink+Debug.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "PhoneLink+Debug.swift"; sourceTree = "<group>"; };
 		6DB5FDCA757705B0741AF994 /* PlayerViewModel+KeepPlaying.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "PlayerViewModel+KeepPlaying.swift"; sourceTree = "<group>"; };
+		6FDC1371A4FA5E0C168E0499 /* PlayerStateTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PlayerStateTests.swift; sourceTree = "<group>"; };
 		6FE42C6B2949C82757B70A06 /* SearchView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SearchView.swift; sourceTree = "<group>"; };
 		6FEB21D94301761288CDCF7B /* JetBrainsMono-OFL.txt */ = {isa = PBXFileReference; includeInIndex = 1; path = "JetBrainsMono-OFL.txt"; sourceTree = "<group>"; };
 		701D2E56428E6BED3D942740 /* HomeView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
@@ -1106,6 +1109,7 @@
 				BEE814E52D97293CDBE25A7F /* SmartPlaylistTests.swift */,
 				DD72F61536AA7E9853B0DEDB /* PlaylistEditingTests.swift */,
 				360A174ECC896CCCC87F5925 /* SessionTests.swift */,
+				6FDC1371A4FA5E0C168E0499 /* PlayerStateTests.swift */,
 			);
 			name = "Ownwave Watch AppTests";
 			path = "Ownwave Watch AppTests";
@@ -1741,6 +1745,7 @@
 				92F3919101DFF79AA67F2BD1 /* Loudness.swift in Sources */,
 				6EDE0FE4836AE78F46F863F1 /* SessionEvents.swift in Sources */,
 				2CD382C7D99B67332A5B2062 /* SessionTests.swift in Sources */,
+				AE86211292DA33EA407BA436 /* PlayerStateTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2103,6 +2108,7 @@
 				776DCAF3B60DC0B06409DF55 /* SmartPlaylistTests.swift in Sources */,
 				5BEEDEFDE17B13E9CEF45AE3 /* PlaylistEditingTests.swift in Sources */,
 				EDD5CB3BFA9C387C32DD4AE6 /* SessionTests.swift in Sources */,
+				54C818747A4218969A000747 /* PlayerStateTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
