@@ -763,100 +763,116 @@ class PlayerViewModel: ObservableObject {
       // The callback may arrive off-main; playGeneration is only read or written
       // on the main queue.
       Task { @MainActor in
-        guard let self = self else { return }
-        RequestLog.shared.note(
-          "audio activated \(gen) success=\(success) current=\(self.playGeneration)"
-            + " outputs=\(self.routeOutputs)"
-            + (error.map { " error=\(($0 as NSError).domain) \(($0 as NSError).code)" } ?? ""))
-        guard gen == self.playGeneration else { return }
-        defer { self.noteIfStranded(after: "activation") }
-        self.pendingStart?.isActivating = false
-        // A dismissed device list completes without an error: the user said
-        // no, so nothing tries again.
-        if error != nil || !success {
-          debugLog("Audio session activation failed: \(String(describing: error))")
-          if error == nil {
-            self.endStart()
-          } else if self.resumeAfterInterruption {
-            // A kept start tries again once the route is quiet, within its
-            // resumes.
-            self.armSettle()
-          } else {
-            self.finishStartWatch(
-              .silent("activation failed: \(error?.localizedDescription ?? "")"))
-          }
-          // A song change left no item, and nothing tries again: the song
-          // waits paused instead of showing as playing. The watch keeps a
-          // failed start for the interruption that may still follow.
-          if !self.resumeAfterInterruption, self.isPlaying, self.playerItem == nil,
-            !self.environment.keepsStartThroughInterruptions || error == nil
-          {
-            self.pause()
-          }
-          return
-        }
-        // Playing from here: a later end of an interruption must not restart
-        // music the user may pause meanwhile.
-        self.resumeAfterInterruption = false
-
-        if self.playerItem == nil, let song = self.nowPlaying, !self.isLiveRadio {
-          // A song that failed before it had an item is asked for once more;
-          // a second Play moves on, as for a failed item below.
-          if self.isMediaFailed {
-            guard self.reloadedFailedTrackId != song.id else {
-              self.isPlaying = true
-              self.nextSong()
-              return
-            }
-            self.reloadedFailedTrackId = song.id
-          }
-          self.isFinished = false
-          self.isPlaying = true
-          self.updateNowPlayingInfo(progress: self.progress, rate: 1.0)
-          self.announceNowPlaying()
-          self.reportPlayback(.playing)
-          self.loadItem(at: self.pendingStartPosition)
-          return
-        }
-
-        // A failed item cannot play, nor can one already counted as failed
-        // (ready but silent); a fresh one gets one more chance.
-        if let item = self.playerItem, item.status == .failed || item === self.countedFailedItem,
-          let song = self.nowPlaying
-        {
-          let trackId = song.id
-          if self.isLiveRadio {
-            // A station has no next song to skip to; each Play connects again.
-            self.reloadRadioItem()
-          } else if self.reloadedFailedTrackId != trackId {
-            self.reloadedFailedTrackId = trackId
-            self.isFinished = false
-            self.isPlaying = true
-            self.resumedAtListened = self.secondsListened
-            self.loadItem(at: self.resumePosition)
-            self.updateNowPlayingInfo(progress: self.progress, rate: 1.0)
-            return
-          } else {
-            // The failed item may already be counted, which would leave the
-            // skip's guard with nothing to do and the player stuck.
-            self.isPlaying = true
-            self.nextSong()
-            return
-          }
-        }
-
-        self.player?.play()
-        self.announceNowPlaying()
-        self.reportPlayback(.playing)
-        // A repeated Play (cars send one while a song is silent) keeps the
-        // pending deadline instead of pushing it back.
-        if !wasPlaying || !self.isLoadWatchdogPending { self.armLoadWatchdog() }
-
-        self.isFinished = false
-        self.isPlaying = true
-        self.updateNowPlayingInfo(progress: self.progress, rate: 1.0)
+        self?.activationAnswered(gen: gen, wasPlaying: wasPlaying, success: success, error: error)
       }
     }
+  }
+
+  /// The audio session answered the activation `play()` asked for under
+  /// `gen`; a play, pause or stop since has made the answer stale.
+  private func activationAnswered(gen: Int, wasPlaying: Bool, success: Bool, error: Error?) {
+    RequestLog.shared.note(
+      "audio activated \(gen) success=\(success) current=\(self.playGeneration)"
+        + " outputs=\(self.routeOutputs)"
+        + (error.map { " error=\(($0 as NSError).domain) \(($0 as NSError).code)" } ?? ""))
+    guard gen == self.playGeneration else { return }
+    defer { self.noteIfStranded(after: "activation") }
+    self.pendingStart?.isActivating = false
+    // A dismissed device list completes without an error: the user said
+    // no, so nothing tries again.
+    if error != nil || !success {
+      self.activationFailed(error: error)
+      return
+    }
+    // Playing from here: a later end of an interruption must not restart
+    // music the user may pause meanwhile.
+    self.resumeAfterInterruption = false
+    self.startCurrentSong(wasPlaying: wasPlaying)
+  }
+
+  /// No output came: the list was dismissed (no error), or the activation
+  /// failed.
+  private func activationFailed(error: Error?) {
+    debugLog("Audio session activation failed: \(String(describing: error))")
+    if error == nil {
+      self.endStart()
+    } else if self.resumeAfterInterruption {
+      // A kept start tries again once the route is quiet, within its
+      // resumes.
+      self.armSettle()
+    } else {
+      self.finishStartWatch(
+        .silent("activation failed: \(error?.localizedDescription ?? "")"))
+    }
+    // A song change left no item, and nothing tries again: the song
+    // waits paused instead of showing as playing. The watch keeps a
+    // failed start for the interruption that may still follow.
+    if !self.resumeAfterInterruption, self.isPlaying, self.playerItem == nil,
+      !self.environment.keepsStartThroughInterruptions || error == nil
+    {
+      self.pause()
+    }
+  }
+
+  /// Plays the song in place: loads it when it has no item, asks once more
+  /// for one that failed, else lets the item play.
+  private func startCurrentSong(wasPlaying: Bool) {
+    if self.playerItem == nil, let song = self.nowPlaying, !self.isLiveRadio {
+      // A song that failed before it had an item is asked for once more;
+      // a second Play moves on, as for a failed item below.
+      if self.isMediaFailed {
+        guard self.reloadedFailedTrackId != song.id else {
+          self.isPlaying = true
+          self.nextSong()
+          return
+        }
+        self.reloadedFailedTrackId = song.id
+      }
+      self.isFinished = false
+      self.isPlaying = true
+      self.updateNowPlayingInfo(progress: self.progress, rate: 1.0)
+      self.announceNowPlaying()
+      self.reportPlayback(.playing)
+      self.loadItem(at: self.pendingStartPosition)
+      return
+    }
+
+    // A failed item cannot play, nor can one already counted as failed
+    // (ready but silent); a fresh one gets one more chance.
+    if let item = self.playerItem, item.status == .failed || item === self.countedFailedItem,
+      let song = self.nowPlaying
+    {
+      let trackId = song.id
+      if self.isLiveRadio {
+        // A station has no next song to skip to; each Play connects again.
+        self.reloadRadioItem()
+      } else if self.reloadedFailedTrackId != trackId {
+        self.reloadedFailedTrackId = trackId
+        self.isFinished = false
+        self.isPlaying = true
+        self.resumedAtListened = self.secondsListened
+        self.loadItem(at: self.resumePosition)
+        self.updateNowPlayingInfo(progress: self.progress, rate: 1.0)
+        return
+      } else {
+        // The failed item may already be counted, which would leave the
+        // skip's guard with nothing to do and the player stuck.
+        self.isPlaying = true
+        self.nextSong()
+        return
+      }
+    }
+
+    self.player?.play()
+    self.announceNowPlaying()
+    self.reportPlayback(.playing)
+    // A repeated Play (cars send one while a song is silent) keeps the
+    // pending deadline instead of pushing it back.
+    if !wasPlaying || !self.isLoadWatchdogPending { self.armLoadWatchdog() }
+
+    self.isFinished = false
+    self.isPlaying = true
+    self.updateNowPlayingInfo(progress: self.progress, rate: 1.0)
   }
 
   func pause() {
