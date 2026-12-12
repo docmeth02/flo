@@ -155,22 +155,10 @@ struct SettingsView: View {
       .defaultScrollAnchor(Self.debugScrollAnchor)
     #endif
     .navigationBarTitleDisplayMode(.inline)
-    // Keep Playing, Why this song, Normalize volume, Sync queue, the cellular
-    // and download bitrates and playlist sync are what the watch follows.
-    .onChange(of: keepPlaying) { WatchLink.shared.updateWatch() }
-    .onChange(of: showMixReasons) { WatchLink.shared.updateWatch() }
-    .onChange(of: normalizeVolume) { WatchLink.shared.updateWatch() }
-    .onChange(of: queueSync.isEnabled) { WatchLink.shared.updateWatch() }
-    .onChange(of: cellularBitRate) { WatchLink.shared.updateWatch() }
-    .onChange(of: downloadBitRate) { WatchLink.shared.updateWatch() }
-    .onChange(of: syncPlaylists) {
-      WatchLink.shared.updateWatch()
-      PlaylistSync.shared.checkIfDue()
-    }
+    .onChange(of: syncPlaylists) { PlaylistSync.shared.checkIfDue() }
     .onChange(of: downloadOverCellular) {
       DownloadSession.shared.cellularAccessChanged()
       if WatchLink.isSupported { WatchSend.shared.cellularAccessChanged() }
-      WatchLink.shared.updateWatch()
     }
     .onChange(of: cacheLimit) {
       StreamCacheManager.shared.setLimit(Int64(cacheLimit))

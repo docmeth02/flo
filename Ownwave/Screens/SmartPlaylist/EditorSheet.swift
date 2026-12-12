@@ -69,9 +69,7 @@ struct EditorSheet<Route: Hashable, Form: View, Destination: View>: View {
     do {
       try await save()
     } catch {
-      scene.show(
-        ConnectivityMonitor.shared.canReachServer
-          ? "Could not save the playlist" : .notAvailableOffline)
+      scene.showFailure("Could not save the playlist", for: error)
     }
   }
 }
@@ -79,6 +77,9 @@ struct EditorSheet<Route: Hashable, Form: View, Destination: View>: View {
 /// The line under an editor's form that says why Save is off.
 struct SaveHint: View {
   let text: String
+
+  /// Both editors save only a named playlist.
+  static let needsName = "Name the playlist to save."
 
   @Environment(\.palette) private var palette
 
@@ -101,4 +102,15 @@ extension SceneModel {
     self.editing = nil
     return true
   }
+
+  /// Closes Add to Playlist's sheet unless something else replaced it
+  /// meanwhile.
+  func closeAddition(_ addition: PlaylistAddition) {
+    if adding?.id == addition.id { adding = nil }
+  }
+}
+
+extension String {
+  /// A typed name or query without the spaces and line breaks around it.
+  var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
 }

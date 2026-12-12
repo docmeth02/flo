@@ -174,24 +174,14 @@ struct PlaylistRow<Trailing: View>: View {
   let playlist: Playlist
   @ViewBuilder var trailing: Trailing
 
-  @Environment(\.palette) private var palette
-
   var body: some View {
-    HStack(spacing: 12) {
-      CoverArt(albumId: playlist.id, artId: playlist.artId, radius: 7)
-        .frame(width: 46, height: 46)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(playlist.name).font(.rowTitle).foregroundStyle(palette.text)
-        PlaylistLine(text: playlist.markedSummary, isSmart: playlist.isSmart)
-          .font(.rowSubtitle)
-          .foregroundStyle(palette.secondary)
-      }
-      .lineLimit(1)
-      Spacer(minLength: 0)
+    ItemRow(
+      art: .cover(albumId: playlist.id, artId: playlist.artId), title: playlist.name, artSize: 46
+    ) {
+      PlaylistLine(text: playlist.markedSummary, isSmart: playlist.isSmart)
+    } trailing: {
       trailing
     }
-    .padding(.vertical, 8)
-    .contentShape(Rectangle())
   }
 }
 
@@ -259,20 +249,14 @@ struct NewItemLabel<Trailing: View>: View {
   @Environment(\.palette) private var palette
 
   var body: some View {
-    HStack(spacing: 12) {
-      GlyphTile(systemImage: "plus", radius: 7).frame(width: 46, height: 46)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(title).font(.rowTitle).foregroundStyle(palette.accent)
-        if let subtitle {
-          Text(subtitle).font(.rowSubtitle).foregroundStyle(palette.secondary)
-        }
-      }
-      .lineLimit(1)
-      Spacer(minLength: 0)
+    ItemRow(
+      art: .glyph(GlyphTile(systemImage: "plus", radius: 7)), title: title,
+      titleColor: palette.accent, artSize: 46
+    ) {
+      if let subtitle { Text(subtitle) }
+    } trailing: {
       trailing
     }
-    .padding(.vertical, 8)
-    .contentShape(Rectangle())
   }
 }
 

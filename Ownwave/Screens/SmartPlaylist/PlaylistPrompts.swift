@@ -59,7 +59,7 @@ private struct PlaylistPrompts: ViewModifier {
 
   /// A blank or unchanged name changes nothing.
   private func rename(_ playlist: Playlist) {
-    let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    let name = name.trimmed
     guard !name.isEmpty, name != playlist.name else { return }
     Task { await scene.rename(playlist, to: name) }
   }

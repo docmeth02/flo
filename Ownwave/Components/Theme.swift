@@ -58,16 +58,34 @@ struct PageTitle: View {
   }
 }
 
-struct SectionTitle: View {
+/// A section's heading, with what its row holds after it: See all, Play
+/// and Shuffle.
+struct SectionTitle<Trailing: View>: View {
   let text: String
+  /// Between the heading and what follows it; the system's when nil.
+  var spacing: CGFloat?
+  @ViewBuilder var trailing: Trailing
 
-  init(_ text: String) { self.text = text }
+  init(_ text: String, spacing: CGFloat? = nil, @ViewBuilder trailing: () -> Trailing) {
+    self.text = text
+    self.spacing = spacing
+    self.trailing = trailing()
+  }
 
   var body: some View {
-    Text(text)
-      .font(.sectionTitle)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(.horizontal, 4)
+    HStack(alignment: .firstTextBaseline, spacing: spacing) {
+      Text(text)
+        .font(.sectionTitle)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 4)
+      trailing
+    }
+  }
+}
+
+extension SectionTitle where Trailing == EmptyView {
+  init(_ text: String) {
+    self.init(text) { EmptyView() }
   }
 }
 

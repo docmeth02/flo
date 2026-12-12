@@ -78,7 +78,7 @@ import Combine
     changes.merge(with: removals, updates)
       .debounce(for: CarPlayController.settle, scheduler: DispatchQueue.main)
       .sink { [weak screen] in
-        screen?.load(albums.playlists.first { $0.id == id } ?? playlist, refreshing: true)
+        screen?.load(albums.current(playlist), refreshing: true)
       }
       .store(in: &screen.subscriptions)
     return screen

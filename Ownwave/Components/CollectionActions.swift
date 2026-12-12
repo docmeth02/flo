@@ -35,7 +35,6 @@ struct CollectionActions: View {
   /// In a wide column the row fits the screen's header column, Shuffle
   /// says its name and Download joins the ••• in the navigation bar.
   private var isWide: Bool { PageLayout.isWide(width) }
-  private var size: CGFloat { isWide ? 44 : 50 }
 
   /// Play takes the cover's tint.
   init(album: Album, tint: Color, reload: @escaping () -> Void) {
@@ -61,22 +60,16 @@ struct CollectionActions: View {
 
   var body: some View {
     VStack(spacing: 18) {
-      HStack(spacing: 10) {
-        // Nothing to play until the screen has songs.
-        let hasSongs = !collection.songs.isEmpty
-        Button {
-          scene.play(collection)
-        } label: {
-          Label("Play", systemImage: "play.fill")
-        }
-        .buttonStyle(FillButtonStyle(tint: tint, height: size))
-        .disabled(!hasSongs)
-        // Dimmed as Play's style dims itself.
-        shuffleButton.disabled(!hasSongs).opacity(hasSongs ? 1 : 0.45)
+      // Nothing to play until the screen has songs.
+      PlayShuffle(tint: tint, hasSongs: !collection.songs.isEmpty) {
+        scene.play(collection)
+      } shuffle: {
+        scene.shuffle(collection)
+      } trailing: { size in
         if !isWide {
           downloadButton.buttonStyle(CircleButtonStyle(size: size, foreground: downloadColor))
         }
-        pinButton
+        pinButton(size: size)
       }
       downloadNote
     }
@@ -91,25 +84,13 @@ struct CollectionActions: View {
     .onReceive(downloads.changes(of: collection.id)) { refreshStored() }
   }
 
-  @ViewBuilder private var shuffleButton: some View {
-    let shuffle = { scene.shuffle(collection) }
-    if isWide {
-      Button(action: shuffle) { Label("Shuffle", systemImage: "shuffle") }
-        .buttonStyle(PlatterButtonStyle(height: size))
-    } else {
-      Button(action: shuffle) { Image(systemName: "shuffle") }
-        .buttonStyle(CircleButtonStyle(size: size))
-        .accessibilityLabel("Shuffle")
-    }
-  }
-
   // MARK: - Pin
 
   private var actions: MenuActions {
     MenuActions(player: app.player, pins: pins, stars: StarStore.shared)
   }
 
-  private var pinButton: some View {
+  private func pinButton(size: CGFloat) -> some View {
     let isPinned = actions.isPinned(target) ?? false
     return Button {
       Task {
@@ -240,6 +221,53 @@ struct CollectionActions: View {
 
   private func refreshStored() {
     if handed == nil { own = CollectionDownload.Stored(collectionId: collection.id) }
+  }
+}
+
+/// Play and Shuffle of an album's, a playlist's and an artist's screen:
+/// Play filled, Shuffle round, or in a wide column named and as wide as a
+/// header column, with what follows them on the row.
+struct PlayShuffle<Trailing: View>: View {
+  var tint: Color?
+  /// Off while there is nothing to play: Play dims itself, and Shuffle is
+  /// dimmed to match.
+  var hasSongs = true
+  let play: () -> Void
+  let shuffle: () -> Void
+  /// Takes the buttons' height.
+  @ViewBuilder var trailing: (CGFloat) -> Trailing
+
+  @Environment(\.contentWidth) private var width
+
+  var body: some View {
+    let isWide = PageLayout.isWide(width)
+    let size: CGFloat = isWide ? 44 : 50
+    HStack(spacing: 10) {
+      Button(action: play) { Label("Play", systemImage: "play.fill") }
+        .buttonStyle(FillButtonStyle(tint: tint, height: size))
+        .disabled(!hasSongs)
+      Group {
+        if isWide {
+          Button(action: shuffle) { Label("Shuffle", systemImage: "shuffle") }
+            .buttonStyle(PlatterButtonStyle(height: size))
+        } else {
+          Button(action: shuffle) { Image(systemName: "shuffle") }
+            .buttonStyle(CircleButtonStyle(size: size))
+            .accessibilityLabel("Shuffle")
+        }
+      }
+      .disabled(!hasSongs)
+      .opacity(hasSongs ? 1 : 0.45)
+      trailing(size)
+    }
+    .frame(maxWidth: isWide ? PageLayout.headerColumn : .infinity)
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+extension PlayShuffle where Trailing == EmptyView {
+  init(play: @escaping () -> Void, shuffle: @escaping () -> Void) {
+    self.init(play: play, shuffle: shuffle) { _ in EmptyView() }
   }
 }
 

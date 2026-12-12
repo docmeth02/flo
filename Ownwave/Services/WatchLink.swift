@@ -3,6 +3,7 @@
 //  Ownwave
 //
 
+import Combine
 import WatchConnectivity
 
 /// The iPhone's side of the link with the watch app: it signs the watch in,
@@ -50,6 +51,7 @@ import WatchConnectivity
   private var signInDeadline: Task<Void, Never>?
   /// Transfers `cancelTransfers` ended whose finish has not come yet.
   private var cancelledTransfers: [WCSessionFileTransfer] = []
+  private var settingsChanges: AnyCancellable?
 
   /// A watch that fails to sign in after the wrist went down cannot say so.
   private static let signInTimeout: Duration = .seconds(60)
@@ -60,6 +62,7 @@ import WatchConnectivity
     guard Self.isSupported else { return }
     session.delegate = receiver
     session.activate()
+    observeSettings()
     SessionEvents.onLogout {
       WatchLink.shared.cancelSends()
       WatchLink.shared.handoff.cancel()
@@ -130,6 +133,25 @@ import WatchConnectivity
   }
 
   // MARK: - Settings
+
+  /// Sends the state again whenever one of the settings in it is written,
+  /// wherever that happens. Each key on its own: the player writes other
+  /// defaults every second while playing.
+  private func observeSettings() {
+    let defaults = UserDefaults.standard
+    let keys: [KeyPath<UserDefaults, Any?>] = [
+      \.shareWatchSettings, \.cellularBitRate, \.downloadBitRate, \.keepPlaying,
+      \.downloadOverCellular, \.mixVariety, \.showMixReasons, \.syncQueue, \.syncSmartPlaylists,
+    ]
+    let writes =
+      keys.map { defaults.publisher(for: $0, options: .new).map { _ in }.eraseToAnyPublisher() }
+      + [
+        defaults.publisher(for: \.normalizeVolume, options: .new).map { _ in }.eraseToAnyPublisher()
+      ]
+    settingsChanges = Publishers.MergeMany(writes)
+      .receive(on: DispatchQueue.main)
+      .sink { WatchLink.shared.updateWatch() }
+  }
 
   /// Tells the watch the phone's settings, whether to follow them, and the
   /// albums on their way.
