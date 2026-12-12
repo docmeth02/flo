@@ -449,30 +449,21 @@ private struct DownloadRow: View {
 
   private var row: some View {
     let status = self.status
-    return HStack(spacing: 12) {
-      CoverArt(albumId: album.id, radius: 7).frame(width: 46, height: 46)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(album.name).font(.rowTitle).foregroundStyle(palette.text)
-        Group {
-          switch status {
-          case .failed:
-            Text("Failed · tap to retry or remove").foregroundStyle(Color.destructive)
-          case .downloading(let percent):
-            Text("Downloading · \(percent)%")
-          case .idle:
-            Text(counted(songCount, "song"))
-          }
-        }
-        .font(.rowSubtitle)
-        .foregroundStyle(palette.secondary)
-        if case .downloading(let percent) = status {
-          ProgressView(value: Double(percent), total: 100)
-            .tint(palette.accent)
-            .padding(.top, 5)
-        }
+    return ItemRow(art: .cover(albumId: album.id), title: album.name, artSize: 46) {
+      switch status {
+      case .failed:
+        Text("Failed · tap to retry or remove").foregroundStyle(Color.destructive)
+      case .downloading(let percent):
+        Text("Downloading · \(percent)%")
+      case .idle:
+        Text(counted(songCount, "song"))
       }
-      .lineLimit(1)
-      Spacer(minLength: 0)
+      if case .downloading(let percent) = status {
+        ProgressView(value: Double(percent), total: 100)
+          .tint(palette.accent)
+          .padding(.top, 5)
+      }
+    } trailing: {
       Group {
         switch status {
         case .failed:
@@ -485,8 +476,6 @@ private struct DownloadRow: View {
       }
       .font(.system(size: 20))
     }
-    .padding(.vertical, 8)
-    .contentShape(Rectangle())
   }
 }
 

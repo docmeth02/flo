@@ -7,7 +7,9 @@ import SwiftUI
 
 /// What sits at the left of a row.
 enum RowArt {
-  case cover(albumId: String)
+  /// An album's cover, or another the server keeps under that id, as a
+  /// playlist's mosaic.
+  case cover(albumId: String, artId: String? = nil)
   case glyph(GlyphTile)
   /// The artist's picture, or the microphone tile.
   case artist(Artist)
@@ -15,14 +17,18 @@ enum RowArt {
 
 /// A list row: art, title and subtitle, and an optional trailing view. The
 /// title takes the accent colour when the row is playing.
-struct ItemRow<Trailing: View>: View {
+struct ItemRow<Subtitle: View, Trailing: View>: View {
   let art: RowArt
   let title: String
-  var subtitle = ""
   var isPlaying = false
+  /// The title's colour while the row is not playing; the text colour when
+  /// nil.
+  var titleColor: Color?
   var artSize: CGFloat = 48
   /// Two for subtitles that say more than an artist, such as a skip's.
   var subtitleLines = 1
+  /// The lines under the title, in the subtitle's font and colour.
+  @ViewBuilder var subtitle: Subtitle
   @ViewBuilder var trailing: Trailing
 
   @Environment(\.palette) private var palette
@@ -30,8 +36,8 @@ struct ItemRow<Trailing: View>: View {
   var body: some View {
     HStack(spacing: 12) {
       switch art {
-      case .cover(let albumId):
-        CoverArt(albumId: albumId, radius: 7).frame(width: artSize, height: artSize)
+      case .cover(let albumId, let artId):
+        CoverArt(albumId: albumId, artId: artId, radius: 7).frame(width: artSize, height: artSize)
       case .glyph(let tile):
         tile.frame(width: artSize, height: artSize)
       case .artist(let artist):
@@ -40,14 +46,12 @@ struct ItemRow<Trailing: View>: View {
       VStack(alignment: .leading, spacing: 2) {
         Text(title)
           .font(.rowTitle)
-          .foregroundStyle(isPlaying ? palette.accent : palette.text)
+          .foregroundStyle(isPlaying ? palette.accent : titleColor ?? palette.text)
           .lineLimit(1)
-        if !subtitle.isEmpty {
-          Text(subtitle)
-            .font(.rowSubtitle)
-            .foregroundStyle(palette.secondary)
-            .lineLimit(subtitleLines)
-        }
+        subtitle
+          .font(.rowSubtitle)
+          .foregroundStyle(palette.secondary)
+          .lineLimit(subtitleLines)
       }
       Spacer(minLength: 0)
       trailing
@@ -57,7 +61,23 @@ struct ItemRow<Trailing: View>: View {
   }
 }
 
-extension ItemRow where Trailing == EmptyView {
+extension ItemRow where Subtitle == Text? {
+  /// A row whose subtitle is one text, left out when empty.
+  init(
+    art: RowArt, title: String, subtitle: String = "", isPlaying: Bool = false,
+    artSize: CGFloat = 48, subtitleLines: Int = 1, @ViewBuilder trailing: () -> Trailing
+  ) {
+    self.init(
+      art: art, title: title, isPlaying: isPlaying, artSize: artSize, subtitleLines: subtitleLines
+    ) {
+      if !subtitle.isEmpty { Text(subtitle) }
+    } trailing: {
+      trailing()
+    }
+  }
+}
+
+extension ItemRow where Subtitle == Text?, Trailing == EmptyView {
   init(art: RowArt, title: String, subtitle: String = "", artSize: CGFloat = 48) {
     self.init(art: art, title: title, subtitle: subtitle, artSize: artSize) { EmptyView() }
   }
