@@ -189,7 +189,8 @@ class StreamSources {
     if let error = subsonicError {
       // A failed decision (ffprobe on a damaged file, a database hiccup)
       // concerns this song only.
-      debugLog("transcode decision for \(songId) failed: \(error.code) \(error.message ?? "")")
+      RequestLog.shared.trace(
+        "transcode decision for \(songId) failed: \(error.code) \(error.message ?? "")")
     }
     guard let decision = response.value?.subsonicResponse.data, subsonicError == nil else {
       return .failure(
@@ -200,7 +201,8 @@ class StreamSources {
     guard
       Self.streamSource(decision, songId: songId, originalSuffix: nil, offset: 0) != nil
     else {
-      debugLog("transcode decision for \(songId) allows no stream: \(decision.errorReason ?? "")")
+      RequestLog.shared.trace(
+        "transcode decision for \(songId) allows no stream: \(decision.errorReason ?? "")")
       return .failure(.unplayable)
     }
     return .success(decision)

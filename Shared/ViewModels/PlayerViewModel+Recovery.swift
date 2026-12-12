@@ -282,7 +282,7 @@ extension PlayerViewModel {
   func replacePlayerIfFailed() {
     guard let old = player, old.status == .failed else { return }
     player = AVPlayer()
-    debugLog("replaced failed player")
+    RequestLog.shared.trace("replaced failed player")
   }
 
   /// Detaches every observer tied to the current item.
@@ -599,10 +599,11 @@ extension PlayerViewModel {
     endConnectionWait(because: "song failed")
     countedFailedItem = playerItem
     consecutiveFailures += 1
-    debugLog(
+    // Domain and code only: the error names the stream's address.
+    let failure = (playerItem?.error as NSError?).map { " error=\($0.domain) \($0.code)" } ?? ""
+    RequestLog.shared.trace(
       "stream failed: \(trackId ?? "") (\(consecutiveFailures) in a row) "
-        + "item=\(String(describing: playerItem?.status.rawValue)) "
-        + "error=\(String(describing: playerItem?.error))")
+        + "item=\(String(describing: playerItem?.status.rawValue))\(failure)")
     guard consecutiveFailures <= Self.maxConsecutiveFailures else {
       // Give up: nothing is playing any more, and the UI must say so.
       isMediaLoading = false

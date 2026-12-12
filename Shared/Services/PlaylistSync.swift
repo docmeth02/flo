@@ -451,8 +451,14 @@ import Foundation
   func check(_ account: String) async {
     state.accounts[account]?.triedAt = environment.now()
     save()
-    guard let playlists = try? await environment.playlists(), environment.account() == account
-    else { return }
+    let playlists: [Playlist]
+    do {
+      playlists = try await environment.playlists()
+    } catch {
+      return RequestLog.shared.note(
+        "playlist sync: playlists not read: \(error.localizedDescription)")
+    }
+    guard environment.account() == account else { return }
     var answered = true
     for id in state.accounts[account]?.enrolled.sorted() ?? [] {
       guard let playlist = playlists.first(where: { $0.id == id }), environment.hasDownload(id)

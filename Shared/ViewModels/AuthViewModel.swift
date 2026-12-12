@@ -100,12 +100,24 @@ import Foundation
     case .keep:
       break
     case .copyToKeychain:
-      try? KeychainManager.setServerURL(newValue: UserDefaultsManager.serverBaseURL)
+      do {
+        try KeychainManager.setServerURL(newValue: UserDefaultsManager.serverBaseURL)
+      } catch {
+        RequestLog.shared.note("login: server URL not saved: \(error)")
+      }
     case .restore(let url):
       UserDefaultsManager.serverBaseURL = url
     case .removeLogin:
-      try? KeychainManager.removeAuthCreds()
-      try? KeychainManager.removeAuthPassword()
+      do {
+        try KeychainManager.removeAuthCreds()
+      } catch {
+        RequestLog.shared.note("login without a server: not removed, login: \(error)")
+      }
+      do {
+        try KeychainManager.removeAuthPassword()
+      } catch {
+        RequestLog.shared.note("login without a server: not removed, password: \(error)")
+      }
       return false
     }
     return true
@@ -189,7 +201,7 @@ import Foundation
       stored = auth
       password = found
     case (.unreadable(let error), _), (_, .unreadable(let error)):
-      debugLog("error reading the stored login from Keychain: \(error)")
+      RequestLog.shared.trace("re-login: stored login unreadable: \(error)")
       carryOut(.retryLater)
       return
     default:

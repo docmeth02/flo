@@ -170,7 +170,12 @@ enum MenuTarget: Identifiable {
       var songs = await Self.library(serverReachable: serverReachable)
         .filter { $0.albumId == album.id }
       if songs.isEmpty, serverReachable {
-        songs = (try? await LibraryAPI.getSongFromAlbum(id: album.id)) ?? []
+        do {
+          songs = try await LibraryAPI.getSongFromAlbum(id: album.id)
+        } catch {
+          RequestLog.shared.note(
+            "menu: songs of album \(album.id) not read: \(error.localizedDescription)")
+        }
       }
       if songs.isEmpty {
         // Offline: the downloaded tracks, which may be only some of them.
@@ -209,7 +214,12 @@ enum MenuTarget: Identifiable {
   private static func playlistSongs(id: String, serverReachable: Bool) async -> [Song] {
     var songs: [Song] = []
     if serverReachable {
-      songs = (try? await LibraryAPI.getSongsByPlaylist(id: id)) ?? []
+      do {
+        songs = try await LibraryAPI.getSongsByPlaylist(id: id)
+      } catch {
+        RequestLog.shared.note(
+          "menu: songs of playlist \(id) not read: \(error.localizedDescription)")
+      }
     }
     if songs.isEmpty {
       songs = await MainActor.run { DownloadStore.getPlaylistSongs(playlistId: id) }

@@ -227,7 +227,7 @@ final class DownloadSession: NSObject, ObservableObject {
       do {
         try await LibraryAPI.downloadCover(artId: artId, as: id)
       } catch {
-        debugLog("cover \(id) not saved: \(error.localizedDescription)")
+        RequestLog.shared.trace("cover \(id) not saved: \(error.localizedDescription)")
       }
     }
   }

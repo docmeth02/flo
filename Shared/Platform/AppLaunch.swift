@@ -12,7 +12,7 @@ enum AppLaunch {
       try AVAudioSession.sharedInstance().setCategory(
         .playback, mode: .default, policy: .longFormAudio)
     } catch {
-      debugLog("Failed to set audio session category: \(error)")
+      RequestLog.shared.trace("audio category not set: \(error.localizedDescription)")
     }
 
     // Starts the phone's network path monitor, so the first stream already
