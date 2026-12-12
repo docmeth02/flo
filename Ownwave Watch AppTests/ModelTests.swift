@@ -1,4 +1,5 @@
 import CoreData
+import SwiftUI
 import XCTest
 
 #if canImport(Ownwave_Watch_App)
@@ -165,6 +166,24 @@ final class ModelTests: XCTestCase {
       ])
     XCTAssertEqual(playlist.map(\.id), ["pl:p:m1", "pl:p:m2", "3"])
     XCTAssertEqual(playlist.map(\.isListedLiked), [true, false, true])
+  }
+
+  /// A row marks a liked song with the heart and, of the ratings, only a
+  /// Boost and an Avoid, with the star and the thumb the watch's player
+  /// shows for them.
+  func testARowMarksALikedSongAndOnlyABoostOrAnAvoid() {
+    XCTAssertEqual(SongMark.marks(isLiked: false, rating: 0), [])
+    XCTAssertEqual(SongMark.marks(isLiked: true, rating: 0), [.liked])
+    XCTAssertEqual(SongMark.marks(isLiked: true, rating: RatingStore.boost), [.liked, .boosted])
+    XCTAssertEqual(SongMark.marks(isLiked: false, rating: RatingStore.avoid), [.avoided])
+    for rating in 2...4 {
+      XCTAssertEqual(SongMark.marks(isLiked: true, rating: rating), [.liked])
+      XCTAssertNil(SongMark(rating: rating))
+    }
+    XCTAssertEqual(
+      SongMark.allCases.map(\.systemImage), ["heart.fill", "star.fill", "hand.thumbsdown.fill"])
+    XCTAssertEqual(SongMark.allCases.map(\.title), ["Liked", "Boosted", "Avoided"])
+    XCTAssertEqual(SongMark.allCases.map(\.color), [.liked, .warning, .destructive])
   }
 
   /// Off first, then rising to the most the device has room for, with the

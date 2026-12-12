@@ -239,3 +239,32 @@ extension Song {
     return own == ArtistIdentity.key(name: name, mbid: nil)
   }
 }
+
+/// What a song's row says of the listener's verdict on it: a heart for a
+/// liked song, and Boosted or Avoided for the two ratings that steer Smart
+/// Shuffle. Any other rating makes no statement.
+enum SongMark: Hashable, CaseIterable {
+  case liked, boosted, avoided
+
+  /// The mark of a rating, 0 for unrated: only a Boost and an Avoid have one.
+  init?(rating: Int) {
+    switch rating {
+    case RatingStore.boost: self = .boosted
+    case RatingStore.avoid: self = .avoided
+    default: return nil
+    }
+  }
+
+  /// A row's marks in the order it shows them.
+  static func marks(isLiked: Bool, rating: Int) -> [SongMark] {
+    (isLiked ? [.liked] : []) + [SongMark(rating: rating)].compactMap { $0 }
+  }
+
+  var title: String {
+    switch self {
+    case .liked: "Liked"
+    case .boosted: "Boosted"
+    case .avoided: "Avoided"
+    }
+  }
+}
