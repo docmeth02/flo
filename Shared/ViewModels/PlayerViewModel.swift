@@ -1348,6 +1348,17 @@ extension QueueEntity {
   /// The song's name and its artist's as rows and players show them.
   var title: String { songName ?? "Unknown" }
   var artist: String { artistName ?? "Unknown" }
+
+  /// The album to name beside the artist, nil for none: the song's, unless
+  /// the queue's source already says it. That is so for a queue played from
+  /// the album, and for a song without an album, which the queue files
+  /// under its source's name. A station has none.
+  var shownAlbum: String? {
+    guard !isLiveRadio, let albumName, !albumName.isEmpty, albumName != contextName else {
+      return nil
+    }
+    return albumName
+  }
 }
 
 #if DEBUG
