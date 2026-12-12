@@ -410,10 +410,8 @@ class PlayerViewModel: ObservableObject {
   private func clearForLogout() {
     // No report: the credentials are gone before this runs.
     resetSession()
-    playGeneration += 1
-    startGeneration += 1
+    dropPendingStarts()
     userStarts += 1
-    endStart()
     endConnectionWait(because: "logout")
     player?.pause()
     detachItem()
@@ -830,11 +828,9 @@ class PlayerViewModel: ObservableObject {
   }
 
   func pause() {
-    playGeneration += 1
     // A mix still being built must not start behind a pause, nor during a
     // call that paused.
-    startGeneration += 1
-    endStart()
+    dropPendingStarts()
     // A pause ends a run of resumes; a stall after Play is a fresh one.
     resumedAtListened = nil
     endConnectionWait(because: "pause")
