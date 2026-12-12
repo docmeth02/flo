@@ -70,7 +70,8 @@ extension PlayerViewModel {
     let attachedAt = Date()
     attached?.bufferGrewAt = attachedAt
     var loadedEnd = 0.0
-    attached?.loadedRangesObservation = item.publisher(for: \.loadedTimeRanges)
+    // Built first, like the status observation.
+    let loadedRanges = item.publisher(for: \.loadedTimeRanges)
       .receive(on: DispatchQueue.main)
       .sink { [weak self, weak item] ranges in
         guard let self, let item, item === self.playerItem else { return }
@@ -88,6 +89,7 @@ extension PlayerViewModel {
             item.currentTime().seconds + ahead, length, Date().timeIntervalSince(attachedAt)))
         self.attached?.loadedRangesObservation = nil
       }
+    attached?.loadedRangesObservation = loadedRanges
   }
 
   /// Seconds buffered without a gap from the playhead on; loaded ranges can
@@ -398,8 +400,9 @@ extension PlayerViewModel {
     // A server that never answers leaves the item loading forever without
     // reporting .failed, and a stream can also break or hang mid-song; the
     // load watchdog and the stall deadline catch the silent cases, a break
-    // resumes, waits for the server or skips.
-    attached?.failureObservation = NotificationCenter.default
+    // resumes, waits for the server or skips. Each observation is built
+    // before it is stored, like the status observation.
+    let failure = NotificationCenter.default
       .publisher(for: .AVPlayerItemFailedToPlayToEndTime, object: item)
       .receive(on: DispatchQueue.main)
       .sink { [weak self, weak item] notification in
@@ -407,10 +410,11 @@ extension PlayerViewModel {
           trackId: trackId, item: item,
           error: notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)
       }
+    attached?.failureObservation = failure
 
     // What the player itself saw of the stream: how long it took to start,
     // stalls and errors.
-    attached?.accessLogObservation = NotificationCenter.default
+    let accessLog = NotificationCenter.default
       .publisher(for: .AVPlayerItemNewAccessLogEntry, object: item)
       .merge(
         with: NotificationCenter.default.publisher(
@@ -431,11 +435,12 @@ extension PlayerViewModel {
               event.observedBitrate / 1000))
         }
       }
+    attached?.accessLogObservation = accessLog
 
     // The item's end ends the song; the periodic check only covers an item
     // that plays on past its reported duration. The observation is per-item,
     // so a track advanced by the periodic check never double-fires here.
-    attached?.endObservation = NotificationCenter.default
+    let end = NotificationCenter.default
       .publisher(for: .AVPlayerItemDidPlayToEndTime, object: item)
       .receive(on: DispatchQueue.main)
       .sink { [weak self, weak item] _ in
@@ -450,6 +455,7 @@ extension PlayerViewModel {
         }
         self.finishCurrentSong()
       }
+    attached?.endObservation = end
 
     if let position, position > 0 {
       player?.seek(to: CMTime(seconds: position, preferredTimescale: CMTimeScale(NSEC_PER_SEC)))

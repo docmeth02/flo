@@ -551,7 +551,8 @@ class PlayerViewModel: ObservableObject {
     // against the new track's duration would advance a second time. The item
     // identity check drops those stale callbacks.
     let observedItem = self.playerItem
-    attached?.timeObserverToken = player.addPeriodicTimeObserver(
+    // Built before it is stored, like the item's observations.
+    let token = player.addPeriodicTimeObserver(
       forInterval: interval, queue: .main
     ) {
       [weak self, weak observedItem] time in
@@ -562,6 +563,7 @@ class PlayerViewModel: ObservableObject {
         time: (self.attached?.streamOffset ?? 0) + CMTimeGetSeconds(time),
         isRunning: (self.player?.rate ?? 0) > 0)
     }
+    attached?.timeObserverToken = token
   }
 
   /// One observer tick of the current item at `currentTime` seconds of the
