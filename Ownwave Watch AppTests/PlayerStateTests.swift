@@ -19,6 +19,8 @@ private final class World: @unchecked Sendable {
   var keepPlaying = false
   var keepsStartThroughInterruptions = false
   var outputs = ["Speaker"]
+  /// The files of the songs that are on the device, by id.
+  var localFiles: [String: URL] = [:]
   var siriTarget: NowPlayingTarget.Target?
 
   /// Activations the player asked for that the test has not answered yet.
@@ -28,7 +30,10 @@ private final class World: @unchecked Sendable {
 
   /// What the player did, in order.
   private(set) var effects: [String] = []
-  private var waiters: [(prefix: String, count: Int, done: CheckedContinuation<Void, Never>)] = []
+  private var waiters:
+    [(id: Int, prefix: String, count: Int, done: CheckedContinuation<Bool, Never>)] =
+      []
+  private var waits = 0
 
   init(defaults: UserDefaults) {
     service = PlaybackService(context: container.viewContext)
@@ -39,7 +44,7 @@ private final class World: @unchecked Sendable {
     effects.append(effect)
     waiters.removeAll { waiter in
       guard count(of: waiter.prefix) >= waiter.count else { return false }
-      waiter.done.resume()
+      waiter.done.resume(returning: true)
       return true
     }
   }
@@ -49,10 +54,27 @@ private final class World: @unchecked Sendable {
   }
 
   /// Returns once the player has done `count` things that begin with
-  /// `prefix`, at once when it already has.
-  @MainActor func wait(for prefix: String, count: Int = 1) async {
-    guard self.count(of: prefix) < count else { return }
-    await withCheckedContinuation { waiters.append((prefix, count, $0)) }
+  /// `prefix`, at once when it already has; false, with a failure, when it
+  /// has not within `seconds`.
+  @discardableResult
+  @MainActor func wait(
+    for prefix: String, count: Int = 1, within seconds: TimeInterval = 10,
+    file: StaticString = #filePath, line: UInt = #line
+  ) async -> Bool {
+    guard self.count(of: prefix) < count else { return true }
+    waits += 1
+    let id = waits
+    let done = await withCheckedContinuation { answer in
+      waiters.append((id, prefix, count, answer))
+      DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [self] in
+        guard let waiting = waiters.firstIndex(where: { $0.id == id }) else { return }
+        waiters.remove(at: waiting).done.resume(returning: false)
+      }
+    }
+    if !done {
+      XCTFail("the player never did \"\(prefix)\"; it did \(effects)", file: file, line: line)
+    }
+    return done
   }
 
   /// Answers what the test left unanswered, so nothing waits past its end.
@@ -86,7 +108,7 @@ private final class World: @unchecked Sendable {
         reachable: { Empty(completeImmediately: false).eraseToAnyPublisher() },
         // No verdict ever comes, so no star is looked up.
         onFirstVerdict: { _ in }),
-      localFile: { _ in nil },
+      localFile: { [self] in localFiles[$0] },
       streamSource: { [self] id, _, offset in
         await withCheckedContinuation { answer in
           self.sources.append(answer)
@@ -99,7 +121,10 @@ private final class World: @unchecked Sendable {
         setPlaying: { [self] in did("now playing \($0)") },
         cancelInFlight: { [self] in did("cache only \($0.sorted().joined(separator: ","))") },
         cacheSong: { [self] id, _, _ in did("cache \(id)") },
-        evict: { _ in false }),
+        evict: { [self] file in
+          did("evict \(file.lastPathComponent)")
+          return false
+        }),
       report: { [self] state, song, position in
         did("report \(state.rawValue) \(song.id ?? "") at \(position)")
       },
@@ -216,18 +241,29 @@ final class PlayerStateTests: XCTestCase {
     await turn()
   }
 
-  /// The next value `publisher` sends.
-  private func next<P: Publisher>(_ publisher: P) async -> P.Output where P.Failure == Never {
+  /// The next value `publisher` sends; nil, with a failure, when none came
+  /// within `seconds`.
+  @discardableResult
+  private func next<P: Publisher>(
+    _ publisher: P, within seconds: TimeInterval = 10, file: StaticString = #filePath,
+    line: UInt = #line
+  ) async -> P.Output? where P.Failure == Never {
     var subscription: AnyCancellable?
-    let value = await withCheckedContinuation { (got: CheckedContinuation<P.Output, Never>) in
-      var isFirst = true
+    let value = await withCheckedContinuation { (got: CheckedContinuation<P.Output?, Never>) in
+      let wait = Wait()
       subscription = publisher.sink { value in
-        guard isFirst else { return }
-        isFirst = false
+        guard wait.isOpen else { return }
+        wait.isOpen = false
         got.resume(returning: value)
+      }
+      DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+        guard wait.isOpen else { return }
+        wait.isOpen = false
+        got.resume(returning: nil)
       }
     }
     subscription?.cancel()
+    if value == nil { XCTFail("nothing was published within \(seconds) s", file: file, line: line) }
     return value
   }
 
@@ -240,6 +276,33 @@ final class PlayerStateTests: XCTestCase {
   }
 
   private let activationError = NSError(domain: NSOSStatusErrorDomain, code: 561_015_905)
+
+  /// A second of silence as a WAV file in a folder of the test's own: an
+  /// item the AVPlayer can make ready without a network or a sound.
+  private func makeSilentFile(named name: String = "silence.wav") throws -> URL {
+    let rate: UInt32 = 8000
+    let samples = Data(count: Int(rate) * 2)
+    var file = Data("RIFF".utf8)
+    func append<T: FixedWidthInteger>(_ value: T) {
+      withUnsafeBytes(of: value.littleEndian) { file.append(contentsOf: $0) }
+    }
+    append(UInt32(36 + samples.count))
+    file.append(Data("WAVEfmt ".utf8))
+    append(UInt32(16))
+    // PCM, one channel, 16 bits a sample.
+    append(UInt16(1))
+    append(UInt16(1))
+    append(rate)
+    append(rate * 2)
+    append(UInt16(2))
+    append(UInt16(16))
+    file.append(Data("data".utf8))
+    append(UInt32(samples.count))
+    file.append(samples)
+    let url = try makeTemporaryFolder().appendingPathComponent(name)
+    try file.write(to: url)
+    return url
+  }
 
   // MARK: Asserting
 
@@ -1158,6 +1221,111 @@ final class PlayerStateTests: XCTestCase {
     XCTAssertEqual(events.values, [.changed])
   }
 
+  // MARK: A real item
+
+  // These attach files to the AVPlayer through the product's own load, so
+  // the item's observers are built and stored as on a device. The player
+  // stays paused and no activation is answered: nothing sounds.
+
+  func testALocalFileAttachesWithItsObserversDetachesAndAttachesAgain() async throws {
+    world.localFiles["b"] = try makeSilentFile()
+    let player = await makePlayer(["a", "b", "c"], at: 1)
+    var before = world.state(of: player)
+    player.loadItem(at: 0)
+    assertChanges(
+      of: player, since: before,
+      [
+        "counter.load": "2", "counter.noProgress": "2", "flags.loading": "true", "item": "set",
+        "item.accessLog": "set", "item.end": "set", "item.failure": "set",
+        "item.inPlayer": "current", "item.status": "set", "item.timeObserver": "set",
+      ])
+    await next(player.$isMediaLoading.dropFirst())
+    assertFields(of: player, ["flags.failed": "false", "flags.loading": "false", "item": "set"])
+
+    before = world.state(of: player)
+    player.detachItem()
+    assertChanges(
+      of: player, since: before,
+      [
+        "counter.load": "3", "counter.noProgress": "3", "item": "none", "item.accessLog": "none",
+        "item.end": "none", "item.failure": "none", "item.inPlayer": "none", "item.status": "none",
+        "item.timeObserver": "none",
+      ])
+
+    // Again, half a second in: the item is seeked there.
+    before = world.state(of: player)
+    player.loadItem(at: 0.5)
+    assertChanges(
+      of: player, since: before,
+      [
+        "counter.load": "4", "counter.noProgress": "4", "flags.loading": "true", "item": "set",
+        "item.accessLog": "set", "item.end": "set", "item.failure": "set",
+        "item.inPlayer": "current", "item.status": "set", "item.timeObserver": "set",
+        "song.startPosition": "0.5",
+      ])
+    await next(player.$isMediaLoading.dropFirst())
+    assertFields(of: player, ["flags.failed": "false", "flags.loading": "false", "item": "set"])
+    assertEffects(["cache only c", "now playing b"])
+  }
+
+  func testALocalFileThatCannotBeReadCountsAsFailedAndStaysForPlay() async throws {
+    let file = try makeTemporaryFolder().appendingPathComponent("broken.wav")
+    try Data("not audio".utf8).write(to: file)
+    world.localFiles["b"] = file
+    let player = await makePlayer(["a", "b", "c"], at: 1)
+    player.loadItem(at: 0)
+    let before = world.state(of: player)
+    let mark = world.effects.count
+    // The failed item's report asks the cache whether the file was its own.
+    await world.wait(for: "evict")
+    // Paused, the failed file stays in place for Play to ask again.
+    assertFields(
+      of: player,
+      [
+        "flags.failed": "true", "flags.loading": "false", "flags.playing": "false", "item": "set",
+        "queue.failures": "0",
+      ])
+    XCTAssertEqual(before["flags.loading"], "true")
+    assertEffects(since: mark, ["evict broken.wav"])
+  }
+
+  func testAStationReloadPutsAFreshItemInPlace() async throws {
+    let file = try makeSilentFile(named: "station.wav")
+    let player = await makePlayer(["a", "b", "c"], at: 1)
+    var before = world.state(of: player)
+    let started = player.playRadioItem(
+      radio: Radio(id: "station", name: "Station", streamUrl: "file://localhost\(file.path)"))
+    XCTAssertTrue(started)
+    let address = "file://localhost\(file.path)"
+    XCTAssertEqual(world.state(of: player)["queue.radio"], address)
+    before["queue.radio"] = address
+    assertChanges(
+      of: player, since: before,
+      [
+        "counter.load": "2", "counter.noProgress": "2", "counter.play": "1",
+        "counter.replacements": "2", "counter.start": "1", "counter.userStarts": "1",
+        "flags.loading": "true", "item": "set", "item.inPlayer": "current", "item.status": "set",
+        "item.timeObserver": "set", "queue.ids": "station", "queue.index": "0",
+        "song.duration": "inf",
+        "start.pending": "resumes=0 played=0.0 activating=true interrupted=false",
+        "stored.queue": "station",
+      ])
+    await next(player.$isMediaLoading.dropFirst())
+    assertFields(
+      of: player, ["flags.failed": "false", "flags.loading": "false", "item.inPlayer": "current"])
+
+    before = world.state(of: player)
+    let item = player.playerItem
+    player.reloadRadioItem()
+    // Another item with observers of its own; the fields read the same.
+    XCTAssertNotNil(player.playerItem)
+    XCTAssertFalse(player.playerItem === item)
+    assertChanges(of: player, since: before, ["counter.noProgress": "3"])
+    await next(player.$isMediaLoading.dropFirst())
+    assertFields(
+      of: player, ["flags.failed": "false", "flags.loading": "false", "item.inPlayer": "current"])
+  }
+
   // MARK: A start
 
   func testUserTookOverVoidsWhatWasPending() async {
@@ -1255,7 +1423,11 @@ final class PlayerStateTests: XCTestCase {
     player.interruptionBegan(reason: "0", options: "-")
     let before = world.state(of: player)
     let mark = world.effects.count
+    let settle = player.armedSettle
     player.resumeAfterSettle()
+    // Armed anew, not left as it was.
+    XCTAssertNotNil(player.armedSettle)
+    XCTAssertFalse(player.armedSettle === settle)
     assertChanges(of: player, since: before, [:])
     assertEffects(since: mark, [])
   }
@@ -1295,7 +1467,11 @@ final class PlayerStateTests: XCTestCase {
     world.outputs = []
     let before = world.state(of: player)
     let mark = world.effects.count
+    let settle = player.armedSettle
     player.resumeAfterSettle()
+    // Armed anew, not left as it was.
+    XCTAssertNotNil(player.armedSettle)
+    XCTAssertFalse(player.armedSettle === settle)
     assertChanges(
       of: player, since: before,
       ["start.pending": "resumes=1 played=0.0 activating=false interrupted=true"])
@@ -1743,7 +1919,7 @@ final class PlayerStateTests: XCTestCase {
     let before = world.state(of: player)
     let mark = world.effects.count
     world.mixes.removeFirst().resume(returning: mixed)
-    _ = await next(player.$isMediaLoading.dropFirst())
+    await next(player.$isMediaLoading.dropFirst())
     assertChanges(of: player, since: before, ["flags.loading": "false", "keep.building": "false"])
     assertEffects(since: mark, [])
   }
@@ -1756,7 +1932,7 @@ final class PlayerStateTests: XCTestCase {
     let before = world.state(of: player)
     let events = events(of: player)
     world.mixes.removeFirst().resume(returning: mixed)
-    _ = await next(player.$isMediaLoading.dropFirst())
+    await next(player.$isMediaLoading.dropFirst())
     assertChanges(
       of: player, since: before,
       [
@@ -1863,6 +2039,12 @@ final class PlayerStateTests: XCTestCase {
   }
 }
 
+/// Whether a wait still stands, for the value and the deadline that race to
+/// end it on the main queue.
+private final class Wait: @unchecked Sendable {
+  var isOpen = true
+}
+
 /// The values a publisher sent since this was made.
 private final class Recorded<Value> {
   private(set) var values: [Value] = []
@@ -1881,6 +2063,9 @@ extension PlayerViewModel {
   fileprivate func arrangeIdleItem() {
     attached = AttachedItem(item: AVPlayerItem(url: URL(fileURLWithPath: "/dev/null")))
   }
+
+  /// The wait for the output to settle, while one is armed.
+  fileprivate var armedSettle: DispatchWorkItem? { startAttempt.settleWork }
 
   /// The adopted start whose outcome a handoff waits for.
   fileprivate var adoptedStart: StartWatch? { startAttempt.watch }
