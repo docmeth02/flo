@@ -283,7 +283,12 @@ enum DownloadStore {
     removed.forEach(CoreDataManager.shared.viewContext.delete)
     guard CoreDataManager.shared.saveRecord() else { throw RemovalError.notSaved }
 
-    for path in files + unusedCovers(among: albums) {
+    // After the save: the rows left and every record still stand for theirs.
+    let songs = CoreDataManager.shared.getRecordsByEntity(entity: SongEntity.self)
+    let records = CoreDataManager.shared.getRecordsByEntity(entity: PlaylistEntity.self)
+    let covers = unusedCovers(
+      among: albums, songAlbums: songs.compactMap(\.songAlbumId), records: records.compactMap(\.id))
+    for path in files + covers.map({ coverPath(id: $0) }) {
       let url = LocalFileManager.shared.fileURL(for: path)
       guard FileManager.default.fileExists(atPath: url.path) else { continue }
       do {
@@ -297,13 +302,15 @@ enum DownloadStore {
     return true
   }
 
-  /// The cover paths of `albums` that no downloaded song's album and no
-  /// downloaded collection stands for.
-  private static func unusedCovers(among albums: Set<String>) -> [String] {
-    let songs = CoreDataManager.shared.getRecordsByEntity(entity: SongEntity.self)
-    let records = CoreDataManager.shared.getRecordsByEntity(entity: PlaylistEntity.self)
-    let inUse = Set(songs.compactMap(\.songAlbumId)).union(records.compactMap(\.id))
-    return albums.subtracting(inUse).map { coverPath(id: $0) }
+  /// The ids among `candidates` whose cover nothing uses any more. Covers
+  /// are kept per album id: a playlist stores those of its tracks' albums,
+  /// the same files a download of such an album uses. `songAlbums` are the
+  /// albums of the songs that stay downloaded, `records` the collections
+  /// that stay.
+  static func unusedCovers(
+    among candidates: Set<String>, songAlbums: [String], records: [String]
+  ) -> Set<String> {
+    candidates.subtracting(songAlbums).subtracting(records).filter { !$0.isEmpty }
   }
 
   /// Puts a downloaded playlist's songs in `order` (media ids): the songs
@@ -312,23 +319,36 @@ enum DownloadStore {
   /// playlist that is not downloaded.
   static func setPlaylistPositions(playlistId: String, order: [String]) {
     guard hasRecord(collectionId: playlistId) else { return }
-    setRepeats(Set(order).count < order.count ? order : nil, of: playlistId)
-    let place = Dictionary(order.enumerated().map { ($1, $0) }) { first, _ in first }
+    setRepeats(repeatSequence(order), of: playlistId)
     let rows = CoreDataManager.shared.getRecordByKey(
       entity: SongEntity.self, key: \SongEntity.albumId, value: playlistId,
       sortDescriptors: [NSSortDescriptor(key: "position", ascending: true)])
-    // The songs the order does not name follow in the order they had.
-    var next = order.count
+    let places = positions(rows: rows.map { $0.mediaFileId ?? "" }, order: order)
     var changed = false
-    for row in rows {
-      let position = Int32(place[row.mediaFileId ?? ""] ?? next)
-      if place[row.mediaFileId ?? ""] == nil { next += 1 }
-      if row.position != position {
-        row.position = position
-        changed = true
-      }
+    for (row, position) in zip(rows, places) where row.position != position {
+      row.position = position
+      changed = true
     }
     if changed { CoreDataManager.shared.saveRecord() }
+  }
+
+  /// The position of each of a playlist's `rows` (media ids, as they are
+  /// ordered now) under `order`: where the order first names it, and for
+  /// the songs it does not name the places after it, in the order they had.
+  static func positions(rows: [String], order: [String]) -> [Int32] {
+    let place = Dictionary(order.enumerated().map { ($1, $0) }) { first, _ in first }
+    var next = order.count
+    return rows.map { id in
+      if let named = place[id] { return Int32(named) }
+      defer { next += 1 }
+      return Int32(next)
+    }
+  }
+
+  /// The order to keep whole for a playlist that names a song more than
+  /// once; nil for one that does not, whose rows say it all.
+  static func repeatSequence(_ order: [String]) -> [String]? {
+    Set(order).count < order.count ? order : nil
   }
 
   /// The number of downloaded songs per collection id (album or playlist),
@@ -381,15 +401,14 @@ enum DownloadStore {
     let songs = CoreDataManager.shared.getRecordByKey(
       entity: SongEntity.self, key: \SongEntity.albumId, value: id)
 
-    // Covers are kept per album id: a playlist stores those of its tracks'
-    // albums, the same files a download of such an album uses.
+    // Before the rows go: the other collections' songs and records stay.
     let others = CoreDataManager.shared.getRecordsByEntity(entity: SongEntity.self)
       .filter { $0.albumId != id }
     let records = CoreDataManager.shared.getRecordsByEntity(entity: PlaylistEntity.self)
       .compactMap(\.id).filter { $0 != id }
-    let inUse = Set(others.compactMap(\.songAlbumId)).union(records)
-    let covers = Set([id] + songs.compactMap(\.songAlbumId)).subtracting(inUse)
-      .filter { !$0.isEmpty }
+    let covers = unusedCovers(
+      among: Set([id] + songs.compactMap(\.songAlbumId)),
+      songAlbums: others.compactMap(\.songAlbumId), records: records)
 
     var paths = songs.compactMap(\.fileURL).filter { !$0.isEmpty }
     paths += [collectionFolder(id: id)] + covers.map { Self.coverPath(id: $0) }

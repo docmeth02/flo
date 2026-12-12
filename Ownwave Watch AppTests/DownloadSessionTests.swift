@@ -316,6 +316,46 @@ final class DownloadSessionTests: XCTestCase {
     XCTAssertEqual(completed, 2)
   }
 
+  /// A playlist's rows take the places its order names, a song it names
+  /// twice the first; the songs it does not name follow as they were.
+  func testAPlaylistsRowsTakeTheOrdersPlaces() {
+    XCTAssertEqual(
+      DownloadStore.positions(rows: ["a", "b", "c"], order: ["c", "a", "b"]), [1, 2, 0])
+    XCTAssertEqual(
+      DownloadStore.positions(rows: ["x", "a", "y", "b"], order: ["b", "a", "b"]), [3, 1, 4, 0])
+    XCTAssertEqual(DownloadStore.positions(rows: ["a", "b"], order: []), [0, 1])
+    XCTAssertEqual(DownloadStore.positions(rows: [], order: ["a"]), [])
+  }
+
+  /// Only an order that names a song again is kept beside the rows.
+  func testOnlyAnOrderWithARepeatIsKeptWhole() {
+    XCTAssertNil(DownloadStore.repeatSequence(["a", "b", "c"]))
+    XCTAssertNil(DownloadStore.repeatSequence([]))
+    XCTAssertEqual(DownloadStore.repeatSequence(["a", "b", "a"]), ["a", "b", "a"])
+  }
+
+  /// A cover goes with the last download that uses it: an album's cover
+  /// stays while a playlist's song or the album's own download stands for
+  /// it, and a collection's own cover goes with the collection.
+  func testACoverStaysWhileADownloadUsesIt() {
+    // A playlist "pl" with songs of the albums a1 and a3 is removed whole,
+    // while another playlist holds a song of a1.
+    XCTAssertEqual(
+      DownloadStore.unusedCovers(
+        among: ["pl", "a1", "a3"], songAlbums: ["a1"], records: ["other"]),
+      ["pl", "a3"])
+    // One of its albums is downloaded as an album too.
+    XCTAssertEqual(
+      DownloadStore.unusedCovers(among: ["pl", "a2"], songAlbums: [], records: ["a2"]), ["pl"])
+    // Songs left a playlist that stays: its own cover is no candidate, and
+    // the album of a song it keeps stays.
+    XCTAssertEqual(
+      DownloadStore.unusedCovers(among: ["a1", "a2"], songAlbums: ["a2"], records: ["pl"]), ["a1"])
+    // A row older than the song's own album id names none.
+    XCTAssertEqual(
+      DownloadStore.unusedCovers(among: ["", "a1"], songAlbums: [], records: []), ["a1"])
+  }
+
   /// A song is here only with its file, read per collection folder: a song
   /// two collections hold is here through the one whose file exists.
   func testOnlyFilesOnDiskCountAsHere() throws {
