@@ -344,7 +344,7 @@ import Foundation
     } catch {
       notRemoved.append("login: \(error)")
     }
-    AuthService.shared.clearCreds()
+    AuthService.shared.endSession()
     // Nothing of this account may be answered or retried under the next.
     APIManager.shared.session.cancelAllRequests()
 

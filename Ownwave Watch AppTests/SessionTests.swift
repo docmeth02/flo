@@ -163,6 +163,31 @@ final class SessionTests: XCTestCase {
     XCTAssertEqual(answers, [true, true, false])
   }
 
+  /// What an awaiting caller compares: only a logout makes its answer
+  /// nobody's. A stored login dropped for lack of a server was no session,
+  /// and a renewed or replaced login is still the account that asked.
+  func testTheSessionEpochMovesWithALogoutOnly() {
+    let service = signedIn()
+    let epoch = service.sessionEpoch
+
+    service.adoptRefreshedToken("renewed", from: service.sessionSnapshot())
+    service.setCreds(login())
+    service.clearCreds()
+    XCTAssertEqual(service.sessionSnapshot().ndToken, "")
+    XCTAssertEqual(service.sessionEpoch, epoch)
+
+    service.setCreds(login())
+    var answers: [Bool] = []
+    service.waitForRenewedSession(after: service.sessionSnapshot(), timeout: 60) {
+      answers.append($0)
+    }
+    service.endSession()
+    XCTAssertEqual(service.sessionEpoch, epoch + 1)
+    XCTAssertEqual(service.sessionSnapshot().ndToken, "")
+    XCTAssertNil(service.signedInUserId)
+    XCTAssertEqual(answers, [false])
+  }
+
   /// A server reads a bare "+" in a query as a space.
   func testAPlusInAUserNameReachesTheServer() {
     let credentials = signedIn("a+b c&d").sessionSnapshot().subsonicCredentials

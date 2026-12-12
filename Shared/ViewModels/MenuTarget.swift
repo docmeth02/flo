@@ -313,11 +313,11 @@ struct MenuActions {
       return pins.isPinned(pin.id, pin.kind) ? "Pinned" : "Unpinned"
     case .playNext, .addToQueue:
       guard target.canQueue else { return nil }
-      let generation = LibraryCacheManager.shared.generation
+      let epoch = AuthService.shared.sessionEpoch
       let reachable = ConnectivityMonitor.shared.isServerReachable
       let (songs, context, isFromPlaylist) = await target.queueSongs(serverReachable: reachable)
       // A logout meanwhile: these are the previous account's songs.
-      guard LibraryCacheManager.shared.generation == generation else { return nil }
+      guard AuthService.shared.sessionEpoch == epoch else { return nil }
       guard !songs.isEmpty else { return reachable ? "Nothing to queue" : .notAvailableOffline }
       let next = action == .playNext
       let queued =

@@ -19,6 +19,7 @@ class AuthService {
   private var subsonicParams: String?
   private var userId: String?
   private var credentialGeneration: UInt64 = 0
+  private var epoch = 0
   // Every request reads the credentials on Alamofire's queues.
   private let credentialsLock = NSLock()
   // A token renewed by the server since the stored login was last written.
@@ -242,8 +243,25 @@ class AuthService {
     }
   #endif
 
+  /// Counts the logouts. Captured before an await and compared after, it
+  /// tells whether the account that asked is still the one signed in; the
+  /// snapshot's generation also moves with a silent re-login.
+  var sessionEpoch: Int { credentialsLock.withLock { epoch } }
+
+  /// The logout: the credentials go and `sessionEpoch` moves.
+  func endSession() {
+    clear(endingSession: true)
+  }
+
+  /// Drops credentials that were never a session: a stored login without a
+  /// server.
   func clearCreds() {
+    clear(endingSession: false)
+  }
+
+  private func clear(endingSession: Bool) {
     credentialsLock.lock()
+    if endingSession { epoch += 1 }
     credentialGeneration &+= 1
     ndToken = nil
     subsonicParams = nil
