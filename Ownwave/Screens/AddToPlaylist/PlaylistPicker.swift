@@ -98,7 +98,7 @@ struct PlaylistPicker: View {
         ToolbarItem(placement: .cancellationAction) {
           Button("Cancel") {
             work?.cancel()
-            close()
+            scene.closeAddition(addition)
           }
           .disabled(isWriting)
         }
@@ -111,7 +111,7 @@ struct PlaylistPicker: View {
       TextField("Name", text: $name)
       Button("Cancel", role: .cancel) {}
       Button("Create") { create() }
-        .disabled(trimmedName.isEmpty)
+        .disabled(name.trimmed.isEmpty)
     } message: {
       Text(addition.detail)
     }
@@ -172,8 +172,6 @@ struct PlaylistPicker: View {
     .foregroundStyle(palette.secondary)
   }
 
-  private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-
   // MARK: - Adding
 
   /// Reads the playlist's songs and adds those of the addition, asking first
@@ -209,12 +207,12 @@ struct PlaylistPicker: View {
   /// A new playlist of the songs as they are, repeats included. A failure
   /// keeps the name for the next try.
   private func create() {
-    let name = trimmedName
+    let name = name.trimmed
     guard !name.isEmpty else { return }
     run(Self.newRow) {
       let songs = try await resolvedSongs()
       try await write { _ = try await albums.createPlaylist(name: name, songs: songs) }
-      close()
+      scene.closeAddition(addition)
       scene.show("Created “\(name)” with \(counted(songs.count, "song"))")
     } failed: {
       "Could not create the playlist"
@@ -235,13 +233,9 @@ struct PlaylistPicker: View {
       } catch {
         busyRow = nil
         isWriting = false
-        // Cancelled, or its sheet closed meanwhile: nothing to say.
-        guard !Task.isCancelled, !(error is CancellationError) else { return }
-        if let empty = error as? Album.NoTracks {
-          scene.show(empty.localizedDescription)
-        } else {
-          scene.show(connectivity.canReachServer ? failure() : .notAvailableOffline)
-        }
+        // Cancelled meanwhile: nothing to say.
+        guard !Task.isCancelled else { return }
+        scene.showFailure(failure(), for: error)
       }
     }
   }
@@ -272,12 +266,7 @@ struct PlaylistPicker: View {
   }
 
   private func finish(added count: Int, to name: String) {
-    close()
+    scene.closeAddition(addition)
     scene.show(count == 1 ? "Added to “\(name)”" : "Added \(count) songs to “\(name)”")
-  }
-
-  /// Closes the sheet unless something else replaced it meanwhile.
-  private func close() {
-    if scene.adding?.id == addition.id { scene.adding = nil }
   }
 }

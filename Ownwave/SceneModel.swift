@@ -304,8 +304,17 @@ final class SceneModel: ObservableObject {
     do {
       try await change()
     } catch {
-      show(ConnectivityMonitor.shared.canReachServer ? failure : .notAvailableOffline)
+      showFailure(failure, for: error)
     }
+  }
+
+  /// Says why a playlist change failed: `text`, that the server cannot be
+  /// reached, or that an album has no songs. A change cut off, by a logout
+  /// or its closed sheet, says nothing.
+  func showFailure(_ text: String, for error: Error) {
+    if error is CancellationError { return }
+    if let empty = error as? Album.NoTracks { return show(empty.localizedDescription) }
+    show(ConnectivityMonitor.shared.canReachServer ? text : .notAvailableOffline)
   }
 
   /// Brings a playlist's download to the songs the server lists now and

@@ -59,7 +59,6 @@ struct SmartPlaylistEditor: View {
     _tree = State(initialValue: draft.tree)
   }
 
-  private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
   private var isChanged: Bool { name != original.name || tree != original.tree }
 
   /// Why Save is off, said under the form.
@@ -67,7 +66,7 @@ struct SmartPlaylistEditor: View {
     if !connectivity.canReachServer { return .notAvailableOffline }
     if tree.match.nodes.isEmpty { return "Add a rule to save." }
     if !tree.isComplete { return "Fill in every rule to save." }
-    if trimmedName.isEmpty { return "Name the playlist to save." }
+    if name.trimmed.isEmpty { return SaveHint.needsName }
     return nil
   }
 
@@ -175,10 +174,10 @@ struct SmartPlaylistEditor: View {
     guard saveHint == nil else { return }
     let rules = SmartRules(tree)
     if let playlist = original.playlist {
-      _ = try await albums.save(playlist, name: trimmedName, rules: rules)
+      _ = try await albums.save(playlist, name: name.trimmed, rules: rules)
       scene.closeEditor(editing)
     } else {
-      let created = try await albums.createPlaylist(name: trimmedName, rules: rules)
+      let created = try await albums.createPlaylist(name: name.trimmed, rules: rules)
       // Not over whatever replaced the sheet meanwhile.
       if scene.closeEditor(editing) { opened(created) }
     }
