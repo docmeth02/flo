@@ -13,7 +13,13 @@ struct AuthSessionSnapshot: Equatable {
 }
 
 class AuthService {
-  static let shared = AuthService()
+  #if DEBUG
+    // Signed out while tests run: code under test reaches this instance, and
+    // with the simulator's stored login it would ask the real server.
+    static let shared = AppLaunch.hostsTests ? AuthService(loadAuth: { .missing }) : AuthService()
+  #else
+    static let shared = AuthService()
+  #endif
 
   private var ndToken: String?
   private var subsonicParams: String?

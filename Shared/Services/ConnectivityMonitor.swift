@@ -71,10 +71,7 @@ final class ConnectivityMonitor: ObservableObject, @unchecked Sendable {
     probeGeneration += 1
     let generation = probeGeneration
 
-    guard
-      let url = URL(string: UserDefaultsManager.serverBaseURL),
-      let host = url.host, !host.isEmpty
-    else {
+    guard let url = probeURL else {
       deliverVerdict(isOnline)
       deliverProbeResult()
       return
@@ -92,6 +89,18 @@ final class ConnectivityMonitor: ObservableObject, @unchecked Sendable {
     }
     serverProbe = task
     task.resume()
+  }
+
+  /// The server to probe, nil while none is set.
+  private var probeURL: URL? {
+    #if DEBUG
+      // A test run leaves the simulator's own server alone.
+      if AppLaunch.hostsTests { return nil }
+    #endif
+    guard let url = URL(string: UserDefaultsManager.serverBaseURL), let host = url.host,
+      !host.isEmpty
+    else { return nil }
+    return url
   }
 
   /// Probes now unless a probe is already under way. Main thread only.

@@ -7,6 +7,13 @@ import AVFoundation
 
 /// What both apps do once at launch, before the first screen.
 enum AppLaunch {
+  #if DEBUG
+    /// The process runs tests, as their host or as the test runner itself:
+    /// nothing in it may use the simulator's own login.
+    static let hostsTests =
+      ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+  #endif
+
   @MainActor static func warmUp() {
     do {
       try AVAudioSession.sharedInstance().setCategory(
