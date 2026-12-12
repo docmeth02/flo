@@ -42,6 +42,10 @@ build=$((current + 1))
   -eq $(grep -c "CURRENT_PROJECT_VERSION = " "$project") ]] \
   || fail "expected every CURRENT_PROJECT_VERSION to be $current"
 
+# A source file missing from a target would show only as tests that never
+# ran or as a failed archive.
+ruby scripts/check-project.rb || fail "the project does not match its folders (above)"
+
 work=$(mktemp -d)
 log="$work/xcodebuild.log"
 # Every exit before the upload, a failure or a dry run, takes the bump back.

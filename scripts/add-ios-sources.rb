@@ -4,16 +4,10 @@
 #
 #   ruby scripts/add-ios-sources.rb   (from the repo root)
 require 'xcodeproj'
-
-# Folder => the targets compiling it.
-FOLDERS = {
-  'Ownwave' => ['Ownwave'],
-  'Surfaces' => ['Ownwave', 'OwnwaveWidgets'],
-  'OwnwaveWidgets' => ['OwnwaveWidgets'],
-}.freeze
+require_relative 'folders'
 
 project = Xcodeproj::Project.open('Ownwave.xcodeproj')
-FOLDERS.each do |folder, names|
+IOS_FOLDERS.each do |folder, names|
   targets = names.map { |name| project.targets.find { |t| t.name == name } }
   root = project.main_group[folder] || project.main_group.new_group(folder, folder)
   Dir.glob("#{folder}/**/*.swift").sort.each do |path|
