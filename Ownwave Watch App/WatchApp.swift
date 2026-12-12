@@ -32,17 +32,11 @@ final class AppDelegate: NSObject, WKApplicationDelegate {
 struct OwnwaveWatchApp: App {
   @WKApplicationDelegateAdaptor private var appDelegate: AppDelegate
 
-  #if DEBUG
-    /// The process is only the host of a test run. Launched as usual it
-    /// would warm up, import and sync on the simulator's login and store
-    /// beside the tests, which share its singletons and notifications.
-    private static let hostsTests =
-      ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
-  #endif
-
   init() {
     #if DEBUG
-      guard !Self.hostsTests else { return }
+      // As the host of a test run the app would warm up, import and sync
+      // beside the tests, which share its singletons and notifications.
+      guard !AppLaunch.hostsTests else { return }
     #endif
     AppLaunch.warmUp()
     PhoneLink.shared.activate()
@@ -51,7 +45,7 @@ struct OwnwaveWatchApp: App {
   var body: some Scene {
     WindowGroup {
       #if DEBUG
-        if !Self.hostsTests { WatchContentView() }
+        if !AppLaunch.hostsTests { WatchContentView() }
       #else
         WatchContentView()
       #endif

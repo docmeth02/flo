@@ -324,7 +324,11 @@ final class DownloadSession: NSObject, ObservableObject {
   /// only created while the app is in front; a background launch only hands
   /// over finished files, and activation submits the rest.
   private var canSubmit: Bool {
-    !AppPlatform.isInBackground
+    #if DEBUG
+      // A test run has no login to download with.
+      if AppLaunch.hostsTests { return false }
+    #endif
+    return !AppPlatform.isInBackground
   }
 
   // The request carries the Subsonic credentials, which wait with the task in
