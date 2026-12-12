@@ -284,9 +284,7 @@ class PlayerViewModel: ObservableObject {
       UserDefaultsManager.queueActiveIdx, rows: lastPlayData.count)
     if queueActiveIdx != UserDefaultsManager.queueActiveIdx {
       UserDefaultsManager.queueActiveIdx = queueActiveIdx
-      UserDefaultsManager.nowPlayingProgress = 0
-      UserDefaultsManager.nowPlayingQualified = false
-      UserDefaultsManager.nowPlayingListened = 0
+      resetNowPlayingDefaults()
     }
 
     // A radio station stays in the stored queue while it plays (its object
@@ -319,9 +317,7 @@ class PlayerViewModel: ObservableObject {
           + "listened=\(Int(self.secondsListened))s")
     case .clear:
       UserDefaultsManager.removeObject(key: UserDefaultsKeys.queueActiveIdx)
-      UserDefaultsManager.removeObject(key: UserDefaultsKeys.nowPlayingProgress)
-      UserDefaultsManager.nowPlayingQualified = false
-      UserDefaultsManager.nowPlayingListened = 0
+      resetNowPlayingDefaults()
       UserDefaults.standard.removeObject(forKey: Self.shuffleOrderKey)
       PlaybackService.shared.clearQueue()
     case .keep:
@@ -432,9 +428,7 @@ class PlayerViewModel: ObservableObject {
 
     PlaybackService.shared.clearQueue()
     UserDefaultsManager.removeObject(key: UserDefaultsKeys.queueActiveIdx)
-    UserDefaultsManager.removeObject(key: UserDefaultsKeys.nowPlayingProgress)
-    UserDefaultsManager.nowPlayingQualified = false
-    UserDefaultsManager.nowPlayingListened = 0
+    resetNowPlayingDefaults()
     MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     MainActor.assumeIsolated {
       updateRatingCommands()
@@ -512,9 +506,7 @@ class PlayerViewModel: ObservableObject {
       self.progress = 0
       // The first observer tick now waits for the stream decision; a kill in
       // between must not restore this song at the previous one's position.
-      UserDefaultsManager.nowPlayingProgress = 0
-      UserDefaultsManager.nowPlayingQualified = false
-      UserDefaultsManager.nowPlayingListened = 0
+      resetNowPlayingDefaults()
     }
     self.pendingStartPosition = self.progress * self.totalDuration
     // The first tick after a restore must not count the way to the position.
@@ -554,6 +546,14 @@ class PlayerViewModel: ObservableObject {
       ? nowPlayingId.flatMap(Loudness.shared.gain) : nil
     player?.volume = gain.map(Loudness.volume) ?? 1
     return gain
+  }
+
+  /// Forgets where the stored song stood, what was heard of it and whether
+  /// it counted, so a launch restores it from its start as not yet heard.
+  private func resetNowPlayingDefaults() {
+    UserDefaultsManager.removeObject(key: UserDefaultsKeys.nowPlayingProgress)
+    UserDefaultsManager.nowPlayingQualified = false
+    UserDefaultsManager.nowPlayingListened = 0
   }
 
   /// Takes over the listening a song had elsewhere: what was heard there
@@ -870,9 +870,7 @@ class PlayerViewModel: ObservableObject {
     hasQualified = false
     secondsListened = 0
     lastObservedTime = 0
-    UserDefaultsManager.removeObject(key: UserDefaultsKeys.nowPlayingProgress)
-    UserDefaultsManager.nowPlayingQualified = false
-    UserDefaultsManager.nowPlayingListened = 0
+    resetNowPlayingDefaults()
     // A transcode started mid-song has no start to seek back to.
     if streamOffset > 0 || playerItem == nil {
       detachItem()
