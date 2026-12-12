@@ -259,6 +259,38 @@ final class ModelTests: XCTestCase {
     XCTAssertFalse(MenuTarget.album(Album(id: "pl-1")).offersArtist(except: nil))
   }
 
+  /// A row of Up Next has the menu of its song, which can be queued, liked
+  /// and rated and leads to its album and, by its name alone, its artist;
+  /// with it comes the row, which no song listed elsewhere has. A song the
+  /// queue holds twice has a menu for each row.
+  func testAQueueRowsMenuIsItsSongsWithTheRow() throws {
+    let container = CoreDataManager.inMemoryContainer()
+    let service = PlaybackService(context: container.viewContext)
+    let entries = service.addToQueue(
+      item: SongCollection(
+        id: "pl", name: "Mix", songs: [.fixture("s", album: "al1"), .fixture("s", album: "al1")],
+        isPlaylist: true))
+    let target = MenuTarget.queued(entries[0])
+    XCTAssertEqual(target.queueRow, entries[0].objectID)
+    guard case .song(let song, let context, let isFromPlaylist, _) = target else {
+      return XCTFail("a queue row is a song")
+    }
+    XCTAssertEqual([song.playbackID, song.albumId, context], ["s", "al1", "Mix"])
+    XCTAssertTrue(isFromPlaylist)
+
+    XCTAssertTrue(target.canQueue)
+    XCTAssertTrue(target.canLike)
+    XCTAssertTrue(target.canRate)
+    XCTAssertNil(target.pin)
+    XCTAssertTrue(target.offersAlbum(except: nil))
+    XCTAssertNil(target.carriedArtistId)
+    XCTAssertTrue(target.offersArtist(except: "ar1"))
+
+    XCTAssertNotEqual(target.id, MenuTarget.queued(entries[1]).id)
+    XCTAssertNil(MenuTarget.song(song, context: context, isFromPlaylist: true).queueRow)
+    XCTAssertNil(MenuTarget.album(Album(id: "al1")).queueRow)
+  }
+
   /// A playlist's screen counts the songs loaded, else the server's counts.
   func testPlaylistMetaLine() {
     var playlist = Playlist(id: "p", name: "Mix")

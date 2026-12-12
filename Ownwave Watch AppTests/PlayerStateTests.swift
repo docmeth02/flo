@@ -1910,6 +1910,45 @@ final class PlayerStateTests: XCTestCase {
     assertFields(of: player, ["keep.building": "false", "queue.ids": "x,y", "queue.index": "0"])
   }
 
+  /// The menu of a queue row acts on that row where it is when the action
+  /// runs: Play Next moves it, Add to Queue does not queue its song again,
+  /// Remove from Up Next takes it out for an Undo. A row that left the
+  /// queue or plays by now is left alone.
+  func testAQueueRowsMenuActsOnTheRowWhereverTheQueueMovedIt() async throws {
+    let player = await makePlayer(["a", "b", "c", "d"])
+    let actions = MenuActions(
+      player: player, pins: PinStore(defaults: makeDefaults(), account: { nil }),
+      stars: StarStore(defaults: makeDefaults(), canSend: { false }, send: { _, _ in }))
+    let target = MenuTarget.queued(player.queue[2])
+    XCTAssertTrue(player.moveToNext(at: 3))
+    assertFields(of: player, ["queue.ids": "a,d,b,c"])
+
+    let moved = await actions.perform(.playNext, on: target)
+    XCTAssertEqual(moved, "Playing next")
+    assertFields(of: player, ["queue.ids": "a,c,d,b", "stored.queue": "a,c,d,b"])
+    let queuedAgain = await actions.perform(.addToQueue, on: target)
+    XCTAssertNil(queuedAgain)
+    assertFields(of: player, ["queue.ids": "a,c,d,b"])
+
+    XCTAssertTrue(player.moveToNext(at: 3))
+    let removed = try XCTUnwrap(actions.removeFromQueue(target))
+    XCTAssertEqual([removed.song.id, "\(removed.index)"], ["c", "2"])
+    assertFields(of: player, ["queue.ids": "a,b,d", "stored.queue": "a,b,d"])
+    XCTAssertTrue(player.undoRemove([removed]))
+    assertFields(of: player, ["queue.ids": "a,b,c,d"])
+
+    // Undo made a row of its own; the one the menu was opened on is gone.
+    let gone = await actions.perform(.playNext, on: target)
+    XCTAssertNil(gone)
+    XCTAssertNil(actions.removeFromQueue(target))
+    let playing = MenuTarget.queued(player.queue[0])
+    let current = await actions.perform(.playNext, on: playing)
+    XCTAssertNil(current)
+    XCTAssertNil(actions.removeFromQueue(playing))
+    XCTAssertNil(actions.removeFromQueue(.song(.fixture("b"), context: "", isFromPlaylist: false)))
+    assertFields(of: player, ["queue.ids": "a,b,c,d"])
+  }
+
   // MARK: The play count
 
   /// Ticks of a song that plays on, one a second, through `seconds`. A tick

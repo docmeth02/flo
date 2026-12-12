@@ -43,7 +43,7 @@ struct ItemMenuItems: View {
       button(liked ? "Unlike" : "Like", liked ? "heart.slash" : "heart", .like)
     }
     Section {
-      if case .song(let song, _, _) = target, target.offersAlbum(except: shownItemId) {
+      if case .song(let song, _, _, _) = target, target.offersAlbum(except: shownItemId) {
         Button("Go to Album", systemImage: Glyph.album) {
           Task {
             let album = await app.albums.album(
@@ -106,7 +106,7 @@ struct ItemMenuItems: View {
   /// queue.
   @ViewBuilder private var addToPlaylist: some View {
     switch target {
-    case .song(let song, _, _):
+    case .song(let song, _, _, _):
       Button("Add to Playlist", systemImage: "text.badge.plus") {
         scene.addToPlaylist(SceneModel.PlaylistAddition(song: song))
       }
@@ -156,7 +156,7 @@ struct ItemMenuItems: View {
     let artist: (field: SmartRules.Field, name: String)
     let genre: String?
     switch target {
-    case .song(let song, _, _):
+    case .song(let song, _, _, _):
       album = song.albumName
       artist = (.artist, song.artist)
       genre =
