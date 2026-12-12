@@ -110,8 +110,17 @@ final class SceneModel: ObservableObject {
   }
 
   /// A playlist draft or an addition is open: it is left only through its
-  /// own Cancel or its end, so nothing else may present or navigate.
+  /// own Cancel, its Save or a logout, so nothing else may present or
+  /// navigate.
   var holdsDraft: Bool { editing != nil || adding != nil }
+
+  /// Clears the window for something to present or navigate to, unless a
+  /// draft is open; false then, and nothing changed.
+  func takeOver() -> Bool {
+    guard !holdsDraft else { return false }
+    closePresentations()
+    return true
+  }
 
   /// Closes Now Playing, the Settings sheet and what a playlist asked.
   func closePresentations() {
@@ -144,8 +153,7 @@ final class SceneModel: ObservableObject {
   /// Opens Now Playing on the player, or with `queue` on Up Next, in place
   /// of Settings.
   func showNowPlaying(queue: Bool = false) {
-    guard !holdsDraft else { return }
-    isSettingsPresented = false
+    guard takeOver() else { return }
     showsQueue = queue
     isNowPlayingPresented = true
   }
@@ -253,7 +261,8 @@ final class SceneModel: ObservableObject {
     present(.songs(playlist, adding: adding))
   }
 
-  /// Opens Add to Playlist over whatever shows, Now Playing included.
+  /// Opens Add to Playlist over whatever shows, Now Playing included, so it
+  /// takes nothing over.
   func addToPlaylist(_ addition: PlaylistAddition) {
     guard ConnectivityMonitor.shared.canReachServer else { return show(.notAvailableOffline) }
     guard !holdsDraft else { return }
@@ -275,7 +284,7 @@ final class SceneModel: ObservableObject {
 
   private func present(_ editing: PlaylistEditing) {
     guard ConnectivityMonitor.shared.canReachServer else { return show(.notAvailableOffline) }
-    closePresentations()
+    guard takeOver() else { return }
     self.editing = editing
   }
 
