@@ -219,7 +219,7 @@ struct ItemMenuItems: View {
   private var isLoading = false
 
   private init() {
-    AppModel.onLogout { LibraryGenres.shared.forget() }
+    SessionEvents.onLogout { LibraryGenres.shared.forget() }
   }
 
   /// Nil until the library was read, and for a song it does not know.

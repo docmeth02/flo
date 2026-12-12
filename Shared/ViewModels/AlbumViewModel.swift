@@ -49,10 +49,7 @@ class AlbumViewModel: ObservableObject {
   private var downloadRemovals: AnyCancellable?
 
   init() {
-    NotificationCenter.default.addObserver(forName: .didLogout, object: nil, queue: nil) {
-      [weak self] _ in
-      self?.handleLogout()
-    }
+    SessionEvents.onLogout { [weak self] in self?.handleLogout() }
     // Also sent when songs left a playlist's download. Not on each finished
     // song: the screens that list downloads read them again when they need.
     downloadRemovals = DownloadSession.shared.downloadsRemoved

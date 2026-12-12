@@ -103,7 +103,6 @@ class PlayerViewModel: ObservableObject {
   var bufferingObservation: AnyCancellable?
   var playbackEndObservation: AnyCancellable?
   var interruptionObservation = Set<AnyCancellable>()
-  private var logoutObservation: AnyCancellable?
   private var reachabilityObservation: AnyCancellable?
   private var loudnessObservation = Set<AnyCancellable>()
   var modeObservation: AnyCancellable?
@@ -235,9 +234,7 @@ class PlayerViewModel: ObservableObject {
     observeBuffering()
     self.observeInterruptionNotifications()
 
-    logoutObservation = NotificationCenter.default.publisher(for: .didLogout)
-      .receive(on: DispatchQueue.main)
-      .sink { [weak self] _ in self?.clearForLogout() }
+    SessionEvents.onLogout { [weak self] in self?.clearForLogout() }
 
     // Every successful probe republishes true; a heart lookup skipped offline
     // is made, a song waiting for the server reloads, and a pre-cache that

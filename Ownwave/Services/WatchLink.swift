@@ -60,7 +60,7 @@ import WatchConnectivity
     guard Self.isSupported else { return }
     session.delegate = receiver
     session.activate()
-    AppModel.onLogout {
+    SessionEvents.onLogout {
       WatchLink.shared.cancelSends()
       WatchLink.shared.handoff.cancel()
     }

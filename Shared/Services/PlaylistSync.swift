@@ -209,16 +209,17 @@ import Foundation
       .sink { [weak self] _ in self?.settleAll() }.store(in: &observers)
     // A download removed, or all of them: its update and enrolment go too.
     session.downloadsRemoved.sink { [weak self] in self?.forgetRemoved() }.store(in: &observers)
-    for name: Notification.Name in [AppPlatform.didBecomeActive, .networkBecameOnline, .didLogin] {
-      center.publisher(for: name).receive(on: DispatchQueue.main)
-        .sink { [weak self] _ in
-          self?.settleAll()
-          self?.checkIfDue()
-        }.store(in: &observers)
+    let wake: @MainActor () -> Void = { [weak self] in
+      self?.settleAll()
+      self?.checkIfDue()
     }
+    for name: Notification.Name in [AppPlatform.didBecomeActive, .networkBecameOnline] {
+      center.publisher(for: name).receive(on: DispatchQueue.main)
+        .sink { _ in wake() }.store(in: &observers)
+    }
+    SessionEvents.onLogin(wake)
     // The logout cancelled every download, so no target can still arrive.
-    center.publisher(for: .didLogout).receive(on: DispatchQueue.main)
-      .sink { [weak self] _ in self?.dropTargets() }.store(in: &observers)
+    SessionEvents.onLogout { [weak self] in self?.dropTargets() }
     settleAll()
     #if DEBUG
       runDebugActions()

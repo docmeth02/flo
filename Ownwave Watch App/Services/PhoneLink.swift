@@ -73,11 +73,9 @@ import WatchKit
       .sink { _ in PhoneLink.shared.publishState() }
     // Files of the old account are dropped from now on. The login change
     // itself is published by WatchContentView.
-    NotificationCenter.default.addObserver(forName: .didLogout, object: nil, queue: .main) { _ in
-      Task { @MainActor in
-        PhoneLink.shared.forgetSends()
-        PhoneLink.shared.handoff.cancel()
-      }
+    SessionEvents.onLogout {
+      PhoneLink.shared.forgetSends()
+      PhoneLink.shared.handoff.cancel()
     }
   }
 

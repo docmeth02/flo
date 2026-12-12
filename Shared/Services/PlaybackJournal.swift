@@ -68,10 +68,7 @@ final class PlaybackJournal {
   ) {
     self.store = store
     self.accountKey = accountKey
-    NotificationCenter.default.addObserver(forName: .didLogout, object: nil, queue: nil) {
-      [weak self] _ in
-      self?.forgetLoggedOutAccounts()
-    }
+    SessionEvents.onLogout { [weak self] in self?.forgetLoggedOutAccounts() }
   }
 
   /// The song qualified as a play.

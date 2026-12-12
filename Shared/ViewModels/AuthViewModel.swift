@@ -245,7 +245,7 @@ class AuthViewModel: ObservableObject {
         // The probes stopped while no server was set and may have left it
         // marked unreachable.
         ConnectivityMonitor.shared.probeServerReachability()
-        NotificationCenter.default.post(name: .didLogin, object: nil)
+        SessionEvents.loggedIn()
       } catch {
         self.isSubmitting = false
         self.loginError = error
@@ -323,7 +323,10 @@ class AuthViewModel: ObservableObject {
     needsReauthentication = false
     storedLoginUnreadable = false
 
-    NotificationCenter.default.post(name: .didLogout, object: nil)
+    // Before the logout's actions: PlaylistSync drops its targets there, and
+    // no download may still arrive for one.
+    DownloadSession.shared.cancelAll()
+    MainActor.assumeIsolated { SessionEvents.loggedOut() }
   }
 
   private func persistAuthData(_ data: UserAuth, serverUrl: String) {

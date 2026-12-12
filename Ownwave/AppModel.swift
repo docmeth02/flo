@@ -23,16 +23,7 @@ final class AppModel: ObservableObject {
   weak var front: SceneModel?
 
   private init() {
-    // The next account must not see this one's stations.
-    Self.onLogout { AppModel.shared.radios.reset() }
     PlayQueueSync.shared.attach(player)
-  }
-
-  /// Runs `action` on the main actor after every logout.
-  static func onLogout(_ action: @escaping @MainActor () -> Void) {
-    NotificationCenter.default.addObserver(forName: .didLogout, object: nil, queue: .main) { _ in
-      Task { @MainActor in action() }
-    }
   }
 
   /// Shows `text` in the window in front: for the watch link and the

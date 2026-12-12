@@ -129,9 +129,6 @@ final class DownloadSession: NSObject, ObservableObject {
         self?.reconcile()
       }
     }
-    center.addObserver(forName: .didLogout, object: nil, queue: .main) { [weak self] _ in
-      self?.cancelAll()
-    }
   }
 
   private static func batches(of jobs: [DownloadJob]) -> [String: Set<String>] {

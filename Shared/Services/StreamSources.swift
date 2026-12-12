@@ -62,9 +62,7 @@ class StreamSources {
   private static let decisionLifetime: TimeInterval = 24 * 3600
 
   private init() {
-    NotificationCenter.default.addObserver(
-      forName: .didLogout, object: nil, queue: .main
-    ) { [weak self] _ in
+    SessionEvents.onLogout { [weak self] in
       // A pending request must not retry for the next account.
       self?.transcodeDecisions.values.forEach { $0.task.cancel() }
       self?.transcodeDecisions = [:]
