@@ -150,13 +150,11 @@ enum LibraryAPI {
   static func changePlaylist(
     id: String, name: String? = nil, replacing: Int = 0, adding songIds: [String]
   ) async throws {
-    let response: DataResponse<SubsonicEnvelope<BasicResponse>, AFError> =
-      await APIManager.shared.subsonicPost(
-        endpoint: API.SubsonicEndpoint.updatePlaylist,
-        form: PlaylistForm.Change(
-          playlistId: id, name: name, songIndexToRemove: Array(0..<replacing),
-          songIdToAdd: songIds))
-    if let failure = try response.result.get().failure { throw failure }
+    try await APIManager.shared.subsonicPostAction(
+      endpoint: API.SubsonicEndpoint.updatePlaylist,
+      form: PlaylistForm.Change(
+        playlistId: id, name: name, songIndexToRemove: Array(0..<replacing),
+        songIdToAdd: songIds))
   }
 
   static func deletePlaylist(id: String) async throws {

@@ -34,24 +34,11 @@ class APIManager {
   func ndRequest<T: Decodable>(
     endpoint: String, parameters: Parameters?
   ) async -> DataResponse<T, AFError> {
-    guard !UserDefaultsManager.serverBaseURL.isEmpty else { return Self.signedOut() }
-    let authSession = AuthService.shared.sessionSnapshot()
-    let token = authSession.ndToken
-
-    let url = "\(UserDefaultsManager.serverBaseURL)\(endpoint)"
-    let headers: HTTPHeaders = [API.ndAuthHeader: "Bearer \(token)"]
-
-    let response = await session.request(url, parameters: parameters, headers: headers)
-      .validate(statusCode: 200..<300)
-      .serializingDecodable(T.self, automaticallyCancelling: false).response
-    if response.error == nil,
-      let refreshed = response.response?.value(forHTTPHeaderField: "X-Nd-Authorization")
-    {
-      AuthService.shared.adoptRefreshedToken(refreshed, from: authSession)
+    await nd(endpoint) {
+      session.request($0, parameters: parameters, headers: $1)
+    } serialize: {
+      $0.serializingDecodable(T.self, automaticallyCancelling: false)
     }
-    ConnectivityMonitor.shared.record(
-      response: response.response, error: response.error?.underlyingError)
-    return response
   }
 
   /// A change sent to Navidrome's own API, with a JSON body when given; the
@@ -60,12 +47,7 @@ class APIManager {
   @discardableResult
   func ndWrite(_ method: HTTPMethod, endpoint: String, body: JSONValue? = nil) async throws -> Data
   {
-    guard !UserDefaultsManager.serverBaseURL.isEmpty else { throw AFError.explicitlyCancelled }
-    let authSession = AuthService.shared.sessionSnapshot()
-    let url = "\(UserDefaultsManager.serverBaseURL)\(endpoint)"
-    let headers: HTTPHeaders = [API.ndAuthHeader: "Bearer \(authSession.ndToken)"]
-
-    let request =
+    let response = await nd(endpoint) { url, headers in
       if let body {
         session.request(
           url, method: method, parameters: body, encoder: JSONParameterEncoder.default,
@@ -73,9 +55,24 @@ class APIManager {
       } else {
         session.request(url, method: method, headers: headers)
       }
-    let response = await request.validate(statusCode: 200..<300)
-      .serializingData(automaticallyCancelling: false, emptyResponseCodes: [200, 204, 205])
-      .response
+    } serialize: {
+      $0.serializingData(automaticallyCancelling: false, emptyResponseCodes: [200, 204, 205])
+    }
+    return try response.result.get()
+  }
+
+  /// A call to Navidrome's own API with the session's token, which the
+  /// server may answer with a renewed one.
+  private func nd<Value>(
+    _ endpoint: String, request: (String, HTTPHeaders) -> DataRequest,
+    serialize: (DataRequest) -> DataTask<Value>
+  ) async -> DataResponse<Value, AFError> {
+    guard !UserDefaultsManager.serverBaseURL.isEmpty else { return Self.signedOut() }
+    let authSession = AuthService.shared.sessionSnapshot()
+    let url = "\(UserDefaultsManager.serverBaseURL)\(endpoint)"
+    let headers: HTTPHeaders = [API.ndAuthHeader: "Bearer \(authSession.ndToken)"]
+
+    let response = await serialize(request(url, headers).validate(statusCode: 200..<300)).response
     if response.error == nil,
       let refreshed = response.response?.value(forHTTPHeaderField: "X-Nd-Authorization")
     {
@@ -83,7 +80,7 @@ class APIManager {
     }
     ConnectivityMonitor.shared.record(
       response: response.response, error: response.error?.underlyingError)
-    return try response.result.get()
+    return response
   }
 
   func subsonicRequest<T: Decodable>(
@@ -132,8 +129,18 @@ class APIManager {
   /// A Subsonic call without payload. Subsonic reports failures with HTTP
   /// 200, so only a body whose status is "ok" counts as success.
   func subsonicAction(endpoint: String, parameters: Parameters?) async throws {
-    let response: DataResponse<SubsonicEnvelope<BasicResponse>, AFError> =
-      await subsonicRequest(endpoint: endpoint, parameters: parameters)
+    try Self.accepted(await subsonicRequest(endpoint: endpoint, parameters: parameters))
+  }
+
+  /// `subsonicAction` as a form post (`subsonicPost`).
+  func subsonicPostAction(endpoint: String, form: some Encodable & Sendable) async throws {
+    try Self.accepted(await subsonicPost(endpoint: endpoint, form: form))
+  }
+
+  /// Throws the request's failure, else the one its answer reports.
+  private static func accepted(
+    _ response: DataResponse<SubsonicEnvelope<BasicResponse>, AFError>
+  ) throws {
     if let failure = try response.result.get().failure { throw failure }
   }
 
