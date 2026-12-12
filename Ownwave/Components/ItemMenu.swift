@@ -168,7 +168,7 @@ struct ItemMenuItems: View {
       album = song.albumName
       artist = (.artist, song.artist)
       genre =
-        ([song.genre] + (song.genres ?? [])).compactMap { $0 }.first(where: Self.isKnown)
+        ([song.genre] + (song.genres ?? [])).compactMap { $0 }.first(where: \.isKnownTag)
         ?? genres.genre(of: song)
     // A downloaded playlist shown as an album has no album, artist or genre.
     case .album(let shown) where !shown.isPlaylist:
