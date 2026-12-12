@@ -73,6 +73,143 @@ final class DownloadSessionTests: XCTestCase {
     XCTAssertNil(DownloadRetry.delay(afterAttempts: 3))
   }
 
+  /// The jobs of an album "al" for `ids`, as a Download queues them.
+  private func jobs(_ ids: [String], collection: String = "al") -> [DownloadJob] {
+    DownloadJob.jobs(
+      for: Album(id: collection, name: "Album", songs: ids.map { song($0, mediaFileId: $0) }),
+      isPlaylist: false, kbps: 192, downloaded: [])
+  }
+
+  /// Offline a screen lists only the songs on the device, so a failed song
+  /// it does not list goes again; the server's whole list, or the song
+  /// arriving another way, ends its job.
+  func testAFailedSongTheServerDroppedGoesOnlyFromAWholeList() {
+    var queued = jobs(["a", "gone"])
+    queued[1].failed = true
+    func merged(complete: Bool, downloaded: Set<String> = []) -> [String] {
+      DownloadSession.merged(
+        jobs: queued, wanted: jobs(["a"]), collectionId: "al", complete: complete,
+        downloaded: downloaded
+      ).map(\.id)
+    }
+    XCTAssertEqual(merged(complete: false), ["al:a", "al:gone"])
+    XCTAssertEqual(merged(complete: true), ["al:a"])
+    XCTAssertEqual(merged(complete: false, downloaded: ["gone"]), ["al:a"])
+  }
+
+  /// A Download starts every job of its collection over: no retry wait, a
+  /// failed one with its retries back, at the bitrate of now when it is
+  /// listed. A song still going keeps its job, and other collections theirs.
+  func testATapResetsFailedJobsAndRetryWaits() {
+    let later = Date(timeIntervalSinceReferenceDate: 900_000_000)
+    var queued = jobs(["a", "b", "c"]) + jobs(["x"], collection: "other")
+    queued[0].attempts = 2
+    queued[0].retryAt = later
+    queued[1].failed = true
+    queued[1].attempts = 3
+    queued[2].failed = true
+    queued[3].failed = true
+    queued[3].retryAt = later
+
+    var wanted = DownloadJob.jobs(
+      for: Album(id: "al", name: "Album", songs: ["a", "b"].map { song($0, mediaFileId: $0) }),
+      isPlaylist: false, kbps: 320, downloaded: [])
+    let merged = DownloadSession.merged(
+      jobs: queued, wanted: wanted, collectionId: "al", complete: false, downloaded: [])
+
+    // The waiting song keeps its job and its count, the failed one listed
+    // is queued anew behind the unlisted one, which starts over as it was.
+    wanted[0] = queued[0]
+    wanted[0].retryAt = nil
+    var unlisted = queued[2]
+    unlisted.failed = false
+    XCTAssertEqual(merged, [wanted[0], unlisted, queued[3], wanted[1]])
+    XCTAssertEqual(merged.map(\.kbps), [192, 192, 192, 320])
+  }
+
+  /// A playlist's update drops the jobs of the songs that left it, and no
+  /// other collection's.
+  func testCancelKeepsTheSongsStillListed() {
+    let queued = jobs(["a", "b", "c"]) + jobs(["a"], collection: "other")
+    XCTAssertEqual(
+      DownloadSession.cancelled(of: queued, collectionId: "al", keeping: ["b"]),
+      ["al:a", "al:c"])
+    XCTAssertEqual(
+      DownloadSession.cancelled(of: queued, collectionId: "al", keeping: []),
+      ["al:a", "al:b", "al:c"])
+    XCTAssertEqual(
+      DownloadSession.cancelled(of: queued, collectionId: "al", keeping: ["a", "b", "c"]), [])
+  }
+
+  func testReconcileAdoptsRunningCancelsOrphansAndLeavesFinishedOnes() {
+    let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+    var queued = jobs(["run", "done", "late", "wait", "due", "lost", "failed", "mine"])
+    queued[3].retryAt = now.addingTimeInterval(60)
+    queued[4].retryAt = now.addingTimeInterval(-1)
+    queued[6].failed = true
+    func task(_ id: String?, _ identifier: Int, completed: Bool = false, held: Bool = false)
+      -> DownloadSession.RunningTask
+    {
+      DownloadSession.RunningTask(
+        jobId: id.map { "al:\($0)" }, identifier: identifier, isCompleted: completed,
+        isHeld: held)
+    }
+    let running = [
+      task("run", 1),
+      // A second task for a job that just got one.
+      task("run", 2),
+      // Finished since the snapshot, its delivery still queued.
+      task("done", 3, completed: true),
+      // Finished and delivered, with a failure that left its job.
+      task("late", 4, completed: true),
+      // No job any more, and none ever.
+      task("removed", 5),
+      task(nil, 6),
+      // Beside the task this process holds for the job.
+      task("mine", 7),
+      task("mine", 8, held: true),
+    ]
+    let plan = DownloadSession.plan(
+      jobs: queued, running: running, held: ["al:mine"], delivered: [4], now: now)
+
+    XCTAssertEqual(plan.adopt, [0, 7])
+    XCTAssertEqual(plan.cancel, [1, 4, 5, 6])
+    // The finished one waits for its delivery; the failed one stays failed.
+    XCTAssertEqual(plan.retry, ["al:wait": now.addingTimeInterval(60)])
+    XCTAssertEqual(plan.resubmit, ["al:late", "al:due", "al:lost"])
+  }
+
+  /// A dead zone never uses up the retries: a task that broke right after
+  /// its submit waits, one that ran a while goes again at once.
+  func testAConnectionBreakRightAfterSubmitWaitsUncounted() {
+    let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+    func step(startedAgo seconds: TimeInterval?, attempts: Int = 0) -> DownloadRetry.Step {
+      DownloadRetry.step(
+        after: .connection, attempts: attempts,
+        startedAt: seconds.map { now.addingTimeInterval(-$0) }, now: now)
+    }
+    XCTAssertEqual(step(startedAgo: 2), .retry(at: now.addingTimeInterval(30)))
+    XCTAssertEqual(step(startedAgo: 29), .retry(at: now.addingTimeInterval(30)))
+    XCTAssertEqual(step(startedAgo: 30), .submitNow)
+    XCTAssertEqual(step(startedAgo: 600), .submitNow)
+    XCTAssertEqual(step(startedAgo: nil), .submitNow)
+    // Whatever was spent on failures that count.
+    XCTAssertEqual(step(startedAgo: 2, attempts: 3), .retry(at: now.addingTimeInterval(30)))
+  }
+
+  func testCountedFailuresEndFailedAfterTheLastDelay() {
+    let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+    func step(_ failure: DownloadFailure, attempts: Int) -> DownloadRetry.Step {
+      DownloadRetry.step(after: failure, attempts: attempts, startedAt: now, now: now)
+    }
+    XCTAssertEqual(step(.counted, attempts: 0), .retry(at: now.addingTimeInterval(30)))
+    XCTAssertEqual(step(.counted, attempts: 1), .retry(at: now.addingTimeInterval(120)))
+    XCTAssertEqual(step(.counted, attempts: 2), .retry(at: now.addingTimeInterval(300)))
+    XCTAssertEqual(step(.counted, attempts: 3), .failed)
+    // The server refused the credentials: no retry can help.
+    XCTAssertEqual(step(.final, attempts: 0), .failed)
+  }
+
   func testJobStoreRoundTrip() throws {
     let store = JSONFile<[DownloadJob]>.jobs(
       at: try makeTemporaryFolder().appendingPathComponent("jobs.json"), label: "download jobs")

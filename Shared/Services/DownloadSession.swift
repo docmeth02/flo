@@ -258,24 +258,13 @@ final class DownloadSession: NSObject, ObservableObject {
       for: collection, isPlaylist: collection.isPlaylist,
       kbps: Int(UserDefaultsManager.downloadBitRate) ?? 0, downloaded: downloaded)
     let continuing = isDownloading(collectionId: collection.id)
-    let wantedIds = Set(wanted.map(\.id))
 
-    jobs.removeAll {
-      $0.collectionId == collection.id && $0.failed
-        && (complete || wantedIds.contains($0.id) || downloaded.contains($0.mediaFileId))
-    }
-    jobs += wanted.filter { job in !jobs.contains { $0.id == job.id } }
-    // A tap does not wait out a retry, and a failed song left unlisted goes
-    // again.
-    for index in jobs.indices where jobs[index].collectionId == collection.id {
-      retries.removeValue(forKey: jobs[index].id)?.cancel()
-      jobs[index].retryAt = nil
-      if jobs[index].failed {
-        jobs[index].failed = false
-        jobs[index].attempts = 0
-      }
-    }
+    jobs = Self.merged(
+      jobs: jobs, wanted: wanted, collectionId: collection.id, complete: complete,
+      downloaded: downloaded)
     let queued = jobs.filter { $0.collectionId == collection.id }.map(\.id)
+    // A tap does not wait out a retry.
+    for id in queued { retries.removeValue(forKey: id)?.cancel() }
     batches[collection.id] = (continuing ? batches[collection.id] ?? [] : []).union(queued)
     store.save(jobs)
 
@@ -283,12 +272,38 @@ final class DownloadSession: NSObject, ObservableObject {
     for job in jobs where job.collectionId == collection.id { submit(job) }
   }
 
+  /// The jobs after a Download of the collection whose songs still missing
+  /// are `wanted`: a failed job goes when the list is `complete`, when it is
+  /// wanted again, at the bitrate of now, or when its song arrived meanwhile
+  /// (`downloaded`, media ids); the wanted ones not queued yet join; and
+  /// every job of the collection starts over without its retry wait, a
+  /// failed one left unlisted included.
+  static func merged(
+    jobs: [DownloadJob], wanted: [DownloadJob], collectionId: String, complete: Bool,
+    downloaded: Set<String>
+  ) -> [DownloadJob] {
+    let wantedIds = Set(wanted.map(\.id))
+    var jobs = jobs
+    jobs.removeAll {
+      $0.collectionId == collectionId && $0.failed
+        && (complete || wantedIds.contains($0.id) || downloaded.contains($0.mediaFileId))
+    }
+    jobs += wanted.filter { job in !jobs.contains { $0.id == job.id } }
+    for index in jobs.indices where jobs[index].collectionId == collectionId {
+      jobs[index].retryAt = nil
+      if jobs[index].failed {
+        jobs[index].failed = false
+        jobs[index].attempts = 0
+      }
+    }
+    return jobs
+  }
+
   /// Drops the collection's jobs, but for the songs in `keeping` (media
   /// ids); a file arriving for a dropped one is discarded. A playlist's
   /// update keeps the songs it still lists, so one that left never arrives.
   func cancel(collectionId: String, keeping: Set<String> = []) {
-    let ids = jobs.filter { $0.collectionId == collectionId && !keeping.contains($0.mediaFileId) }
-      .map(\.id)
+    let ids = Self.cancelled(of: jobs, collectionId: collectionId, keeping: keeping)
     guard !ids.isEmpty else { return }
     for id in ids {
       tasks.removeValue(forKey: id)?.cancel()
@@ -298,6 +313,15 @@ final class DownloadSession: NSObject, ObservableObject {
     batches[collectionId]?.subtract(ids)
     if batches[collectionId]?.isEmpty == true { batches[collectionId] = nil }
     store.save(jobs)
+  }
+
+  /// The ids of the collection's jobs a cancel drops: all but those of the
+  /// songs in `keeping` (media ids).
+  static func cancelled(
+    of jobs: [DownloadJob], collectionId: String, keeping: Set<String>
+  ) -> [String] {
+    jobs.filter { $0.collectionId == collectionId && !keeping.contains($0.mediaFileId) }
+      .map(\.id)
   }
 
   /// A task keeps the network rule it was created with, so every unfinished
@@ -377,32 +401,86 @@ final class DownloadSession: NSObject, ObservableObject {
   }
 
   private func reconcile(_ running: [URLSessionTask]) {
-    // A task that finished since the snapshot is left to its delegate calls,
-    // which have run or are queued behind this: adopting it would block the
-    // job's retry, and a new task would make its file look stale.
-    var finishing = Set<String>()
-    for task in running {
-      guard let id = task.taskDescription, jobs.contains(where: { $0.id == id }),
-        tasks[id] == nil || tasks[id] === task
-      else {
-        task.cancel()
-        continue
-      }
-      if task.state == .completed {
-        if !delivered.contains(task.taskIdentifier) { finishing.insert(id) }
-      } else {
-        tasks[id] = task
-      }
+    let plan = Self.plan(
+      jobs: jobs,
+      running: running.map { task in
+        RunningTask(
+          jobId: task.taskDescription, identifier: task.taskIdentifier,
+          isCompleted: task.state == .completed,
+          isHeld: task.taskDescription.flatMap { tasks[$0] } === task)
+      },
+      held: Set(tasks.keys), delivered: delivered, now: Date())
+    for index in plan.cancel { running[index].cancel() }
+    for index in plan.adopt {
+      if let id = running[index].taskDescription { tasks[id] = running[index] }
     }
     hasReconciled = true
     delivered = []
-    for job in jobs where tasks[job.id] == nil && !job.failed && !finishing.contains(job.id) {
-      if let retryAt = job.retryAt, retryAt > Date() {
+    for job in jobs {
+      if let retryAt = plan.retry[job.id] {
         scheduleRetry(job.id, at: retryAt)
-      } else if !saveMovedFile(of: job) {
+      } else if plan.resubmit.contains(job.id), !saveMovedFile(of: job) {
         submit(job)
       }
     }
+  }
+
+  /// A task of the session as a reconcile finds it.
+  struct RunningTask: Equatable {
+    /// Its job's id, which a task carries as its description.
+    let jobId: String?
+    let identifier: Int
+    let isCompleted: Bool
+    /// The very task this process holds for its job.
+    let isHeld: Bool
+  }
+
+  /// What a reconcile does: the running tasks it adopts and cancels
+  /// (positions in `running`), and for the jobs left without a task whether
+  /// they wait for their retry or go again.
+  struct Plan: Equatable {
+    var adopt: [Int] = []
+    var cancel: [Int] = []
+    var retry: [String: Date] = [:]
+    var resubmit: Set<String> = []
+  }
+
+  /// Matches `jobs` with the session's `running` tasks. `held` are the jobs
+  /// this process holds a task for, `delivered` the identifiers of the tasks
+  /// whose delegate calls have run. A task without a job, or beside the one
+  /// held for its job, is cancelled. A task that finished since the snapshot
+  /// is left to its delegate calls, which have run or are queued behind the
+  /// reconcile: adopting it would block the job's retry, and a new task
+  /// would make its file look stale.
+  static func plan(
+    jobs: [DownloadJob], running: [RunningTask], held: Set<String>, delivered: Set<Int>,
+    now: Date
+  ) -> Plan {
+    var plan = Plan()
+    var held = held
+    var finishing = Set<String>()
+    for (index, task) in running.enumerated() {
+      guard let id = task.jobId, jobs.contains(where: { $0.id == id }),
+        !held.contains(id) || task.isHeld
+      else {
+        plan.cancel.append(index)
+        continue
+      }
+      if task.isCompleted {
+        if !delivered.contains(task.identifier) { finishing.insert(id) }
+      } else {
+        plan.adopt.append(index)
+        held.insert(id)
+      }
+    }
+    for job in jobs where !held.contains(job.id) && !job.failed && !finishing.contains(job.id) {
+      if let retryAt = job.retryAt, retryAt > now {
+        plan.retry[job.id] = retryAt
+      } else {
+        plan.resubmit.insert(job.id)
+      }
+    }
+    return plan
   }
 
   /// A crash between moving a file into place and dropping its job leaves the
@@ -439,34 +517,28 @@ final class DownloadSession: NSObject, ObservableObject {
   }
 
   private func fail(_ job: DownloadJob, _ failure: DownloadFailure) {
-    switch failure {
-    case .connection:
-      // The session waits for a network itself, so a task submitted a while
-      // ago goes again at once; one that failed right away waits, or an
-      // unreachable host would be asked in a loop.
-      let sinceSubmit = job.startedAt.map { Date().timeIntervalSince($0) } ?? .infinity
-      if sinceSubmit < DownloadRetry.connectionWait {
-        let retryAt = Date().addingTimeInterval(DownloadRetry.connectionWait)
-        update(job.id) { $0.retryAt = retryAt }
-        scheduleRetry(job.id, at: retryAt)
-      } else {
-        submit(job)
-      }
-    case .counted:
-      guard let delay = DownloadRetry.delay(afterAttempts: job.attempts) else {
-        return markFailed(job, reason: "retries used up")
-      }
-      let retryAt = Date().addingTimeInterval(delay)
+    let now = Date()
+    let step = DownloadRetry.step(
+      after: failure, attempts: job.attempts, startedAt: job.startedAt, now: now)
+    switch step {
+    case .submitNow:
+      submit(job)
+    case .retry(let retryAt):
+      // Only a failure that counts spends a retry and is noted.
+      let counts = failure == .counted
       update(job.id) {
-        $0.attempts += 1
+        if counts { $0.attempts += 1 }
         $0.retryAt = retryAt
       }
-      RequestLog.shared.note(
-        "download retry \(job.song.title) in \(Int(delay)) s, "
-          + "\(job.attempts + 1) of \(DownloadRetry.delays.count)")
+      if counts {
+        let seconds = Int(retryAt.timeIntervalSince(now).rounded())
+        RequestLog.shared.note(
+          "download retry \(job.song.title) in \(seconds) s, "
+            + "\(job.attempts + 1) of \(DownloadRetry.delays.count)")
+      }
       scheduleRetry(job.id, at: retryAt)
-    case .final:
-      markFailed(job, reason: "refused")
+    case .failed:
+      markFailed(job, reason: failure == .final ? "refused" : "retries used up")
     }
   }
 

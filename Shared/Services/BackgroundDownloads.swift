@@ -80,6 +80,35 @@ enum DownloadRetry {
   static func delay(afterAttempts attempts: Int) -> TimeInterval? {
     delays.indices.contains(attempts) ? delays[attempts] : nil
   }
+
+  /// How a failed download of the device goes on.
+  enum Step: Equatable {
+    case submitNow
+    case retry(at: Date)
+    /// The retries are used up or cannot help.
+    case failed
+  }
+
+  /// The step after `failure` for a job that spent `attempts` counted
+  /// retries and whose task started at `startedAt`. A broken connection
+  /// never counts: the session waits for a network itself, so a task
+  /// submitted a while ago goes again at once; one that failed right away
+  /// waits, or an unreachable host would be asked in a loop.
+  static func step(
+    after failure: DownloadFailure, attempts: Int, startedAt: Date?, now: Date
+  ) -> Step {
+    switch failure {
+    case .connection:
+      let sinceSubmit = startedAt.map { now.timeIntervalSince($0) } ?? .infinity
+      return sinceSubmit < connectionWait
+        ? .retry(at: now.addingTimeInterval(connectionWait)) : .submitNow
+    case .counted:
+      guard let delay = delay(afterAttempts: attempts) else { return .failed }
+      return .retry(at: now.addingTimeInterval(delay))
+    case .final:
+      return .failed
+    }
+  }
 }
 
 extension JSONFile {
