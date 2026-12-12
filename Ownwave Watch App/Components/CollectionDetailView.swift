@@ -268,8 +268,8 @@ private struct TrackRows: View, Equatable {
   }
 
   var body: some View {
-    let discs = groupsDiscs ? Song.discs(of: songs) : []
-    if discs.count > 1 {
+    let discs = groupsDiscs ? Song.headedDiscs(of: songs) : []
+    if !discs.isEmpty {
       VStack(alignment: .leading, spacing: 6) {
         ForEach(discs, id: \.self) { disc in
           CapsLabel("Disc \(disc.number)")

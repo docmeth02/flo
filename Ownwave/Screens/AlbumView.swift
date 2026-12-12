@@ -144,10 +144,10 @@ struct AlbumView: View {
   /// or not on the device and the server out of reach.
   @ViewBuilder private var tracks: some View {
     if !loader.songs.isEmpty {
-      let discs = Song.discs(of: loader.songs)
-      if discs.count > 1 {
+      let discs = album.isPlaylist ? [] : Song.headedDiscs(of: loader.songs)
+      if !discs.isEmpty {
         VStack(alignment: .leading, spacing: 18) {
-          ForEach(discs, id: \.number) { disc in
+          ForEach(discs, id: \.self) { disc in
             VStack(alignment: .leading, spacing: 8) {
               Text("Disc \(disc.number)")
                 .capsLabel()

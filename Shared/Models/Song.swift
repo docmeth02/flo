@@ -234,8 +234,7 @@ extension Song {
   /// The discs of an album's `songs`, which are in `albumOrder`, each with
   /// the range of its songs there, so a row still plays from its place in
   /// the whole list. A song without a disc number counts to the first
-  /// disc. An album that names one disc or none is one disc: headings are
-  /// for more than one.
+  /// disc. An album that names one disc or none is one disc.
   static func discs(of songs: [Song]) -> [Disc] {
     var discs: [Disc] = []
     for (index, song) in songs.enumerated() {
@@ -247,6 +246,14 @@ extension Song {
       }
     }
     return discs
+  }
+
+  /// The discs to put a heading over: an album's when it has more than
+  /// one. Not for a playlist shown as an album, whose songs are in its own
+  /// order and carry their albums' disc numbers.
+  static func headedDiscs(of songs: [Song]) -> [Disc] {
+    let discs = discs(of: songs)
+    return discs.count > 1 ? discs : []
   }
 
   /// Whether the song is by this artist: by id, or by the same artist as

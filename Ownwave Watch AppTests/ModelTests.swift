@@ -140,6 +140,13 @@ final class ModelTests: XCTestCase {
       discs(0, 2, 2), [Song.Disc(number: 1, songs: 0..<1), Song.Disc(number: 2, songs: 1..<3)])
     XCTAssertEqual(
       discs(3, 1, 3), [Song.Disc(number: 1, songs: 0..<1), Song.Disc(number: 3, songs: 1..<3)])
+
+    // Headings are for more than one disc.
+    func headed(_ numbers: Int...) -> Int {
+      Song.headedDiscs(of: numbers.map { Song.fixture("\($0)", disc: $0) }).count
+    }
+    XCTAssertEqual(headed(1, 1), 0)
+    XCTAssertEqual(headed(1, 2), 2)
   }
 
   /// A playlist keeps the server's order, a song it holds twice and its
