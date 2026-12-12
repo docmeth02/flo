@@ -44,7 +44,7 @@ extension PlayerViewModel {
       Self.qualifies(listened: secondsListened, duration: totalDuration)
     else { return }
     hasQualified = true
-    UserDefaultsManager.nowPlayingQualified = true
+    environment.defaults.nowPlayingQualified = true
     debugLog(
       "qualified after \(String(format: "%.1f", secondsListened))s of "
         + "\(String(format: "%.0f", totalDuration))s")
@@ -84,7 +84,7 @@ extension PlayerViewModel {
   /// and not waiting for its activation falls silent until the mix is in
   /// place. One still loading or activating goes on, and the mix replaces it.
   func autoPlayOrStop(silencing: Bool = false) {
-    guard UserDefaultsManager.keepPlaying, let lastPlayed = nowPlaying else {
+    guard environment.keepPlaying(), let lastPlayed = nowPlaying else {
       self.stop()
       return
     }
@@ -154,7 +154,7 @@ extension PlayerViewModel {
           }
           return
         }
-        guard self.queue.compactMap({ $0.id }) == queueIdList, UserDefaultsManager.keepPlaying
+        guard self.queue.compactMap({ $0.id }) == queueIdList, self.environment.keepPlaying()
         else {
           // Songs queued while the mix was built play instead of it; with
           // none and Keep Playing turned off meanwhile, playback ends.
@@ -174,7 +174,7 @@ extension PlayerViewModel {
 
         let autoPlay = SongCollection.keepPlaying(songs)
         // A mix that could not be stored ends playback like an empty one.
-        let queue = PlaybackService.shared.addToQueue(item: autoPlay)
+        let queue = self.environment.queueStore().addToQueue(item: autoPlay)
         guard !queue.isEmpty else {
           self.stop()
           return

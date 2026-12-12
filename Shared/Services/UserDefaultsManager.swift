@@ -30,54 +30,6 @@ enum UserDefaultsManager {
     return url
   }
 
-  static var queueActiveIdx: Int {
-    get {
-      return UserDefaults.standard.integer(forKey: UserDefaultsKeys.queueActiveIdx)
-    }
-    set {
-      UserDefaults.standard.set(newValue, forKey: UserDefaultsKeys.queueActiveIdx)
-    }
-  }
-
-  static var nowPlayingProgress: Double {
-    get {
-      return UserDefaults.standard.double(forKey: UserDefaultsKeys.nowPlayingProgress)
-    }
-    set {
-      UserDefaults.standard.set(newValue, forKey: UserDefaultsKeys.nowPlayingProgress)
-    }
-  }
-
-  /// Listening time of the current song so far, kept across a relaunch.
-  static var nowPlayingListened: Double {
-    get {
-      return UserDefaults.standard.double(forKey: UserDefaultsKeys.nowPlayingListened)
-    }
-    set {
-      UserDefaults.standard.set(newValue, forKey: UserDefaultsKeys.nowPlayingListened)
-    }
-  }
-
-  /// Whether the current song already counted as a play.
-  static var nowPlayingQualified: Bool {
-    get {
-      return UserDefaults.standard.bool(forKey: UserDefaultsKeys.nowPlayingQualified)
-    }
-    set {
-      UserDefaults.standard.set(newValue, forKey: UserDefaultsKeys.nowPlayingQualified)
-    }
-  }
-
-  static var playbackMode: String {
-    get {
-      return UserDefaults.standard.string(forKey: UserDefaultsKeys.playbackMode)
-        ?? PlaybackMode.defaultPlayback
-    }
-    set {
-      UserDefaults.standard.set(newValue, forKey: UserDefaultsKeys.playbackMode)
-    }
-  }
-
   static var maxBitRate: String {
     get {
       TranscodingSettings.offeredBitRate(

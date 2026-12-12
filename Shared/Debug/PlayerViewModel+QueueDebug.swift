@@ -52,11 +52,11 @@
     private func logQueue(_ label: String) {
       debugLog(
         "queue \(label): shuffling=\(isShuffling) current=\(activeQueueIdx) "
-          + "storedIdx=\(UserDefaultsManager.queueActiveIdx)")
+          + "storedIdx=\(environment.defaults.queueActiveIdx)")
       for (index, item) in queue.enumerated() {
         debugLog("  play \(index) \(item.songName ?? "?")")
       }
-      for item in PlaybackService.shared.getQueue() {
+      for item in environment.queueStore().getQueue() {
         debugLog("  stored \(item.position) \(item.songName ?? "?")")
       }
     }

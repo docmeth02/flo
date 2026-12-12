@@ -162,6 +162,7 @@
 		58034E0ED29E21DFD56A8E55 /* ScrobbleAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4F870CD2CEFCC5B00312F8A /* ScrobbleAPI.swift */; };
 		59DCE38BFFD4CF0982FE4AEE /* MenuTarget.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6F09C76B3A34989432889B8 /* MenuTarget.swift */; };
 		5A6FBD57C4ECDA2296B278AE /* LibraryAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4875DFF2C149D9000D9BAEB /* LibraryAPI.swift */; };
+		5A804A879300D2F6DAB8A6E7 /* PlayerViewModel+Environment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9821027B2D5EE30E24BC13D6 /* PlayerViewModel+Environment.swift */; };
 		5ACBA34308664067A08DC3ED /* AppPlatform.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26163837D2FCC0CB8BFD57A8 /* AppPlatform.swift */; };
 		5B36C5A514B55EDA0931E21D /* flo.xcdatamodeld in Sources */ = {isa = PBXBuildFile; fileRef = C4D7F84B2C7F2AE900165EFD /* flo.xcdatamodeld */; };
 		5BEEDEFDE17B13E9CEF45AE3 /* PlaylistEditingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD72F61536AA7E9853B0DEDB /* PlaylistEditingTests.swift */; };
@@ -330,6 +331,7 @@
 		A69D40EDF8452B7DDEE55E3B /* DuplicateQuestion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6ABA4072E69DADECAD6D8AFA /* DuplicateQuestion.swift */; };
 		A73E40E9122A6B97F40FB45B /* ArtistIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3183470828F81D158DB4A77D /* ArtistIdentity.swift */; };
 		A8DA6792F1A3A8D91FF95186 /* InterTight[wght].ttf in Resources */ = {isa = PBXBuildFile; fileRef = 4C110834529E8338DBD7F2A8 /* InterTight[wght].ttf */; };
+		A8F68AECA07D2E8CF8E18DD2 /* PlayerViewModel+Environment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9821027B2D5EE30E24BC13D6 /* PlayerViewModel+Environment.swift */; };
 		A8F90CF51441C8DACA317D70 /* PlaylistSync+Debug.swift in Sources */ = {isa = PBXBuildFile; fileRef = C89E9ED69E080C2AA04F7D35 /* PlaylistSync+Debug.swift */; };
 		A9432F8977E299F38376B8AE /* PlayerViewModel+Adoption.swift in Sources */ = {isa = PBXBuildFile; fileRef = 993C1FC3494ECBC62B348C05 /* PlayerViewModel+Adoption.swift */; };
 		A9C14ED7ECD3D683B9523FF4 /* PlaylistSync+Debug.swift in Sources */ = {isa = PBXBuildFile; fileRef = C89E9ED69E080C2AA04F7D35 /* PlaylistSync+Debug.swift */; };
@@ -379,6 +381,7 @@
 		C1499DB3A1C0C3702A52E08A /* EnvironmentAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3ABDCD6F3B2A2AFE1811019F /* EnvironmentAction.swift */; };
 		C16F9A59D5688AE2D5A7AB8F /* AppLaunch.swift in Sources */ = {isa = PBXBuildFile; fileRef = B02F81DA77E17C53E948170B /* AppLaunch.swift */; };
 		C172A459F79D58310EF3CEFE /* Palette.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0F22C3ED6FCC61583D5185D /* Palette.swift */; };
+		C1F7A95ACFA565D5CF272E0E /* PlayerViewModel+Environment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9821027B2D5EE30E24BC13D6 /* PlayerViewModel+Environment.swift */; };
 		C2235AEB45F10BC0E44F2CB7 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFB35A7F59E1A97C0988F15B /* Theme.swift */; };
 		C3B5961929B42666CBDC9103 /* DownloadSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D7A0E5B9C14F2A86B01C2D0 /* DownloadSession.swift */; };
 		C49F698F7C861FE281739025 /* ScrobbleReceipts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29E53048E3A319C3B7EA7D87 /* ScrobbleReceipts.swift */; };
@@ -684,6 +687,7 @@
 		9587C95A4A56BBCF8534381A /* MixReason.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MixReason.swift; sourceTree = "<group>"; };
 		962CC9FEC81B29C1608ADC91 /* QueueEditingTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QueueEditingTests.swift; sourceTree = "<group>"; };
 		97F67EE8533EDB8DCA4A36A2 /* Thumbnail.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Thumbnail.swift; sourceTree = "<group>"; };
+		9821027B2D5EE30E24BC13D6 /* PlayerViewModel+Environment.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "PlayerViewModel+Environment.swift"; sourceTree = "<group>"; };
 		98AFFF79C9650BA2DF5E31FC /* ScrobbleAPI+Debug.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "ScrobbleAPI+Debug.swift"; sourceTree = "<group>"; };
 		993C1FC3494ECBC62B348C05 /* PlayerViewModel+Adoption.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "PlayerViewModel+Adoption.swift"; sourceTree = "<group>"; };
 		9A72287ACF3C11B43C138CED /* Ownwave Watch App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Ownwave Watch App.app"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -1068,6 +1072,7 @@
 				2554DC27ECB5A5E01810A5FA /* ListState.swift */,
 				951258695A5362874DA5727B /* CollectionSongs.swift */,
 				993C1FC3494ECBC62B348C05 /* PlayerViewModel+Adoption.swift */,
+				9821027B2D5EE30E24BC13D6 /* PlayerViewModel+Environment.swift */,
 			);
 			name = ViewModels;
 			path = ViewModels;
@@ -1746,6 +1751,7 @@
 				6EDE0FE4836AE78F46F863F1 /* SessionEvents.swift in Sources */,
 				2CD382C7D99B67332A5B2062 /* SessionTests.swift in Sources */,
 				AE86211292DA33EA407BA436 /* PlayerStateTests.swift in Sources */,
+				A8F68AECA07D2E8CF8E18DD2 /* PlayerViewModel+Environment.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1887,6 +1893,7 @@
 				86890C70D3A0CE7353E2AA47 /* PlaylistSync+Debug.swift in Sources */,
 				48D13E7AF4745354FC7F01CA /* Loudness.swift in Sources */,
 				47243FA22BD51232640EE0D6 /* SessionEvents.swift in Sources */,
+				5A804A879300D2F6DAB8A6E7 /* PlayerViewModel+Environment.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2064,6 +2071,7 @@
 				EE9E2719E7E944F499FC09F8 /* AlbumTracks.swift in Sources */,
 				78A1ACCE926F047A2E753BAF /* Loudness.swift in Sources */,
 				89A069AE63FC40783359F64B /* SessionEvents.swift in Sources */,
+				C1F7A95ACFA565D5CF272E0E /* PlayerViewModel+Environment.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

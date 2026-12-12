@@ -142,7 +142,7 @@ extension PlayerViewModel {
   @discardableResult
   func undoRemove(_ entry: RemovedQueueEntry) -> Bool {
     guard isEditable else { return false }
-    let entity = PlaybackService.shared.makeEntry(
+    let entity = environment.queueStore().makeEntry(
       song: entry.song, context: entry.context, isFromPlaylist: entry.isFromPlaylist)
     return editQueue { $0.reinsert(entity, at: entry.index, storedIndex: entry.storedIndex) }
   }
@@ -189,7 +189,7 @@ extension PlayerViewModel {
       return playItem(item: item)
     }
     let entries = songs.map {
-      PlaybackService.shared.makeEntry(song: $0, context: context, isFromPlaylist: isFromPlaylist)
+      environment.queueStore().makeEntry(song: $0, context: context, isFromPlaylist: isFromPlaylist)
     }
     return editQueue { edit(&$0, entries) } && playOnIfEnded()
   }
@@ -202,7 +202,7 @@ extension PlayerViewModel {
       played: queue, stored: unshuffledQueue, currentIndex: activeQueueIdx,
       isShuffling: isShuffling)
     edit(&orders)
-    guard PlaybackService.shared.store(order: orders.toStore) else { return false }
+    guard environment.queueStore().store(order: orders.toStore) else { return false }
 
     unshuffledQueue = orders.stored
     queue = orders.played

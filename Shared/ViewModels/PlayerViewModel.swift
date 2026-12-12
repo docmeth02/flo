@@ -228,7 +228,10 @@ class PlayerViewModel: ObservableObject {
   /// them; what plays next under repeat is `upcomingQueueIndices`.
   var upNext: ArraySlice<QueueEntity> { queue.dropFirst(activeQueueIdx + 1) }
 
-  init() {
+  let environment: Environment
+
+  init(environment: Environment = .live) {
+    self.environment = environment
     self.player = AVPlayer()
     // Property observers do not run for assignments in init.
     observeBuffering()
@@ -287,7 +290,7 @@ class PlayerViewModel: ObservableObject {
   private func restoreQueue() {
     let storedRows: [QueueEntity]?
     do {
-      storedRows = try PlaybackService.shared.fetchQueue()
+      storedRows = try environment.queueStore().fetchQueue()
     } catch {
       RequestLog.shared.note("queue not read: \(error.localizedDescription)")
       storedRows = nil
@@ -298,9 +301,9 @@ class PlayerViewModel: ObservableObject {
     // its song. The queue is kept and restored at its last song, from the
     // start.
     let queueActiveIdx = Self.storedIndex(
-      UserDefaultsManager.queueActiveIdx, rows: lastPlayData.count)
-    if queueActiveIdx != UserDefaultsManager.queueActiveIdx {
-      UserDefaultsManager.queueActiveIdx = queueActiveIdx
+      environment.defaults.queueActiveIdx, rows: lastPlayData.count)
+    if queueActiveIdx != environment.defaults.queueActiveIdx {
+      environment.defaults.queueActiveIdx = queueActiveIdx
       resetNowPlayingDefaults()
     }
 
@@ -311,14 +314,14 @@ class PlayerViewModel: ObservableObject {
 
     switch Self.storedQueue(
       rows: storedRows?.count, isRadio: isRadioQueue,
-      volatileStore: CoreDataManager.shared.isUsingVolatileStore)
+      volatileStore: environment.isVolatileStore())
     {
     case .restore:
-      self.progress = UserDefaultsManager.nowPlayingProgress
-      self.playbackMode = UserDefaultsManager.playbackMode
+      self.progress = environment.defaults.nowPlayingProgress
+      self.playbackMode = environment.defaults.playbackMode
       // A queue shuffled in the player goes on in the order it was heard in;
       // the stored queue keeps the original order.
-      let order = (UserDefaults.standard.array(forKey: Self.shuffleOrderKey) as? [Int])
+      let order = environment.defaults.shuffleOrder
         .flatMap { $0.sorted() == Array(lastPlayData.indices) ? $0 : nil }
       self.replaceQueue(
         order?.map { lastPlayData[$0] } ?? lastPlayData,
@@ -327,16 +330,16 @@ class PlayerViewModel: ObservableObject {
       self.setNowPlaying(playAudio: false)
       // A song that already counted must not count again after a relaunch,
       // and one that did not yet keeps the listening time it had.
-      self.hasQualified = UserDefaultsManager.nowPlayingQualified
-      self.secondsListened = UserDefaultsManager.nowPlayingListened
+      self.hasQualified = environment.defaults.nowPlayingQualified
+      self.secondsListened = environment.defaults.nowPlayingListened
       debugLog(
         "restored \(self.nowPlaying?.id ?? "") qualified=\(self.hasQualified) "
           + "listened=\(Int(self.secondsListened))s")
     case .clear:
-      UserDefaultsManager.removeObject(key: UserDefaultsKeys.queueActiveIdx)
+      environment.defaults.removeObject(key: UserDefaultsKeys.queueActiveIdx)
       resetNowPlayingDefaults()
-      UserDefaults.standard.removeObject(forKey: Self.shuffleOrderKey)
-      PlaybackService.shared.clearQueue()
+      environment.defaults.shuffleOrder = nil
+      environment.queueStore().clearQueue()
     case .keep:
       break
     }
@@ -409,10 +412,11 @@ class PlayerViewModel: ObservableObject {
 
   /// That song of the queue in the store; throws also when the fetch fails.
   static func storedSongId() throws -> String? {
-    let rows = try PlaybackService.shared.fetchQueue()
+    let environment = Environment.live
+    let rows = try environment.queueStore().fetchQueue()
     return try storedSongId(
-      rows: rows, index: UserDefaultsManager.queueActiveIdx,
-      volatileStore: CoreDataManager.shared.isUsingVolatileStore)
+      rows: rows, index: environment.defaults.queueActiveIdx,
+      volatileStore: environment.isVolatileStore())
   }
 
   /// Stops playback and forgets the queue; its songs belong to the account
@@ -440,8 +444,8 @@ class PlayerViewModel: ObservableObject {
     coverArt = ""
     reloadedFailedTrackId = nil
 
-    PlaybackService.shared.clearQueue()
-    UserDefaultsManager.removeObject(key: UserDefaultsKeys.queueActiveIdx)
+    environment.queueStore().clearQueue()
+    environment.defaults.removeObject(key: UserDefaultsKeys.queueActiveIdx)
     resetNowPlayingDefaults()
     MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     MainActor.assumeIsolated {
@@ -556,7 +560,7 @@ class PlayerViewModel: ObservableObject {
   @discardableResult
   func applyLoudness() -> Double? {
     let gain =
-      UserDefaultsManager.normalizeVolume && !isLiveRadio
+      environment.normalizeVolume() && !isLiveRadio
       ? nowPlayingId.flatMap(Loudness.shared.gain) : nil
     player?.volume = gain.map(Loudness.volume) ?? 1
     return gain
@@ -565,9 +569,9 @@ class PlayerViewModel: ObservableObject {
   /// Forgets where the stored song stood, what was heard of it and whether
   /// it counted, so a launch restores it from its start as not yet heard.
   private func resetNowPlayingDefaults() {
-    UserDefaultsManager.removeObject(key: UserDefaultsKeys.nowPlayingProgress)
-    UserDefaultsManager.nowPlayingQualified = false
-    UserDefaultsManager.nowPlayingListened = 0
+    environment.defaults.removeObject(key: UserDefaultsKeys.nowPlayingProgress)
+    environment.defaults.nowPlayingQualified = false
+    environment.defaults.nowPlayingListened = 0
   }
 
   /// Takes over the listening a song had elsewhere: what was heard there
@@ -576,8 +580,8 @@ class PlayerViewModel: ObservableObject {
   func carryOverListening(qualified: Bool, listened: Double) {
     hasQualified = qualified
     secondsListened = listened
-    UserDefaultsManager.nowPlayingQualified = qualified
-    UserDefaultsManager.nowPlayingListened = listened
+    environment.defaults.nowPlayingQualified = qualified
+    environment.defaults.nowPlayingListened = listened
   }
 
   /// Where the song stands, in seconds of the track: the playhead, or where
@@ -671,8 +675,8 @@ class PlayerViewModel: ObservableObject {
       self.lastPlaybackAt = now
     }
 
-    UserDefaultsManager.nowPlayingProgress = self.progress
-    UserDefaultsManager.nowPlayingListened = self.secondsListened
+    environment.defaults.nowPlayingProgress = self.progress
+    environment.defaults.nowPlayingListened = self.secondsListened
 
     if !self.hasTriggeredCache && currentTime >= 10.0 && !self.isLiveRadio {
       self.hasTriggeredCache = true
@@ -715,7 +719,7 @@ class PlayerViewModel: ObservableObject {
     qualifyIfDue()
     acceptNowPlaying()
     nextSong()
-    UserDefaultsManager.removeObject(key: UserDefaultsKeys.nowPlayingProgress)
+    environment.defaults.removeObject(key: UserDefaultsKeys.nowPlayingProgress)
   }
 
   func play() {
@@ -742,19 +746,19 @@ class PlayerViewModel: ObservableObject {
     MainActor.assumeIsolated { publishSiriTarget() }
     // Mixes keep the song library, and so the gains, fresh; this does for a
     // listener without them, for a restored or handed-over queue as well.
-    if UserDefaultsManager.normalizeVolume, ConnectivityMonitor.shared.canReachServer {
+    if environment.normalizeVolume(), ConnectivityMonitor.shared.canReachServer {
       SmartPlaybackService.shared.refreshStaleSongLibrary()
     }
     RequestLog.shared.note(
       "audio activate \(gen) playing=\(isPlaying) item=\(playerItem != nil)")
-    AppPlatform.activateAudio { [weak self] success, error in
+    environment.activateAudio { [weak self] success, error in
       // The callback may arrive off-main; playGeneration is only read or written
       // on the main queue.
       Task { @MainActor in
         guard let self = self else { return }
         RequestLog.shared.note(
           "audio activated \(gen) success=\(success) current=\(self.playGeneration)"
-            + " outputs=\(Self.routeOutputs)"
+            + " outputs=\(self.routeOutputs)"
             + (error.map { " error=\(($0 as NSError).domain) \(($0 as NSError).code)" } ?? ""))
         guard gen == self.playGeneration else { return }
         defer { self.noteIfStranded(after: "activation") }
@@ -777,7 +781,7 @@ class PlayerViewModel: ObservableObject {
           // waits paused instead of showing as playing. The watch keeps a
           // failed start for the interruption that may still follow.
           if !self.resumeAfterInterruption, self.isPlaying, self.playerItem == nil,
-            !AppPlatform.keepsStartThroughInterruptions || error == nil
+            !self.environment.keepsStartThroughInterruptions || error == nil
           {
             self.pause()
           }
@@ -932,8 +936,8 @@ class PlayerViewModel: ObservableObject {
       // The dropped load will not finish.
       isMediaLoading = false
       pendingStartPosition = target
-      UserDefaultsManager.nowPlayingProgress = progress
-      UserDefaultsManager.nowPlayingListened = self.secondsListened
+      environment.defaults.nowPlayingProgress = progress
+      environment.defaults.nowPlayingListened = self.secondsListened
     } else if playerItem == nil
       || (currentSourceIsTranscoded
         && (target < streamOffset || abs(target - lastObservedTime) > 3))
@@ -967,7 +971,7 @@ class PlayerViewModel: ObservableObject {
 
   func setPlaybackMode(_ mode: String) {
     playbackMode = mode
-    UserDefaultsManager.playbackMode = mode
+    environment.defaults.playbackMode = mode
     precacheUpcoming()
     queueEvents.send(.changed)
   }
@@ -980,7 +984,7 @@ class PlayerViewModel: ObservableObject {
   func playItem<T: Playable>(item: T, startingAt idx: Int = 0) -> Bool {
     guard item.songs.indices.contains(idx) else { return false }
     beginUserStart()
-    let queue = PlaybackService.shared.addToQueue(item: item)
+    let queue = environment.queueStore().addToQueue(item: item)
     guard !queue.isEmpty else { return false }
     userStarts += 1
     self.addToQueue(idx: idx, item: queue)
@@ -1020,7 +1024,7 @@ class PlayerViewModel: ObservableObject {
         isPlaying: isPlaying, hasItem: playerItem != nil, isLoading: isMediaLoading,
         isFailed: isMediaFailed, isWaitingForServer: connectionWait != nil,
         isContinuing: isAutoContinuing, start: pendingStart, isSettling: settleWork != nil,
-        isHandedOff: isHandedOff)
+        isHandedOff: isHandedOff, platformKeeps: environment.keepsStartThroughInterruptions)
     else { return }
     RequestLog.shared.trace("player stranded after \(event): \(nowPlayingId ?? "no song")")
   }
@@ -1038,7 +1042,7 @@ class PlayerViewModel: ObservableObject {
   static func isStranded(
     isPlaying: Bool, hasItem: Bool, isLoading: Bool, isFailed: Bool, isWaitingForServer: Bool,
     isContinuing: Bool, start: PendingStart?, isSettling: Bool, isHandedOff: Bool,
-    platformKeeps: Bool = AppPlatform.keepsStartThroughInterruptions
+    platformKeeps: Bool
   ) -> Bool {
     let isStarting = isSettling || start?.isActivating == true || (platformKeeps && start != nil)
     return isPlaying && !hasItem && !isLoading && !isFailed && !isWaitingForServer
@@ -1172,17 +1176,16 @@ class PlayerViewModel: ObservableObject {
     queueEvents.send(.changed)
   }
 
-  private static let shuffleOrderKey = "queueShuffleOrder"
-
   /// Saves the shuffled order as positions in the persisted queue, which
   /// stays in the original order.
   func persistShuffleOrder() {
     guard isShuffling else {
-      UserDefaults.standard.removeObject(forKey: Self.shuffleOrderKey)
+      environment.defaults.shuffleOrder = nil
       return
     }
-    let order = queue.compactMap { item in unshuffledQueue.firstIndex { $0 === item } }
-    UserDefaults.standard.set(order, forKey: Self.shuffleOrderKey)
+    environment.defaults.shuffleOrder = queue.compactMap { item in
+      unshuffledQueue.firstIndex { $0 === item }
+    }
   }
 
   /// Saves the current song's position in the persisted queue order, which is
@@ -1196,7 +1199,7 @@ class PlayerViewModel: ObservableObject {
     {
       index = unshuffledIndex
     }
-    UserDefaultsManager.queueActiveIdx = index
+    environment.defaults.queueActiveIdx = index
   }
 
   func playFromQueue(idx: Int) {
@@ -1268,7 +1271,7 @@ class PlayerViewModel: ObservableObject {
   /// skips (paused) or the song only falls silent.
   var leavesForAnotherSong: Bool {
     isPlaying
-      && (UserDefaultsManager.keepPlaying
+      && (environment.keepPlaying()
         || Self.leavingIndex(ids: queue.map(\.id), from: activeQueueIdx, mode: playbackMode)
           != nil)
   }
@@ -1367,7 +1370,7 @@ extension PlayerViewModel {
   /// What Up Next continues: a mix says whether Keep Playing extends it.
   var upNextSource: String {
     guard isSmartMix else { return sourceName }
-    return UserDefaultsManager.keepPlaying ? "Smart Mix · Keep Playing on" : "Smart Mix"
+    return environment.keepPlaying() ? "Smart Mix · Keep Playing on" : "Smart Mix"
   }
 }
 

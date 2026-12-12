@@ -32,7 +32,7 @@ extension PlayerViewModel {
           as? AVAudioSessionRouteDescription)?.outputs.map(\.portType.rawValue)
           .joined(separator: ",") ?? "-"
         RequestLog.shared.note(
-          "audio route \(reason.rawValue) outputs=\(Self.routeOutputs) previous=\(previous)")
+          "audio route \(reason.rawValue) outputs=\(self.routeOutputs) previous=\(previous)")
 
         // Part of the output setup that interrupted the start, the speaker
         // giving way to the headphones included. Headphones taken off end it.
@@ -50,13 +50,12 @@ extension PlayerViewModel {
       .store(in: &interruptionObservation)
   }
 
-  static var routeOutputs: String {
-    AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portType.rawValue)
-      .joined(separator: ",")
+  var routeOutputs: String {
+    environment.routeOutputs().joined(separator: ",")
   }
 
-  private static var hasOutput: Bool {
-    !AVAudioSession.sharedInstance().currentRoute.outputs.isEmpty
+  private var hasOutput: Bool {
+    !environment.routeOutputs().isEmpty
   }
 
   /// (Re)starts the wait for the output setup to go quiet.
@@ -64,7 +63,7 @@ extension PlayerViewModel {
     settleWork?.cancel()
     let work = DispatchWorkItem { [weak self] in self?.resumeAfterSettle() }
     settleWork = work
-    DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleDelay, execute: work)
+    DispatchQueue.main.asyncAfter(deadline: .now() + environment.settleDelay, execute: work)
   }
 
   /// Starts an interrupted start again once nothing changed for
@@ -82,7 +81,7 @@ extension PlayerViewModel {
     }
     RequestLog.shared.note(
       "audio settled resume=\(resumeAfterInterruption) playing=\(isPlaying)"
-        + " outputs=\(Self.routeOutputs)")
+        + " outputs=\(self.routeOutputs)")
     guard resumeAfterInterruption, let start = pendingStart,
       isPlaying || start.interruptedWhileActivating, player?.timeControlStatus != .playing
     else { return }
@@ -93,7 +92,7 @@ extension PlayerViewModel {
       return
     }
     pendingStart?.resumes += 1
-    guard Self.hasOutput else {
+    guard hasOutput else {
       armSettle()
       return
     }
@@ -123,10 +122,10 @@ extension PlayerViewModel {
   func countStartPlayed(_ step: Double) {
     guard pendingStart != nil else { return }
     pendingStart?.played += step
-    guard let start = pendingStart, start.played >= Self.startHeardAfter, Self.hasOutput
+    guard let start = pendingStart, start.played >= Self.startHeardAfter, hasOutput
     else { return }
     RequestLog.shared.note(
-      "audio start heard resumes=\(start.resumes) outputs=\(Self.routeOutputs)")
+      "audio start heard resumes=\(start.resumes) outputs=\(self.routeOutputs)")
     pendingStart = nil
   }
 
@@ -135,8 +134,7 @@ extension PlayerViewModel {
   /// the settle resumes it a bounded number of times; the phone pauses on
   /// every interruption.
   static func keepsStart(
-    _ start: PendingStart?, isPlaying: Bool,
-    platformKeeps: Bool = AppPlatform.keepsStartThroughInterruptions
+    _ start: PendingStart?, isPlaying: Bool, platformKeeps: Bool
   ) -> Bool {
     guard platformKeeps, let start else { return false }
     return (isPlaying || start.isActivating) && start.resumes < maxSettleResumes
@@ -170,11 +168,14 @@ extension PlayerViewModel {
     let session = AVAudioSession.sharedInstance()
     RequestLog.shared.note(
       "audio interruption began reason=\(reason) options=\(options) playing=\(isPlaying)"
-        + " start=\(pendingStart.map { "\($0.resumes)" } ?? "none") outputs=\(Self.routeOutputs)"
+        + " start=\(pendingStart.map { "\($0.resumes)" } ?? "none") outputs=\(self.routeOutputs)"
         + " otherAudio=\(session.isOtherAudioPlaying)"
         + " silenceHint=\(session.secondaryAudioShouldBeSilencedHint)")
     // The system already paused the player; the start stays wanted.
-    if Self.keepsStart(pendingStart, isPlaying: isPlaying) {
+    if Self.keepsStart(
+      pendingStart, isPlaying: isPlaying,
+      platformKeeps: environment.keepsStartThroughInterruptions)
+    {
       if !isPlaying { pendingStart?.interruptedWhileActivating = true }
       loadWatchdog?.cancel()
       resumeAfterInterruption = true
