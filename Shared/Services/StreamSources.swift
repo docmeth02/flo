@@ -118,7 +118,7 @@ class StreamSources {
 
   /// The stream a decision allows, the original file first; nil when it
   /// allows none.
-  private static func streamSource(
+  static func streamSource(
     _ decision: TranscodeDecision, songId: String, originalSuffix: String?, offset: Int
   ) -> StreamSource? {
     guard let token = decision.transcodeParams, !token.isEmpty else { return nil }

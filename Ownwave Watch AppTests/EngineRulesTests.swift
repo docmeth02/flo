@@ -191,7 +191,8 @@ final class EngineRulesTests: XCTestCase {
   private let importNow = Date(timeIntervalSince1970: 1_790_000_000)
 
   private var historyIndex: SmartPlaybackService.LibraryIndex {
-    let song = Song.fixture("s1")
+    var song = Song.fixture("s1")
+    song.genres = ["Metal", "J-Pop"]
     return SmartPlaybackService.LibraryIndex(songs: [song.playbackID: .init(song)])
   }
 
@@ -253,6 +254,17 @@ final class EngineRulesTests: XCTestCase {
     let request = NSFetchRequest<NSFetchRequestResult>(entityName: entity)
     request.predicate = predicate
     return try onStore(container) { try $0.count(for: request) }
+  }
+
+  private func weights(
+    _ kind: AffinitySnapshot.Kind, in container: NSPersistentContainer
+  ) -> [String: Double] {
+    onStore(container) { context in
+      let request = NSFetchRequest<AffinityEntity>(entityName: "AffinityEntity")
+      request.predicate = NSPredicate(format: "kind == %d", kind.rawValue)
+      let rows = (try? context.fetch(request)) ?? []
+      return Dictionary(rows.map { ($0.key ?? "", $0.weight) }) { first, _ in first }
+    }
   }
 
   private func songAffinity(in container: NSPersistentContainer) -> (plays: Int64, last: Date?)? {
@@ -327,6 +339,37 @@ final class EngineRulesTests: XCTestCase {
 
     XCTAssertNil(commit(plays(1...50), start: 50, done: true, after: first.progress, in: store))
     XCTAssertEqual(try count("PlayEntity", in: store), 50)
+  }
+
+  /// A rebuild starts another generation, whose first page replaces what
+  /// the one before mirrored and folded; its later pages add to it.
+  func testANewGenerationsFirstPageReplacesTheMirror() throws {
+    let store = try historyStore()
+    let old = try XCTUnwrap(commit(plays(1...50), done: true, after: progress(store), in: store))
+    XCTAssertEqual(songAffinity(in: store)?.plays, 50)
+
+    let rebuilt = progress(store, reset: true)
+    let first = try XCTUnwrap(commit(plays(41...50), done: false, after: rebuilt, in: store))
+    XCTAssertEqual(first.inserted, 10)
+    XCTAssertEqual(try count("PlayEntity", in: store), 10)
+    XCTAssertEqual(songAffinity(in: store)?.plays, 10)
+    let ofTheOld = NSPredicate(format: "generation == %d", old.progress.generation)
+    XCTAssertEqual(try count("AffinityEntity", where: ofTheOld, in: store), 0)
+
+    let next = try XCTUnwrap(
+      commit(plays(31...40), start: 10, done: false, after: first.progress, in: store))
+    XCTAssertEqual(next.inserted, 10)
+    XCTAssertEqual(try count("PlayEntity", in: store), 20)
+    XCTAssertEqual(songAffinity(in: store)?.plays, 20)
+  }
+
+  /// A play counts once for its song and is shared out among the song's
+  /// genres.
+  func testAPlayIsSplitOverTheSongsGenres() throws {
+    let store = try historyStore()
+    XCTAssertNotNil(commit(plays(1...1), done: true, after: progress(store), in: store))
+    XCTAssertEqual(weights(.song, in: store), ["s1": 1])
+    XCTAssertEqual(weights(.genre, in: store), ["Metal": 0.5, "J-Pop": 0.5])
   }
 
   /// A play of a song the library lacks is mirrored but folds nothing; one
@@ -413,5 +456,53 @@ final class EngineRulesTests: XCTestCase {
     XCTAssertEqual(Set(snapshot.lastPlayedAt.keys), ["recent", "days"])
     XCTAssertEqual(Set(snapshot.playedAt.keys), ["recent"])
     XCTAssertEqual(Set(snapshot.skips.keys), ["skipped"])
+  }
+
+  /// Taste lists the songs skipped in the last 14 days, each once with the
+  /// number of its skips, the latest skip first.
+  func testRecentSkipsCountPerSongWithinTwoWeeks() async throws {
+    let (journal, store) = makeJournal()
+    for id in ["twice", "twice", "once", "old"] {
+      journal.recordSkip(queued(id, in: store), origin: .album, listenedSeconds: 2)
+    }
+    let now = Date()
+    var daysAgo: [String: [Double]] = ["twice": [13, 2], "once": [5], "old": [15]]
+    for row in try store.viewContext.fetch(
+      NSFetchRequest<HistoryEntity>(entityName: "HistoryEntity"))
+    {
+      if let days = daysAgo[row.songId ?? ""]?.popLast() {
+        row.timestamp = now.addingTimeInterval(-days * 86400)
+      }
+    }
+    XCTAssertTrue(store.saveRecord())
+
+    let skipped = await journal.recentSkips()
+    XCTAssertEqual(skipped.map(\.songId), ["twice", "once"])
+    XCTAssertEqual(skipped.map(\.count), [2, 1])
+    XCTAssertEqual(skipped.map(\.albumId), ["al-twice", "al-once"])
+    let latest = try XCTUnwrap(skipped.first?.latest)
+    XCTAssertEqual(now.timeIntervalSince(latest), 2 * 86400, accuracy: 1)
+  }
+
+  // MARK: - Timeout
+
+  /// Offline Play Something waits this way for the server's first verdict:
+  /// nothing at the limit, while the work goes on to its own end.
+  func testALimitThatPassesGivesNilAndLeavesTheWorkRunning() async {
+    let (gate, open) = AsyncStream<Void>.makeStream()
+    let finished = expectation(description: "the work ends on its own")
+    let result = await withTimeout(.milliseconds(20)) {
+      for await _ in gate { break }
+      if !Task.isCancelled { finished.fulfill() }
+      return true
+    }
+    XCTAssertNil(result)
+    open.yield()
+    await fulfillment(of: [finished], timeout: 5)
+  }
+
+  func testAnAnswerBeforeTheLimitIsReturned() async {
+    let result = await withTimeout(.seconds(5)) { 2 }
+    XCTAssertEqual(result, 2)
   }
 }

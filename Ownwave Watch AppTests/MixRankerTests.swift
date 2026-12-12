@@ -190,6 +190,19 @@ final class MixRankerTests: XCTestCase {
     XCTAssertEqual(latest, ["s1": late, "s2": early])
   }
 
+  /// Balanced is the mix as it is without a choice; familiar rests a song
+  /// a day and explores less, adventurous rests it a week, explores more
+  /// and picks evenly among what it prefers.
+  func testVarietySetsTheRestAndTheExploreShare() {
+    func preset(_ config: MixRanker.Config) -> [Double] {
+      [config.cooldownHours, config.playSomethingExplore, config.preferredSamplingExponent]
+    }
+    XCTAssertEqual(preset(.init(variety: .balanced)), preset(.init()))
+    XCTAssertEqual(preset(.init(variety: .balanced)), [72, 1.0 / 6, 2])
+    XCTAssertEqual(preset(.init(variety: .familiar)), [24, 0.1, 2])
+    XCTAssertEqual(preset(.init(variety: .adventurous)), [168, 1.0 / 3, 1])
+  }
+
   func testARatingShowsWhoseItIs() throws {
     let id = library()[0].playbackID
     let own = try XCTUnwrap(pick(ratings: [id: .init(stars: 5, source: .song)]))

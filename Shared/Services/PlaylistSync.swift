@@ -396,7 +396,8 @@ import Foundation
     publishPending()
   }
 
-  private func forgetRemoved() {
+  /// Stops following every playlist whose download is gone.
+  func forgetRemoved() {
     guard loadState() else { return }
     let ids = state.accounts.values.reduce(into: Set<String>()) {
       $0.formUnion($1.enrolled)
@@ -405,7 +406,9 @@ import Foundation
     for id in ids where !environment.hasDownload(id) { stop(id) }
   }
 
-  private func dropTargets() {
+  /// Ends every update, whichever account started it; the playlists stay
+  /// enrolled.
+  func dropTargets() {
     for id in generations.keys { bump(id) }
     heldByPlayback = [:]
     guard loadState() else { return }

@@ -67,6 +67,66 @@ final class PlaybackRulesTests: XCTestCase {
     XCTAssertEqual(AuthError(login: status(502), body: nil), .unknown)
   }
 
+  private func decision(_ json: String) throws -> TranscodeDecision {
+    try JSONDecoder().decode(TranscodeDecision.self, from: Data(json.utf8))
+  }
+
+  private func source(_ json: String, suffix: String? = "m4a", offset: Int) throws -> StreamSource?
+  {
+    StreamSources.streamSource(
+      try decision(json), songId: "s1", originalSuffix: suffix, offset: offset)
+  }
+
+  /// The original file is preferred and always starts at 0: the player
+  /// seeks it, so a resume must not ask the server for an offset.
+  func testADirectPlayTakesNoOffset() throws {
+    let both = #"""
+      {"canDirectPlay":true,"canTranscode":true,"transcodeParams":"token",
+      "sourceStream":{"container":"flac"},"transcodeStream":{"container":"mp3"}}
+      """#
+    let direct = try XCTUnwrap(source(both, offset: 90))
+    XCTAssertFalse(direct.isTranscoded)
+    XCTAssertEqual(direct.suffix, "flac")
+    XCTAssertEqual(direct.parameters["mediaId"] as? String, "s1")
+    XCTAssertEqual(direct.parameters["transcodeParams"] as? String, "token")
+    XCTAssertNil(direct.parameters["offset"])
+
+    // Without a container named, the song's own suffix, else the source's.
+    let unnamed = #"{"canDirectPlay":true,"transcodeParams":"token"}"#
+    XCTAssertEqual(try source(unnamed, offset: 0)?.suffix, "m4a")
+    XCTAssertEqual(try source(unnamed, suffix: nil, offset: 0)?.suffix, "raw")
+    XCTAssertEqual(try source(unnamed, suffix: "", offset: 0)?.suffix, "raw")
+  }
+
+  /// A transcode cannot be seeked: it starts where the song broke off.
+  func testATranscodeTakesTheOffset() throws {
+    let transcode = #"""
+      {"canDirectPlay":false,"canTranscode":true,"transcodeParams":"token",
+      "transcodeStream":{"container":"opus"}}
+      """#
+    let resumed = try XCTUnwrap(source(transcode, offset: 90))
+    XCTAssertTrue(resumed.isTranscoded)
+    XCTAssertEqual(resumed.suffix, "opus")
+    XCTAssertEqual(resumed.parameters["offset"] as? Int, 90)
+    XCTAssertEqual(resumed.parameters["transcodeParams"] as? String, "token")
+    XCTAssertNil(try XCTUnwrap(source(transcode, offset: 0)).parameters["offset"])
+
+    let unnamed = #"{"canTranscode":true,"transcodeParams":"token","transcodeStream":{}}"#
+    XCTAssertEqual(try source(unnamed, offset: 0)?.suffix, "mp3")
+  }
+
+  /// Without a token, or with neither the file nor a transcode allowed, the
+  /// decision allows no stream.
+  func testADecisionWithoutATokenOrAStreamAllowsNone() throws {
+    XCTAssertNil(try source(#"{"canDirectPlay":true,"canTranscode":true}"#, offset: 0))
+    XCTAssertNil(try source(#"{"canDirectPlay":true,"transcodeParams":""}"#, offset: 0))
+    XCTAssertNil(
+      try source(
+        #"{"canDirectPlay":false,"canTranscode":false,"transcodeParams":"token"}"#, offset: 0))
+    XCTAssertNil(try source(#"{"canTranscode":true,"transcodeParams":"token"}"#, offset: 0))
+    XCTAssertNil(try source(#"{"transcodeParams":"token","errorReason":"no"}"#, offset: 0))
+  }
+
   /// A dead zone is asked once more and then waited out; only the server's
   /// own verdict on the song skips it.
   func testDecisionFailuresSortIntoRetryWaitAndSkip() {
