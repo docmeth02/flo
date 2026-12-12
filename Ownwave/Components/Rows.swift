@@ -294,3 +294,15 @@ struct StateView: View {
     .padding(.vertical, 40)
   }
 }
+
+extension StateView {
+  /// A list without rows: loading, the server away with Try Again, or
+  /// `empty` under the glyph.
+  init(state: ListState, empty: String, systemImage: String?, retry: @escaping () -> Void) {
+    kind =
+      state.isLoading
+      ? .loading
+      : state.failed ? .error("The server could not be reached.", retry: retry) : .empty(empty)
+    self.systemImage = systemImage
+  }
+}

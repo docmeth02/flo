@@ -247,8 +247,7 @@ struct LibraryView: View {
       VStack(spacing: 26) {
         if !songs.isEmpty {
           VStack(spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-              SectionTitle("Songs")
+            SectionTitle("Songs", spacing: 10) {
               SongsButtons(collection: .liked(songs))
             }
             LazyPlatter(count: songs.count) {
@@ -346,15 +345,8 @@ struct LibraryView: View {
 
   /// An empty list's loading, failed or empty state.
   private func placeholder(_ state: ListState, empty: String) -> some View {
-    Group {
-      if state.isLoading {
-        StateView(kind: .loading)
-      } else if state.failed {
-        StateView(
-          kind: .error("The server could not be reached.", retry: { Task { await refresh() } }))
-      } else {
-        StateView(kind: .empty(empty), systemImage: chip.systemImage)
-      }
+    StateView(state: state, empty: empty, systemImage: chip.systemImage) {
+      Task { await refresh() }
     }
     .pagePlaceholder()
   }

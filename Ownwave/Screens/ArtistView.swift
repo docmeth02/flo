@@ -137,8 +137,7 @@ struct ArtistView: View {
 
   private var topSongsSection: some View {
     VStack(spacing: 10) {
-      HStack(alignment: .firstTextBaseline) {
-        SectionTitle("Top Songs")
+      SectionTitle("Top Songs") {
         // Fewer than asked for are all there are.
         if topSongs.count >= Self.topSongCount {
           NavigationLink("See all", value: Route.topSongs(artist))
@@ -205,18 +204,11 @@ struct TopSongsView: View {
             }
           }
         } else {
-          Group {
-            if state.isLoading {
-              StateView(kind: .loading)
-            } else if state.failed {
-              StateView(
-                kind: .error("The server could not be reached.", retry: { Task { await load() } })
-              )
-            } else {
-              StateView(
-                kind: .empty("The server knows no top songs of this artist."),
-                systemImage: Glyph.playlist)
-            }
+          StateView(
+            state: state, empty: "The server knows no top songs of this artist.",
+            systemImage: Glyph.playlist
+          ) {
+            Task { await load() }
           }
           .pagePlaceholder()
         }

@@ -182,8 +182,7 @@ struct TasteView: View {
         let part = rows.filter { $0.kind == kind }
         if !part.isEmpty {
           VStack(spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-              SectionTitle(heading)
+            SectionTitle(heading, spacing: 10) {
               if plays, kind == .song {
                 SongsButtons(collection: .boosted(part.compactMap(\.song)))
               }

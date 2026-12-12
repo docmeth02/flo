@@ -293,8 +293,7 @@ struct HomeView: View {
   }
 
   private func shelfTitle(_ title: String, @ViewBuilder seeAll: () -> some View) -> some View {
-    HStack(alignment: .firstTextBaseline) {
-      SectionTitle(title)
+    SectionTitle(title) {
       seeAll()
         .seeAllStyle()
         .padding(.trailing, 4)
@@ -305,8 +304,7 @@ struct HomeView: View {
     let songs = app.likedSongs
     if !songs.isEmpty {
       VStack(spacing: 12) {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-          SectionTitle("Liked")
+        SectionTitle("Liked", spacing: 10) {
           SongsButtons(collection: .liked(songs))
           Button("See all") { openLibrary(.liked) }
             .seeAllStyle()
