@@ -59,6 +59,7 @@ struct SearchView: View {
     let query: String
     let artists: [Artist]
     let albums: [Album]
+    let playlists: [Playlist]
     let songs: [Song]?
   }
 
@@ -129,21 +130,27 @@ struct SearchView: View {
       // Read on every return, so a library synced meanwhile is searched.
       songs = await SmartPlaybackService.shared.searchableSongs()
     }
-    .task(id: Input(query: query, artists: albums.artists, albums: albums.albums, songs: songs)) {
+    .task(
+      id: Input(
+        query: query, artists: albums.artists, albums: albums.albums,
+        playlists: albums.playlists, songs: songs)
+    ) {
       guard let songs else { return }
       // Typing restarts this task; only a query left alone for a moment is
       // searched, so no scan runs for every keystroke.
       try? await Task.sleep(for: .milliseconds(250))
       guard !Task.isCancelled else { return }
-      let (query, artists, albumList) = (query, albums.artists, albums.albums)
+      let (query, artists, albumList, playlists) =
+        (query, albums.artists, albums.albums, albums.playlists)
       let results = await Task.detached {
         LibrarySearch.search(
-          query, artists: artists, albums: albumList, songs: songs, limits: .phone)
+          query, artists: artists, albums: albumList, playlists: playlists, songs: songs,
+          limits: .phone)
       }.value
       guard !Task.isCancelled else { return }
       found = results.map {
         Found(
-          // Trimmed as the search trims it, for the playlists matched here.
+          // Trimmed as the search trims it, for the line that quotes it.
           query: query.trimmingCharacters(in: .whitespacesAndNewlines), results: $0,
           top: LibrarySearch.topResult(query, in: $0, isPinned: pins.isPinned))
       }
@@ -275,9 +282,7 @@ struct SearchView: View {
       results.artists.map(MenuTarget.artist).filter { $0.id != top?.id })
     let albumTargets = pinnedFirst(
       results.albums.map(MenuTarget.album).filter { $0.id != top?.id })
-    let playlists = pinnedFirst(
-      albums.playlists.filter { $0.name.localizedStandardContains(found.query) }
-        .map(MenuTarget.playlist))
+    let playlists = pinnedFirst(results.playlists.map(MenuTarget.playlist))
     let allSongs = results.songs.map(MenuTarget.searched).filter { $0.id != top?.id }
     let songs = Array(allSongs.prefix(Self.songsInAll))
     // A wide column puts the first songs beside the top result.
@@ -294,7 +299,7 @@ struct SearchView: View {
       } else {
         section("Top result") { topCard(top) }
       }
-    } else if playlists.isEmpty {
+    } else if results.isEmpty {
       Text("Nothing matches \u{201C}\(found.query)\u{201D}.")
         .font(.rowSubtitle)
         .foregroundStyle(palette.secondary)

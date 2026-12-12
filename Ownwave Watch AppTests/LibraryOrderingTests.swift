@@ -91,7 +91,9 @@ final class LibraryOrderingTests: XCTestCase {
     let artists = [artist("Love Songs"), artist("Lover")]
     let albums = [album("Love"), album("Glove")]
     let songs = [Song.fixture("s1", title: "love")]
-    let results = LibrarySearch.Results(artists: artists, albums: albums, songs: songs)
+    let results = LibrarySearch.Results(
+      artists: artists, albums: albums, playlists: [Playlist(id: "p", name: "Love")],
+      songs: songs)
     let none: (MenuTarget) -> Bool = { _ in false }
 
     // An exact name wins over a prefix; the album before the song.
@@ -106,7 +108,8 @@ final class LibraryOrderingTests: XCTestCase {
       LibrarySearch.topResult("lov", in: results, isPinned: none)?.id, "artist-Love Songs")
     XCTAssertNil(
       LibrarySearch.topResult(
-        "x", in: LibrarySearch.Results(artists: [], albums: [], songs: []), isPinned: none))
+        "x", in: LibrarySearch.Results(artists: [], albums: [], playlists: [], songs: []),
+        isPinned: none))
 
     let targets = albums.map(MenuTarget.album)
     XCTAssertEqual(
