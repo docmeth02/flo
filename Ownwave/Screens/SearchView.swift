@@ -17,6 +17,9 @@ struct SearchView: View {
   @EnvironmentObject private var albums: AlbumViewModel
   @EnvironmentObject private var player: PlayerViewModel
   @EnvironmentObject private var pins: PinStore
+  // Redraw the songs' marks when one is liked or rated from its menu.
+  @ObservedObject private var stars = StarStore.shared
+  @ObservedObject private var ratings = RatingStore.shared
   @Environment(\.palette) private var palette
   @Environment(\.contentWidth) private var width
   @Environment(\.openLibrary) private var openLibrary
@@ -401,10 +404,12 @@ struct SearchView: View {
     case .song(let song, _, _, _):
       // The album tells two versions of one title apart.
       let subtitle = [song.artist, song.albumName].filter { !$0.isEmpty }.joined(separator: " · ")
-      SongRow(song: song, menu: target, subtitle: subtitle, artSize: 42) {
+      SongRow(
+        song: song, menu: target, marks: player.marks(of: song), subtitle: subtitle, artSize: 42
+      ) {
         play(song)
       } trailing: {
-        EmptyView()
+        ItemMenuButton(target: target)
       }
     case .playlist(let playlist):
       opening(target) {

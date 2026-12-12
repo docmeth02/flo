@@ -25,6 +25,13 @@ enum LibraryChip: String, CaseIterable, Identifiable {
   }
 }
 
+/// How the Library shows its albums, kept as their order is.
+enum AlbumLayout: String {
+  case grid, list
+
+  static let storageKey = "albumLayout"
+}
+
 struct LibraryView: View {
   @EnvironmentObject private var app: AppModel
   @EnvironmentObject private var scene: SceneModel
@@ -33,6 +40,8 @@ struct LibraryView: View {
   @EnvironmentObject private var albumViewModel: AlbumViewModel
   @EnvironmentObject private var downloadSession: DownloadSession
   @ObservedObject private var stars = StarStore.shared
+  // The liked songs' marks follow a rating set from a menu.
+  @ObservedObject private var ratings = RatingStore.shared
   @Environment(\.palette) private var palette
   @Environment(\.tabBarPlacement) private var barPlacement
 
@@ -50,6 +59,7 @@ struct LibraryView: View {
   /// The downloads folder, measured as Settings measures it.
   @State private var downloadsBytes: Int64 = 0
   @AppStorage(AlbumOrder.storageKey) private var albumOrder = AlbumOrder.initial
+  @AppStorage(AlbumLayout.storageKey) private var albumLayout = AlbumLayout.grid
   @AppStorage(ArtistOrder.storageKey) private var artistOrder = ArtistOrder.initial
   @AppStorage(PlaylistOrder.storageKey) private var playlistOrder = PlaylistOrder.initial
   @AppStorage(ArtistFilter.storageKey) private var artistFilter = ArtistFilter.albumArtists
@@ -90,6 +100,9 @@ struct LibraryView: View {
     .toolbar(.hidden, for: .navigationBar)
     .refreshable { await refresh() }
     .task(id: chip) { load() }
+    #if DEBUG
+      .debugOpensCached(cachedSongs) { CachedSongsView(songs: $0) }
+    #endif
     // An album being downloaded shows up with its first song, in Downloads
     // and as a mark in the grid; a playlist's count follows its update.
     // The view model reads the list again on removals itself.
@@ -116,11 +129,17 @@ struct LibraryView: View {
         albumViewModel.state(.albums), isEmpty: albumViewModel.albums.isEmpty,
         empty: AlbumViewModel.Library.albums.emptyText
       ) {
-        ListHeader(
-          count: counted(albumViewModel.albums.count, "album"),
-          orders: AlbumOrder.allCases.map { ($0, $0.label) }, order: $albumOrder)
-        AlbumGrid(
-          albums: sortedAlbums, downloaded: Set(albumViewModel.downloadedAlbums.map(\.id)))
+        HStack(spacing: 14) {
+          ListHeader(
+            count: counted(albumViewModel.albums.count, "album"),
+            orders: AlbumOrder.allCases.map { ($0, $0.label) }, order: $albumOrder)
+          albumLayoutButton
+        }
+        let downloaded = Set(albumViewModel.downloadedAlbums.map(\.id))
+        switch albumLayout {
+        case .grid: AlbumGrid(albums: sortedAlbums, downloaded: downloaded)
+        case .list: albumRows(sortedAlbums, downloaded: downloaded)
+        }
       }
     case .artists:
       listed(
@@ -197,6 +216,40 @@ struct LibraryView: View {
     }
   }
 
+  /// Shows the other layout.
+  private var albumLayoutButton: some View {
+    let next: AlbumLayout = albumLayout == .grid ? .list : .grid
+    return Button {
+      albumLayout = next
+    } label: {
+      Image(systemName: next == .list ? "list.bullet" : "square.grid.2x2")
+    }
+    .font(.rowSubtitle.weight(.medium))
+    .foregroundStyle(palette.accent)
+    .padding(.trailing, 4)
+    .accessibilityLabel(next == .list ? "Show as List" : "Show as Grid")
+  }
+
+  /// Albums as rows with the facts and mark of their tile, made as they
+  /// scroll into view.
+  private func albumRows(_ albums: [Album], downloaded: Set<String>) -> some View {
+    LazyPlatter(count: albums.count) {
+      ForEach(Array(albums.enumerated()), id: \.element.id) { index, album in
+        NavigationLink(value: Route.album(album)) {
+          ItemRow(art: .cover(albumId: album.id), title: album.name, artSize: 46) {
+            AlbumLine(
+              text: album.albumArtist, mark: downloaded.contains(album.id) ? .downloaded : nil)
+          } trailing: {
+            Chevron()
+          }
+        }
+        .buttonStyle(.plain)
+        .itemMenu(.album(album))
+        .platterRow(index)
+      }
+    }
+  }
+
   private var sortedAlbums: [Album] { albumSort.sorted(albumViewModel.albums, by: albumOrder) }
 
   private var shownArtists: [Artist] {
@@ -256,10 +309,10 @@ struct LibraryView: View {
               ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
                 let menu = MenuTarget.song(
                   song, context: SongCollection.Name.liked, isFromPlaylist: false)
-                SongRow(song: song, menu: menu, artSize: 46) {
+                SongRow(song: song, menu: menu, marks: player.marks(of: song), artSize: 46) {
                   scene.play(SongCollection.liked(songs), startingAt: index)
                 } trailing: {
-                  heart
+                  EmptyView()
                 }
                 .platterRow(index)
               }
@@ -436,7 +489,7 @@ private struct DownloadRow: View {
       }
     }
     .buttonStyle(.plain)
-    .itemMenu(playlist.map(MenuTarget.playlist) ?? .album(album))
+    .itemMenu(playlist.map(MenuTarget.playlist) ?? .album(albumViewModel.asListed(album)))
   }
 
   private var row: some View {
@@ -476,6 +529,10 @@ private struct CachedSongsView: View {
   let songs: [Song]
 
   @EnvironmentObject private var scene: SceneModel
+  @EnvironmentObject private var player: PlayerViewModel
+  // Redraw the songs' marks when one is liked or rated from its menu.
+  @ObservedObject private var stars = StarStore.shared
+  @ObservedObject private var ratings = RatingStore.shared
   @Environment(\.palette) private var palette
 
   var body: some View {
@@ -485,7 +542,7 @@ private struct CachedSongsView: View {
         ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
           let menu = MenuTarget.song(
             song, context: SongCollection.Name.cached, isFromPlaylist: false)
-          SongRow(song: song, menu: menu) {
+          SongRow(song: song, menu: menu, marks: player.marks(of: song)) {
             scene.play(SongCollection.cached(songs), startingAt: index)
           } trailing: {
             ItemMenuButton(target: menu)
