@@ -92,6 +92,7 @@ private final class World: @unchecked Sendable {
       defaults: defaults,
       keepPlaying: { [self] in keepPlaying },
       normalizeVolume: { false },
+      volumeBoost: { 0 },
       activateAudio: { [self] answer in
         activations.append(answer)
         did("activate")
@@ -209,6 +210,20 @@ final class PlayerStateTests: XCTestCase {
   override func tearDown() async throws {
     world.finish()
     world = nil
+  }
+
+  /// Under "Normalize volume" the song in the player plays at its gain raised
+  /// by the boost.
+  func testTheBoostRaisesTheLevelOfTheSongInThePlayer() async {
+    _ = world.service.addToQueue(
+      item: SongCollection(id: "album", name: "Album", songs: [Song.fixture("a")]))
+    var environment = world.environment
+    environment.normalizeVolume = { true }
+    environment.gain = { _ in -10 }
+    environment.volumeBoost = { 6 }
+    let player = Player(environment: environment)
+    await turn()
+    XCTAssertEqual(player.debugState["player.volume"], "\(Loudness.volume(gain: -4))")
   }
 
   // MARK: Arranging
@@ -661,7 +676,7 @@ final class PlayerStateTests: XCTestCase {
         "start.watch": "none", "stored.index": "none", "stored.listened": "0",
         "stored.mode": "none", "stored.progress": "none", "stored.qualified": "0",
         "stored.queue": "", "stored.shuffle": "none", "wait": "none", "wiring.avoids": "set",
-        "wiring.buffering": "set", "wiring.interruptions": "2", "wiring.loudness": "2",
+        "wiring.buffering": "set", "wiring.interruptions": "2", "wiring.loudness": "3",
         "wiring.modes": "none", "wiring.ratings": "set", "wiring.reachability": "set",
         "wiring.stars": "set",
       ])
@@ -702,7 +717,7 @@ final class PlayerStateTests: XCTestCase {
         "stored.index": "1", "stored.listened": "12", "stored.mode": "repeatAlbum",
         "stored.progress": "0.25", "stored.qualified": "none", "stored.queue": "a,b,c",
         "stored.shuffle": "none", "wait": "none", "wiring.avoids": "set", "wiring.buffering": "set",
-        "wiring.interruptions": "2", "wiring.loudness": "2", "wiring.modes": "none",
+        "wiring.interruptions": "2", "wiring.loudness": "3", "wiring.modes": "none",
         "wiring.ratings": "set", "wiring.reachability": "set", "wiring.stars": "set",
       ])
   }

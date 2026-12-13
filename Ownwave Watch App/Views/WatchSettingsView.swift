@@ -24,6 +24,8 @@ struct WatchSettingsView: View {
   private var syncPlaylists = UserDefaultsManager.syncPlaylists
   @AppStorage(UserDefaultsKeys.normalizeVolume)
   private var normalizeVolume = UserDefaultsManager.normalizeVolume
+  @AppStorage(UserDefaultsKeys.volumeBoost)
+  private var volumeBoost = UserDefaultsManager.volumeBoost
   @AppStorage(UserDefaultsKeys.settingsFollowPhone)
   private var settingsFollowPhone = UserDefaultsManager.settingsFollowPhone
   @AppStorage(UserDefaultsKeys.streamCacheMaxSize)
@@ -40,6 +42,7 @@ struct WatchSettingsView: View {
     ($0, TranscodingSettings.label($0))
   }
   private static let cacheLimits = StreamCacheManager.cacheLimits.map { (Int($0.bytes), $0.label) }
+  private static let boosts = Loudness.boosts.map { ($0, Loudness.label(boost: $0)) }
 
   var body: some View {
     List {
@@ -85,6 +88,13 @@ struct WatchSettingsView: View {
         .tint(Dusk.fill)
         .disabled(phone.normalizeVolumeFollowsPhone)
         .debugAnchor("normalizeVolume")
+        ChoiceRow(
+          title: "Volume boost", systemImage: "speaker.plus", options: Self.boosts,
+          selection: $volumeBoost
+        )
+        .joined(.middle)
+        .disabled(phone.volumeBoostFollowsPhone || !normalizeVolume)
+        .debugAnchor("volumeBoost")
         Toggle(isOn: $syncPlaylists) {
           IconRowLabel(title: "Sync playlists", systemImage: Glyph.playlist)
         }
@@ -267,11 +277,12 @@ struct WatchSettingsView: View {
   private var playbackFooter: String {
     guard settingsFollowPhone else {
       return
-        "Keep Playing continues with Smart Shuffle when the queue ends. Normalize volume plays songs equally loud, from their ReplayGain tags. Sync queue lets your iPhone continue it. Sync playlists brings their downloads up to date once a day. Cellular is used only without Wi-Fi or iPhone."
+        "Keep Playing continues with Smart Shuffle when the queue ends. Normalize volume plays songs equally loud, from their ReplayGain tags; a boost raises that level. Sync queue lets your iPhone continue it. Sync playlists brings their downloads up to date once a day. Cellular is used only without Wi-Fi or iPhone."
     }
     // What an older iPhone does not share stays the watch's own.
     let own = [
       phone.normalizeVolumeFollowsPhone ? nil : "Normalize volume",
+      phone.volumeBoostFollowsPhone ? nil : "Volume boost",
       phone.syncPlaylistsFollowsPhone ? nil : "Sync playlists",
       phone.syncQueueFollowsPhone ? nil : "Sync queue",
     ].compactMap { $0 }

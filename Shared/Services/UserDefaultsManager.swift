@@ -156,6 +156,12 @@ enum UserDefaultsManager {
     set { UserDefaults.standard.set(newValue, forKey: UserDefaultsKeys.normalizeVolume) }
   }
 
+  /// "Volume boost": one of `Loudness.boosts`, in dB. Off by default.
+  static var volumeBoost: Int {
+    get { UserDefaults.standard.volumeBoost }
+    set { UserDefaults.standard.set(newValue, forKey: UserDefaultsKeys.volumeBoost) }
+  }
+
   /// How far smart mixes reach past the favourites (Taste's Mix variety).
   static var mixVariety: MixRanker.Variety {
     get {
@@ -167,9 +173,11 @@ enum UserDefaultsManager {
 }
 
 extension UserDefaults {
-  /// "Normalize volume" under its key, as a property the player can observe:
-  /// the Settings screens and the watch link write the key itself.
+  /// "Normalize volume" and "Volume boost" under their keys, as properties
+  /// the player can observe: the Settings screens and the watch link write
+  /// the keys themselves.
   @objc dynamic var normalizeVolume: Bool { bool(forKey: UserDefaultsKeys.normalizeVolume) }
+  @objc dynamic var volumeBoost: Int { integer(forKey: UserDefaultsKeys.volumeBoost) }
 
   // The other settings the iPhone shares with the watch, each named as its
   // key so the iPhone's link can observe a write: the values are read

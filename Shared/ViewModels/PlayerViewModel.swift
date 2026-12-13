@@ -183,9 +183,9 @@ class PlayerViewModel: ObservableObject {
         self.precacheUpcoming()
       }
 
-    // "Normalize volume" changes the song in the player at once, as do gains
-    // that arrive for it. Turned on, it gets the gains as the server has
-    // them now.
+    // "Normalize volume" and its boost change the song in the player at
+    // once, as do gains that arrive for it. Turned on, it gets the gains as
+    // the server has them now.
     Loudness.shared.changes
       .receive(on: DispatchQueue.main)
       .sink { [weak self] in self?.applyLoudness() }
@@ -199,6 +199,12 @@ class PlayerViewModel: ObservableObject {
         guard isOn else { return }
         Task(priority: .utility) { _ = await SmartPlaybackService.shared.syncSongLibrary() }
       }
+      .store(in: &loudnessObservation)
+    UserDefaults.standard.publisher(for: \.volumeBoost)
+      .removeDuplicates()
+      .dropFirst()
+      .receive(on: DispatchQueue.main)
+      .sink { [weak self] _ in self?.applyLoudness() }
       .store(in: &loudnessObservation)
   }
 
@@ -440,7 +446,9 @@ class PlayerViewModel: ObservableObject {
     self.isMediaFailed = false
     // Between the two songs, so neither is heard at the other's level.
     if let gain = applyLoudness() {
-      RequestLog.shared.trace(String(format: "player gain %.1f dB", gain))
+      let boost = Int(environment.volumeBoost())
+      RequestLog.shared.trace(
+        String(format: "player gain %.1f dB", gain) + (boost == 0 ? "" : " boost \(boost)"))
     }
 
     self.totalDuration = song.duration
@@ -480,14 +488,15 @@ class PlayerViewModel: ObservableObject {
   }
 
   /// Sets the player's volume for the song in place and returns its gain in
-  /// dB: under "Normalize volume" the level `Loudness` has for it, else, and
-  /// for a station, the full volume and nil.
+  /// dB: under "Normalize volume" the level `Loudness` has for it, raised by
+  /// the boost, else, and for a station, the full volume and nil.
   @discardableResult
   func applyLoudness() -> Double? {
     let gain =
       environment.normalizeVolume() && !isLiveRadio
       ? nowPlayingId.flatMap(environment.gain) : nil
-    player?.volume = gain.map(Loudness.volume) ?? 1
+    let boost = environment.volumeBoost()
+    player?.volume = gain.map { Loudness.volume(gain: $0, boost: boost) } ?? 1
     return gain
   }
 

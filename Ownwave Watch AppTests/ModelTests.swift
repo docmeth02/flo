@@ -56,6 +56,13 @@ final class ModelTests: XCTestCase {
     XCTAssertEqual(Loudness.volume(gain: -20), 0.1, accuracy: 1e-6)
     XCTAssertEqual(Loudness.volume(gain: -6), 0.501, accuracy: 1e-3)
     XCTAssertEqual(Loudness.volume(gain: 2.5), 1)
+    // A boost raises the level songs are turned down to, never a song above
+    // its own.
+    XCTAssertEqual(Loudness.volume(gain: -10, boost: 6), Loudness.volume(gain: -4))
+    XCTAssertEqual(Loudness.volume(gain: -6, boost: 6), 1)
+    XCTAssertEqual(Loudness.volume(gain: -3, boost: 6), 1)
+    XCTAssertEqual(Loudness.volume(gain: 2.5, boost: 6), 1)
+    XCTAssertEqual(Loudness.boosts.map(Loudness.label), ["Off", "+3 dB", "+6 dB"])
     // A broken tag does not mute its song.
     XCTAssertEqual(Loudness.volume(gain: -60), Loudness.volume(gain: Loudness.lowestGain))
 

@@ -174,6 +174,8 @@ enum Link {
     var syncSmartPlaylists: Bool? = nil
     /// "Normalize volume"; nil from a phone before build 59.
     var normalizeVolume: Bool? = nil
+    /// "Volume boost" in dB; nil from a phone before build 61.
+    var volumeBoost: Int? = nil
     /// The songs of each album the phone is sending; an album it gave up on
     /// drops out.
     var sending: [String: Int] = [:]

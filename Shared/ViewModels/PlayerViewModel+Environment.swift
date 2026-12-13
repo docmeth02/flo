@@ -100,6 +100,8 @@ extension PlayerViewModel {
     var defaults: PlayerDefaults
     var keepPlaying: () -> Bool
     var normalizeVolume: () -> Bool
+    /// In dB.
+    var volumeBoost: () -> Double
     var activateAudio: (@escaping (Bool, Error?) -> Void) -> Void
     var keepsStartThroughInterruptions: Bool
     /// The port types of the outputs of the current route.
@@ -151,6 +153,7 @@ extension PlayerViewModel {
       defaults: PlayerDefaults(store: .standard),
       keepPlaying: { UserDefaultsManager.keepPlaying },
       normalizeVolume: { UserDefaultsManager.normalizeVolume },
+      volumeBoost: { Double(UserDefaultsManager.volumeBoost) },
       activateAudio: AppPlatform.activateAudio,
       keepsStartThroughInterruptions: AppPlatform.keepsStartThroughInterruptions,
       routeOutputs: {
