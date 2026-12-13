@@ -116,6 +116,7 @@ extension PlayerViewModel {
     nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] = rate
 
     MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
+    AppPlatform.publishPlayback(isPlaying: rate > 0)
   }
 
   func setupRemoteCommandCenter() {

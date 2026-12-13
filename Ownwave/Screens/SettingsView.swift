@@ -88,22 +88,28 @@ struct SettingsView: View {
 
         caption("Quality")
         SettingsGroup {
-          SettingsRow("Streaming on Wi-Fi", systemImage: "wifi") {
-            picker("Streaming on Wi-Fi", Self.limitsWithOriginal, offered($wifiBitRate))
+          // A Mac is never on cellular, so its one limit is the Wi-Fi one.
+          let streaming = AppPlatform.isMac ? "Streaming" : "Streaming on Wi-Fi"
+          SettingsRow(streaming, systemImage: AppPlatform.isMac ? "network" : "wifi") {
+            picker(streaming, Self.limitsWithOriginal, offered($wifiBitRate))
           }
-          SettingsRow("Stream on cellular", systemImage: "cellularbars") {
-            Toggle("Stream on cellular", isOn: $streamOnCellular)
+          if !AppPlatform.isMac {
+            SettingsRow("Stream on cellular", systemImage: "cellularbars") {
+              Toggle("Stream on cellular", isOn: $streamOnCellular)
+            }
+            SettingsRow("Cellular bitrate") {
+              picker("Cellular bitrate", Self.limits, offered($cellularBitRate))
+            }
+            .disabled(!streamOnCellular)
           }
-          SettingsRow("Cellular bitrate") {
-            picker("Cellular bitrate", Self.limits, offered($cellularBitRate))
-          }
-          .disabled(!streamOnCellular)
           // Original as on the watch: the device has room for lossless files.
           SettingsRow("Downloads", systemImage: "arrow.down.circle") {
             picker("Downloads", Self.limitsWithOriginal, offered($downloadBitRate))
           }
-          SettingsRow("Download on cellular") {
-            Toggle("Download on cellular", isOn: $downloadOverCellular)
+          if !AppPlatform.isMac {
+            SettingsRow("Download on cellular") {
+              Toggle("Download on cellular", isOn: $downloadOverCellular)
+            }
           }
           SettingsRow("Sync playlists", systemImage: Glyph.playlist) {
             Toggle("Sync playlists", isOn: $syncPlaylists)

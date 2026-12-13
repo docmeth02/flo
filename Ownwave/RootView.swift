@@ -79,13 +79,20 @@ struct RootView: View {
     }
     .onChange(of: scenePhase, initial: true) { if $1 == .active { app.front = scene } }
     .focusedSceneObject(scene)
-    .environmentObject(app)
-    .environmentObject(scene)
-    .environmentObject(app.auth)
-    .environmentObject(app.player)
-    .environmentObject(app.albums)
-    .environmentObject(DownloadSession.shared)
-    .environmentObject(PinStore.shared)
+    .appObjects(app, scene: scene)
+  }
+}
+
+extension View {
+  /// The objects every screen of a window reads.
+  fileprivate func appObjects(_ app: AppModel, scene: SceneModel) -> some View {
+    environmentObject(app)
+      .environmentObject(scene)
+      .environmentObject(app.auth)
+      .environmentObject(app.player)
+      .environmentObject(app.albums)
+      .environmentObject(DownloadSession.shared)
+      .environmentObject(PinStore.shared)
   }
 }
 
@@ -215,7 +222,8 @@ struct AppTabs: View {
     .tabViewBottomAccessory { MiniPlayer() }
     .tourOverlay(tourStep)
     .fullScreenCover(isPresented: $scene.isNowPlayingPresented) {
-      NowPlayingView()
+      // A Mac presents the cover without the window's objects.
+      NowPlayingView().appObjects(app, scene: scene)
     }
     .sheet(isPresented: $scene.isSettingsPresented) { settingsSheet }
     .sheet(item: $scene.editing) { editorSheet($0) }
