@@ -33,7 +33,11 @@ struct OwnwaveApp: App {
       _ = WatchSend.shared
       WatchLink.shared.activate()
     }
-    WidgetPublisher.shared.start()
+    // The Mac build has no widgets: it carries neither the extension nor the
+    // App Group they read from.
+    #if !targetEnvironment(macCatalyst)
+      WidgetPublisher.shared.start()
+    #endif
   }
 
   var body: some Scene {

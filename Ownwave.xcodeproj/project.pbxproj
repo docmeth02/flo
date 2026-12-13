@@ -394,7 +394,7 @@
 		C4FB2DE7F87F422FACBA155E /* RadioService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0BAAAAC2F321697002A5FBB /* RadioService.swift */; };
 		C6B1F68DA0F862AA031D312D /* Handoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35F8AF8BD7AEB81E04EC1E88 /* Handoff.swift */; };
 		C7C90882C5C6B5A496B623D6 /* AuthViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C415F54D2C11908100E3E1D2 /* AuthViewModel.swift */; };
-		C873E2F5AD2A6F7005D4E402 /* OwnwaveWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 0A85DB7BF9FF7869EE9F6B9B /* OwnwaveWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		C873E2F5AD2A6F7005D4E402 /* OwnwaveWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 0A85DB7BF9FF7869EE9F6B9B /* OwnwaveWidgets.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		C93EA14B14F48858BF066452 /* PlaybackService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4D7F84E2C7F2C5D00165EFD /* PlaybackService.swift */; };
 		C95CCD886CD51F97613E4057 /* DiagnosticsReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54A59D47FB2CC1314CD1F3C3 /* DiagnosticsReport.swift */; };
 		C9AA4A02BEE59F8B8E12C832 /* Handoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35F8AF8BD7AEB81E04EC1E88 /* Handoff.swift */; };
@@ -415,7 +415,7 @@
 		D349080D92950A1C67EDADB6 /* TrackRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA601DF6D60F70D262CE557B /* TrackRowView.swift */; };
 		D4339B07F3C250FAC4F6D4EC /* PlaylistPrompts.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4849090F87EED3C92146843 /* PlaylistPrompts.swift */; };
 		D444796A9E5A63676410B7F4 /* StreamCacheManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4CACHE002D7B0000003B9C4F /* StreamCacheManager.swift */; };
-		D493E3043CDDF727DCE79E63 /* Ownwave Watch App.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 9A72287ACF3C11B43C138CED /* Ownwave Watch App.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		D493E3043CDDF727DCE79E63 /* Ownwave Watch App.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 9A72287ACF3C11B43C138CED /* Ownwave Watch App.app */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		D56D8D67004B7A3F15CA1FB8 /* WatchArtistsListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0727D9D472758F5B95F301F6 /* WatchArtistsListView.swift */; };
 		D64FF90374238D7CCEBB5C2D /* TasteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBBEDF2A669F7923F874BBEC /* TasteView.swift */; };
 		D705401C446416D66A59398E /* Navidrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02FB5282D598117B416D9D0 /* Navidrome.swift */; };
@@ -598,6 +598,7 @@
 		2C69EE166F61D61C8CC0A1D4 /* PinnedList.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PinnedList.swift; sourceTree = "<group>"; };
 		2D16BEDC0E729D620EA52DD1 /* flo 4.xcdatamodel */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = wrapper.xcdatamodel; path = "flo 4.xcdatamodel"; sourceTree = "<group>"; };
 		2F62D56C34C7FCF99D6B93D3 /* SmartPlaylistEditor.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SmartPlaylistEditor.swift; sourceTree = "<group>"; };
+		A1C4E7B2D9F05C3E8A6B1D40 /* Ownwave-Mac.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = "Ownwave-Mac.entitlements"; sourceTree = "<group>"; };
 		2F9282961923EA948BA18DCF /* Ownwave.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = Ownwave.entitlements; sourceTree = "<group>"; };
 		3183470828F81D158DB4A77D /* ArtistIdentity.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ArtistIdentity.swift; sourceTree = "<group>"; };
 		3218989327BEB845A9A2ACFF /* Ownwave Watch AppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "Ownwave Watch AppTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -972,6 +973,7 @@
 				E84048E4D8939E04AFE0AB22 /* Debug */,
 				759DB69DA09A9F187266D5A2 /* Services */,
 				2F9282961923EA948BA18DCF /* Ownwave.entitlements */,
+				A1C4E7B2D9F05C3E8A6B1D40 /* Ownwave-Mac.entitlements */,
 				C793AF55CA099C0E6B187A5E /* Tour */,
 				5A5A9D57D2D5E4A36165C547 /* CarPlay */,
 				A277E25E34B54805F6CEAA2F /* SceneModel.swift */,
@@ -2159,12 +2161,14 @@
 		8C86730EA0E14E37FA55D0E7 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			name = "Ownwave Watch App";
+			platformFilter = ios;
 			target = 7CC9530350C4CC7D7AC9BC22 /* Ownwave Watch App */;
 			targetProxy = 73FDF984DE28DB5AE8911740 /* PBXContainerItemProxy */;
 		};
 		95A4A1918C01E4507B1548F0 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			name = OwnwaveWidgets;
+			platformFilter = ios;
 			target = 574198AC9562B5A5245A4483 /* OwnwaveWidgets */;
 			targetProxy = 5CC529CF5BF500AB8F5C2DD5 /* PBXContainerItemProxy */;
 		};
@@ -2297,6 +2301,8 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = Ownwave/Ownwave.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Ownwave/Ownwave-Mac.entitlements";
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 59;
 				DEVELOPMENT_TEAM = 7K3G973VGB;
@@ -2314,11 +2320,12 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "de.m2-entertainment.ownwave";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
-				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MACCATALYST = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
@@ -2333,6 +2340,8 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = Ownwave/Ownwave.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Ownwave/Ownwave-Mac.entitlements";
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 59;
 				DEVELOPMENT_TEAM = 7K3G973VGB;
@@ -2350,11 +2359,12 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "de.m2-entertainment.ownwave";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
-				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MACCATALYST = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
