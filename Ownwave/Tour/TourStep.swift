@@ -31,10 +31,15 @@ enum TourStep: CaseIterable {
       "One star keeps a song out of every mix. Five stars brings it up more often."
     case .why: "Each song in a smart mix shows why it was picked."
     case .peek:
-      // An iPad shows the queue beside or under the player.
-      AppPlatform.isPad
-        ? "What plays next. Drag a song to move it or swipe it away; with the iPad upright, tap Up Next first to open the queue."
-        : "Pull up past the player to see and edit the queue."
+      // An iPad and a Mac show the queue beside or under the player, under it
+      // when the window is taller than wide.
+      if AppPlatform.isMac {
+        "What plays next. Drag a song to move it or remove it from its menu; in a window taller than wide, click Up Next first to open the queue."
+      } else if AppPlatform.isPad {
+        "What plays next. Drag a song to move it or swipe it away; with the iPad upright, tap Up Next first to open the queue."
+      } else {
+        "Pull up past the player to see and edit the queue."
+      }
     case .taste:
       "What Play Something learns from: 60 days of plays, likes, ratings and skips. Plays, likes and ratings live on your server, so the watch uses the same taste. Anything here can be undone."
     case .send:
