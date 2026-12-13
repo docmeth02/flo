@@ -277,7 +277,7 @@ struct WatchSettingsView: View {
   private var playbackFooter: String {
     guard settingsFollowPhone else {
       return
-        "Keep Playing continues with Smart Shuffle when the queue ends. Normalize volume plays songs equally loud, from their ReplayGain tags; a boost raises that level. Sync queue lets your iPhone continue it. Sync playlists brings their downloads up to date once a day. Cellular is used only without Wi-Fi or iPhone."
+        "Keep Playing continues with Smart Shuffle when the queue ends. Normalize volume plays songs equally loud, from their ReplayGain tags; Volume boost raises that level. Sync queue lets your iPhone continue it. Sync playlists brings their downloads up to date once a day. Cellular is used only without Wi-Fi or iPhone."
     }
     // What an older iPhone does not share stays the watch's own.
     let own = [

@@ -865,7 +865,8 @@ class PlayerViewModel: ObservableObject {
     if isLiveRadio { return }
 
     let target = progress * totalDuration
-    RequestLog.shared.note("player seek \(Int(self.progress * totalDuration)) to \(Int(target)) s")
+    RequestLog.shared.note(
+      "player seek \((self.progress * totalDuration).minuteSecond) to \(target.minuteSecond)")
     self.progress = progress
     // A song silent behind a Keep Playing build that still stands is
     // replaced by it: a seek only moves the position shown. Paused since, or
@@ -1192,7 +1193,7 @@ class PlayerViewModel: ObservableObject {
   func prevSong() {
     // Live radio has no tracks; rebuilding it as a song would stop the stream.
     guard !isLiveRadio else { return }
-    RequestLog.shared.note("player previous at \(Int(progress * totalDuration)) s")
+    RequestLog.shared.note("player previous at \((progress * totalDuration).minuteSecond)")
     skippedSinceHandOff = true
     reportStopped()
     if playbackMode != PlaybackMode.repeatOnce, activeQueueIdx > 0 {
@@ -1210,7 +1211,8 @@ class PlayerViewModel: ObservableObject {
     // skip.
     if userInitiated, isContinuingCurrentSong { return }
     if userInitiated {
-      RequestLog.shared.note("player next at \(Int(progress * totalDuration)) s")
+      RequestLog.shared.note(
+        "player \(leaving ? "avoid" : "next") at \((progress * totalDuration).minuteSecond)")
       skippedSinceHandOff = true
       logSkipIfAbandoned()
     }

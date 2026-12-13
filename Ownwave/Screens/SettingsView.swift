@@ -85,8 +85,8 @@ struct SettingsView: View {
         }
         Text(
           "A Smart Mix continues when the queue ends. Show the reason in Now Playing and Up Next. "
-            + "Play songs equally loud, from the ReplayGain tags of your files; a boost raises "
-            + "that level, and a song that is quieter plays as it is. "
+            + "Play songs equally loud, from the ReplayGain tags of your files. Volume boost "
+            + "raises that level; a song quieter than it plays as it is. "
             + "Save your queue on the server so your other device can continue it."
         )
         .font(.meta)

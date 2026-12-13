@@ -146,7 +146,8 @@ import WatchConnectivity
     let writes =
       keys.map { defaults.publisher(for: $0, options: .new).map { _ in }.eraseToAnyPublisher() }
       + [
-        defaults.publisher(for: \.normalizeVolume, options: .new).map { _ in }.eraseToAnyPublisher(),
+        defaults.publisher(for: \.normalizeVolume, options: .new).map { _ in }
+          .eraseToAnyPublisher(),
         defaults.publisher(for: \.volumeBoost, options: .new).map { _ in }.eraseToAnyPublisher(),
       ]
     settingsChanges = Publishers.MergeMany(writes)
