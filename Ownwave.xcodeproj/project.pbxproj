@@ -2302,7 +2302,6 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = Ownwave/Ownwave.entitlements;
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Ownwave/Ownwave-Mac.entitlements";
-				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 59;
 				DEVELOPMENT_TEAM = 7K3G973VGB;
@@ -2342,7 +2341,6 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = Ownwave/Ownwave.entitlements;
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Ownwave/Ownwave-Mac.entitlements";
-				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 59;
 				DEVELOPMENT_TEAM = 7K3G973VGB;
