@@ -152,32 +152,26 @@ xcodebuild -exportArchive -archivePath "$work/ownwave.xcarchive" \
 # Build $build is on App Store Connect now; its number must stay taken.
 bumped=false
 
-# After the iOS upload, so a Mac that fails leaves the number with the build
-# that went up. App Store Connect numbers the Mac's builds apart from iOS's,
-# so the Mac archive kept in $work can still go up with this number.
-echo "release: uploading for the Mac"
-mac_log="$work/upload-mac.log"
-mac_failed=false
-uploaded="for iPhone, iPad, the watch and the Mac"
-xcodebuild -exportArchive -archivePath "$work/ownwave-mac.xcarchive" \
-  -exportOptionsPlist scripts/export.plist -exportPath "$work/export-mac" "${auth[@]}" \
-  >"$mac_log" 2>&1 || {
-  mac_failed=true
-  uploaded="for iPhone, iPad and the watch, the Mac's upload did not finish (see $mac_log)"
-}
-
-unchanged || { git status --short --branch >&2; fail "build $build uploaded $uploaded, but" \
-  "the branch, commit or tree changed during the upload (status above); commit the bump and" \
-  "move testflight by hand"; }
+unchanged || { git status --short --branch >&2; fail "build $build uploaded, but the branch," \
+  "commit or tree changed during the upload (status above); commit the bump, move testflight" \
+  "and upload $work/ownwave-mac.xcarchive with scripts/export.plist by hand"; }
 git commit -q -m "bump build number to $build" -- "$project" \
-  || fail "build $build uploaded $uploaded, commit the bump by hand"
-echo "release: build $build uploaded $uploaded, and committed"
+  || fail "build $build uploaded, commit the bump by hand"
+echo "release: build $build uploaded and committed"
 git branch -f testflight HEAD || fail "move testflight to $(git rev-parse --short HEAD) by hand"
 echo "release: testflight moved to $(git rev-parse --short HEAD); push when ready"
-if $mac_failed; then
-  # Like the iOS upload, it can fail after App Store Connect took the build.
-  fail "the Mac upload did not finish, see $mac_log; unless App Store Connect shows the Mac's" \
-    "build $build, upload $work/ownwave-mac.xcarchive by hand with scripts/export.plist"
-fi
+
+# Last, with the bump committed: the Mac's archive is built, and App Store
+# Connect numbers the Mac's builds apart from iOS's, so one that fails here
+# can still go up by hand with this number.
+echo "release: uploading for the Mac"
+log="$work/upload-mac.log"
+# Like the iOS upload, it can fail after App Store Connect took the build.
+xcodebuild -exportArchive -archivePath "$work/ownwave-mac.xcarchive" \
+  -exportOptionsPlist scripts/export.plist -exportPath "$work/export-mac" "${auth[@]}" \
+  >"$log" 2>&1 || fail "the Mac upload did not finish, see $log; unless App Store Connect" \
+  "shows the Mac's build $build, upload $work/ownwave-mac.xcarchive by hand with" \
+  "scripts/export.plist"
+echo "release: build $build uploaded for the Mac"
 # Kept until here: a failure's message points at its log in it.
 rm -rf "$work"
