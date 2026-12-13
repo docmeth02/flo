@@ -114,7 +114,7 @@ if $dry_run; then
   # What a real run uploads goes into a folder, so the Mac's signing and
   # package are proved before a release.
   log="$work/export-mac.log"
-  cp scripts/export-mac.plist "$work/export-mac.plist"
+  cp scripts/export.plist "$work/export-mac.plist"
   plutil -replace destination -string export "$work/export-mac.plist"
   xcodebuild -exportArchive -archivePath "$work/ownwave-mac.xcarchive" \
     -exportOptionsPlist "$work/export-mac.plist" -exportPath "$work/export-mac" "${auth[@]}" \
@@ -160,7 +160,7 @@ mac_log="$work/upload-mac.log"
 mac_failed=false
 uploaded="for iPhone, iPad, the watch and the Mac"
 xcodebuild -exportArchive -archivePath "$work/ownwave-mac.xcarchive" \
-  -exportOptionsPlist scripts/export-mac.plist -exportPath "$work/export-mac" "${auth[@]}" \
+  -exportOptionsPlist scripts/export.plist -exportPath "$work/export-mac" "${auth[@]}" \
   >"$mac_log" 2>&1 || { mac_failed=true; uploaded="for iPhone, iPad and the watch, not the Mac"; }
 
 unchanged || { git status --short --branch >&2; fail "build $build uploaded $uploaded, but" \
@@ -173,7 +173,7 @@ git branch -f testflight HEAD || fail "move testflight to $(git rev-parse --shor
 echo "release: testflight moved to $(git rev-parse --short HEAD); push when ready"
 if $mac_failed; then
   fail "the Mac upload failed, see $mac_log; upload $work/ownwave-mac.xcarchive by hand with" \
-    "scripts/export-mac.plist"
+    "scripts/export.plist"
 fi
 # Kept until here: a failure's message points at its log in it.
 rm -rf "$work"

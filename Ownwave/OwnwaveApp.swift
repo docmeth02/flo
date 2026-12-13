@@ -35,9 +35,7 @@ struct OwnwaveApp: App {
     }
     // The Mac build has no widgets: it carries neither the extension nor the
     // App Group they read from.
-    #if !targetEnvironment(macCatalyst)
-      WidgetPublisher.shared.start()
-    #endif
+    if !AppPlatform.isMac { WidgetPublisher.shared.start() }
   }
 
   var body: some Scene {
