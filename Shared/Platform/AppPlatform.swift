@@ -51,6 +51,9 @@ enum AppPlatform {
     /// Only a Mac needs telling; see the iOS side.
     static func publishPlayback(isPlaying: Bool) {}
 
+    /// Only a Mac's keyboard sends it; see the iOS side.
+    static let takesPlayPauseKey = false
+
     /// The room left on the watch: the file system's free size, since the
     /// volume's available capacity can be negative on watchOS and its
     /// important-usage figure does not exist there.
@@ -126,6 +129,11 @@ enum AppPlatform {
     static func publishPlayback(isPlaying: Bool) {
       if isMac { MPNowPlayingInfoCenter.default().playbackState = isPlaying ? .playing : .paused }
     }
+
+    /// A Mac's play/pause key sends one command for both. Headphones, the
+    /// Lock Screen and the car send Play and Pause, and keep doing so while
+    /// nothing takes the other.
+    static let takesPlayPauseKey = isMac
 
     /// The room left for what the user keeps, counting what iOS would purge
     /// to make it.

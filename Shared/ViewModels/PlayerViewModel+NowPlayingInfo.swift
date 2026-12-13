@@ -142,6 +142,17 @@ extension PlayerViewModel {
       return .success
     }
 
+    if AppPlatform.takesPlayPauseKey {
+      commandCenter.togglePlayPauseCommand.addTarget { [weak self] _ in
+        guard let self = self else { return .commandFailed }
+        Task { @MainActor in
+          RequestLog.shared.note("audio remote play/pause playing=\(self.isPlaying)")
+          self.togglePlayback()
+        }
+        return .success
+      }
+    }
+
     commandCenter.nextTrackCommand.addTarget { [weak self] _ in
       guard let self = self else { return .commandFailed }
       Task { @MainActor in
