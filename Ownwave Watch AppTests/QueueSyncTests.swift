@@ -125,6 +125,7 @@ final class QueueSyncTests: XCTestCase {
   func testDevicesByClientName() {
     XCTAssertEqual(PlayQueueSync.device(phone), "iPhone")
     XCTAssertEqual(PlayQueueSync.device(pad), "iPad")
+    XCTAssertEqual(PlayQueueSync.device(PlayQueueSync.client(platform: "macOS")), "Mac")
     XCTAssertEqual(PlayQueueSync.device(watch), "Apple Watch")
     XCTAssertEqual(PlayQueueSync.device("feishin"), "feishin")
   }

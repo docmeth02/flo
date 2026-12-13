@@ -65,10 +65,11 @@ enum AppPlatform {
   #else
     /// The platform in the transcode ClientInfo, on an iPad too.
     static let name = "iOS"
-    /// An iPad saves under a name of its own, so the iPhone offers its queue.
-    @MainActor static let syncClient = isPad ? "iPadOS" : "iOS"
+    /// An iPad and a Mac save under names of their own, so the iPhone offers
+    /// their queue. A Mac runs the iPad app and reports the iPad idiom.
+    @MainActor static let syncClient = isMac ? "macOS" : isPad ? "iPadOS" : "iOS"
     /// This device inside a sentence: "on this iPad".
-    @MainActor static let deviceName = isPad ? "iPad" : "iPhone"
+    @MainActor static let deviceName = isMac ? "Mac" : isPad ? "iPad" : "iPhone"
     static let didBecomeActive = UIApplication.didBecomeActiveNotification
     static let willResignActive = UIApplication.willResignActiveNotification
     /// Now Playing's cover is 322 points wide at 3x.
@@ -79,6 +80,7 @@ enum AppPlatform {
     static let keepsStartThroughInterruptions = false
 
     @MainActor static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+    static var isMac: Bool { ProcessInfo.processInfo.isMacCatalystApp }
 
     private static let path: NWPathMonitor = {
       let monitor = NWPathMonitor()
