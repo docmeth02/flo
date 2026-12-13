@@ -8,6 +8,7 @@ import AVFoundation
 #if os(watchOS)
   import WatchKit
 #else
+  import MediaPlayer
   import Network
   import UIKit
 #endif
@@ -47,6 +48,9 @@ enum AppPlatform {
       return "\(device.systemName) \(device.systemVersion)"
     }
 
+    /// Only a Mac needs telling; see the iOS side.
+    static func publishPlayback(isPlaying: Bool) {}
+
     /// The room left on the watch: the file system's free size, since the
     /// volume's available capacity can be negative on watchOS and its
     /// important-usage figure does not exist there.
@@ -63,7 +67,7 @@ enum AppPlatform {
       AVAudioSession.sharedInstance().activate(options: [], completionHandler: done)
     }
   #else
-    /// The platform in the transcode ClientInfo, on an iPad too.
+    /// The platform in the transcode ClientInfo, on an iPad and a Mac too.
     static let name = "iOS"
     /// An iPad and a Mac save under names of their own, so the iPhone offers
     /// their queue. A Mac runs the iPad app and reports the iPad idiom.
@@ -80,7 +84,13 @@ enum AppPlatform {
     static let keepsStartThroughInterruptions = false
 
     @MainActor static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
-    static var isMac: Bool { ProcessInfo.processInfo.isMacCatalystApp }
+    /// The Mac build. The iPad build run on a Mac is not one: it carries the
+    /// widgets and stays an iPad app.
+    #if targetEnvironment(macCatalyst)
+      static let isMac = true
+    #else
+      static let isMac = false
+    #endif
 
     private static let path: NWPathMonitor = {
       let monitor = NWPathMonitor()
@@ -97,13 +107,24 @@ enum AppPlatform {
         && !current.usesInterfaceType(.wiredEthernet)
     }
 
+    /// Never on a Mac, where a window out of sight holds nothing back.
     static var isInBackground: Bool {
-      UIApplication.shared.applicationState == .background
+      !isMac && UIApplication.shared.applicationState == .background
     }
 
     @MainActor static var systemDescription: String {
+      if isMac {
+        let version = ProcessInfo.processInfo.operatingSystemVersion
+        return "macOS \(version.majorVersion).\(version.minorVersion).\(version.patchVersion)"
+      }
       let device = UIDevice.current
       return "\(device.systemName) \(device.systemVersion)"
+    }
+
+    /// A Mac shows the player's state and routes the media keys by what the
+    /// app reports; iOS reads the audio session.
+    static func publishPlayback(isPlaying: Bool) {
+      if isMac { MPNowPlayingInfoCenter.default().playbackState = isPlaying ? .playing : .paused }
     }
 
     /// The room left for what the user keeps, counting what iOS would purge
