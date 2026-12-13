@@ -88,8 +88,10 @@ enum AppPlatform {
       return monitor
     }()
 
-    /// On a cellular link without Wi-Fi or Ethernet.
+    /// On a cellular link without Wi-Fi or Ethernet; never on a Mac, whose
+    /// Settings offer no cellular limits.
     static var isOnCellular: Bool {
+      guard !isMac else { return false }
       let current = path.currentPath
       return current.usesInterfaceType(.cellular) && !current.usesInterfaceType(.wifi)
         && !current.usesInterfaceType(.wiredEthernet)
