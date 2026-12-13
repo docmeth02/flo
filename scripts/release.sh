@@ -161,7 +161,10 @@ mac_failed=false
 uploaded="for iPhone, iPad, the watch and the Mac"
 xcodebuild -exportArchive -archivePath "$work/ownwave-mac.xcarchive" \
   -exportOptionsPlist scripts/export.plist -exportPath "$work/export-mac" "${auth[@]}" \
-  >"$mac_log" 2>&1 || { mac_failed=true; uploaded="for iPhone, iPad and the watch, not the Mac"; }
+  >"$mac_log" 2>&1 || {
+  mac_failed=true
+  uploaded="for iPhone, iPad and the watch, the Mac's upload did not finish (see $mac_log)"
+}
 
 unchanged || { git status --short --branch >&2; fail "build $build uploaded $uploaded, but" \
   "the branch, commit or tree changed during the upload (status above); commit the bump and" \
@@ -172,8 +175,9 @@ echo "release: build $build uploaded $uploaded, and committed"
 git branch -f testflight HEAD || fail "move testflight to $(git rev-parse --short HEAD) by hand"
 echo "release: testflight moved to $(git rev-parse --short HEAD); push when ready"
 if $mac_failed; then
-  fail "the Mac upload failed, see $mac_log; upload $work/ownwave-mac.xcarchive by hand with" \
-    "scripts/export.plist"
+  # Like the iOS upload, it can fail after App Store Connect took the build.
+  fail "the Mac upload did not finish, see $mac_log; unless App Store Connect shows the Mac's" \
+    "build $build, upload $work/ownwave-mac.xcarchive by hand with scripts/export.plist"
 fi
 # Kept until here: a failure's message points at its log in it.
 rm -rf "$work"
