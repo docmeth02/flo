@@ -92,6 +92,7 @@ private final class World: @unchecked Sendable {
       defaults: defaults,
       keepPlaying: { [self] in keepPlaying },
       normalizeVolume: { false },
+      volumeBoost: { 0 },
       activateAudio: { [self] answer in
         activations.append(answer)
         did("activate")
@@ -209,6 +210,47 @@ final class PlayerStateTests: XCTestCase {
   override func tearDown() async throws {
     world.finish()
     world = nil
+  }
+
+  /// Under "Normalize volume" the song in the player plays at its gain raised
+  /// by the boost, from the moment the boost is set; without it the boost
+  /// does nothing.
+  func testTheBoostRaisesTheLevelOfTheSongInThePlayer() async {
+    _ = world.service.addToQueue(
+      item: SongCollection(id: "album", name: "Album", songs: [Song.fixture("a")]))
+    var isNormalizing = true
+    var boost = 6.0
+    var environment = world.environment
+    environment.normalizeVolume = { isNormalizing }
+    environment.gain = { _ in -10 }
+    environment.volumeBoost = { boost }
+    let player = Player(environment: environment)
+    await turn()
+    XCTAssertEqual(player.debugState["player.volume"], "\(Loudness.volume(gain: -4))")
+
+    // The player hears of a write to the setting itself.
+    let key = UserDefaultsKeys.volumeBoost
+    let stored = UserDefaults.standard.object(forKey: key)
+    defer { UserDefaults.standard.set(stored, forKey: key) }
+    boost = 3
+    UserDefaults.standard.set(UserDefaults.standard.volumeBoost == 3 ? 6 : 3, forKey: key)
+    await turn()
+    XCTAssertEqual(player.debugState["player.volume"], "\(Loudness.volume(gain: -7))")
+
+    isNormalizing = false
+    player.applyLoudness()
+    XCTAssertEqual(player.debugState["player.volume"], "1.0")
+  }
+
+  /// A station's endless length outlives a logout: a Next, a Previous or a
+  /// seek from a remote then has no position to note.
+  func testTransportWithoutAQueueAfterAStationNotesNoPosition() async {
+    let player = await makePlayer()
+    player.totalDuration = .infinity
+    player.nextSong(userInitiated: true)
+    player.prevSong()
+    player.seek(to: 0)
+    XCTAssertTrue(player.queue.isEmpty)
   }
 
   // MARK: Arranging
@@ -661,7 +703,7 @@ final class PlayerStateTests: XCTestCase {
         "start.watch": "none", "stored.index": "none", "stored.listened": "0",
         "stored.mode": "none", "stored.progress": "none", "stored.qualified": "0",
         "stored.queue": "", "stored.shuffle": "none", "wait": "none", "wiring.avoids": "set",
-        "wiring.buffering": "set", "wiring.interruptions": "2", "wiring.loudness": "2",
+        "wiring.buffering": "set", "wiring.interruptions": "2", "wiring.loudness": "3",
         "wiring.modes": "none", "wiring.ratings": "set", "wiring.reachability": "set",
         "wiring.stars": "set",
       ])
@@ -702,7 +744,7 @@ final class PlayerStateTests: XCTestCase {
         "stored.index": "1", "stored.listened": "12", "stored.mode": "repeatAlbum",
         "stored.progress": "0.25", "stored.qualified": "none", "stored.queue": "a,b,c",
         "stored.shuffle": "none", "wait": "none", "wiring.avoids": "set", "wiring.buffering": "set",
-        "wiring.interruptions": "2", "wiring.loudness": "2", "wiring.modes": "none",
+        "wiring.interruptions": "2", "wiring.loudness": "3", "wiring.modes": "none",
         "wiring.ratings": "set", "wiring.reachability": "set", "wiring.stars": "set",
       ])
   }

@@ -75,6 +75,8 @@ enum UserDefaultsKeys {
   // Songs play equally loud (Loudness). Also the name the player observes
   // it under, `UserDefaults.normalizeVolume`.
   static let normalizeVolume = "normalizeVolume"
+  // The dB songs play above the reference level; observed like the above.
+  static let volumeBoost = "volumeBoost"
   // The server's play queue is saved and offered (PlayQueueSync).
   static let syncQueue = "syncQueue"
   /// Stored under its first name, from when only smart playlists synced.

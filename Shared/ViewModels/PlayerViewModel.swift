@@ -183,9 +183,9 @@ class PlayerViewModel: ObservableObject {
         self.precacheUpcoming()
       }
 
-    // "Normalize volume" changes the song in the player at once, as do gains
-    // that arrive for it. Turned on, it gets the gains as the server has
-    // them now.
+    // "Normalize volume" and its boost change the song in the player at
+    // once, as do gains that arrive for it. Turned on, it gets the gains as
+    // the server has them now.
     Loudness.shared.changes
       .receive(on: DispatchQueue.main)
       .sink { [weak self] in self?.applyLoudness() }
@@ -199,6 +199,12 @@ class PlayerViewModel: ObservableObject {
         guard isOn else { return }
         Task(priority: .utility) { _ = await SmartPlaybackService.shared.syncSongLibrary() }
       }
+      .store(in: &loudnessObservation)
+    UserDefaults.standard.publisher(for: \.volumeBoost)
+      .removeDuplicates()
+      .dropFirst()
+      .receive(on: DispatchQueue.main)
+      .sink { [weak self] _ in self?.applyLoudness() }
       .store(in: &loudnessObservation)
   }
 
@@ -440,7 +446,9 @@ class PlayerViewModel: ObservableObject {
     self.isMediaFailed = false
     // Between the two songs, so neither is heard at the other's level.
     if let gain = applyLoudness() {
-      RequestLog.shared.trace(String(format: "player gain %.1f dB", gain))
+      let boost = Int(environment.volumeBoost())
+      RequestLog.shared.trace(
+        String(format: "player gain %.1f dB", gain) + (boost == 0 ? "" : " boost \(boost)"))
     }
 
     self.totalDuration = song.duration
@@ -480,14 +488,15 @@ class PlayerViewModel: ObservableObject {
   }
 
   /// Sets the player's volume for the song in place and returns its gain in
-  /// dB: under "Normalize volume" the level `Loudness` has for it, else, and
-  /// for a station, the full volume and nil.
+  /// dB: under "Normalize volume" the level `Loudness` has for it, raised by
+  /// the boost, else, and for a station, the full volume and nil.
   @discardableResult
   func applyLoudness() -> Double? {
     let gain =
       environment.normalizeVolume() && !isLiveRadio
       ? nowPlayingId.flatMap(environment.gain) : nil
-    player?.volume = gain.map(Loudness.volume) ?? 1
+    let boost = environment.volumeBoost()
+    player?.volume = gain.map { Loudness.volume(gain: $0, boost: boost) } ?? 1
     return gain
   }
 
@@ -856,6 +865,8 @@ class PlayerViewModel: ObservableObject {
     if isLiveRadio { return }
 
     let target = progress * totalDuration
+    RequestLog.shared.note(
+      "player seek \((self.progress * totalDuration).minuteSecond) to \(target.minuteSecond)")
     self.progress = progress
     // A song silent behind a Keep Playing build that still stands is
     // replaced by it: a seek only moves the position shown. Paused since, or
@@ -1182,6 +1193,7 @@ class PlayerViewModel: ObservableObject {
   func prevSong() {
     // Live radio has no tracks; rebuilding it as a song would stop the stream.
     guard !isLiveRadio else { return }
+    RequestLog.shared.note("player previous at \((progress * totalDuration).minuteSecond)")
     skippedSinceHandOff = true
     reportStopped()
     if playbackMode != PlaybackMode.repeatOnce, activeQueueIdx > 0 {
@@ -1199,6 +1211,8 @@ class PlayerViewModel: ObservableObject {
     // skip.
     if userInitiated, isContinuingCurrentSong { return }
     if userInitiated {
+      RequestLog.shared.note(
+        "player \(leaving ? "avoid" : "next") at \((progress * totalDuration).minuteSecond)")
       skippedSinceHandOff = true
       logSkipIfAbandoned()
     }

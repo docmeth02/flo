@@ -25,7 +25,8 @@
             Link.encode(
               Link.PhoneState(
                 share: action == "settings:on", streamingBitRate: "160", downloadBitRate: "256",
-                keepPlaying: true, handoff: true, syncQueue: true, syncSmartPlaylists: true)))
+                keepPlaying: true, handoff: true, syncQueue: true, syncSmartPlaylists: true,
+                volumeBoost: 6)))
           debugLog(
             "phone link: follows=\(UserDefaultsManager.settingsFollowPhone) "
               + "streaming=\(UserDefaultsManager.maxBitRate) "
