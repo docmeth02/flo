@@ -144,13 +144,19 @@ extension PlayerViewModel {
 
     commandCenter.nextTrackCommand.addTarget { [weak self] _ in
       guard let self = self else { return .commandFailed }
-      Task { @MainActor in self.nextSong(userInitiated: true) }
+      Task { @MainActor in
+        RequestLog.shared.note("audio remote next")
+        self.nextSong(userInitiated: true)
+      }
       return .success
     }
 
     commandCenter.previousTrackCommand.addTarget { [weak self] _ in
       guard let self = self else { return .commandFailed }
-      Task { @MainActor in self.prevSong() }
+      Task { @MainActor in
+        RequestLog.shared.note("audio remote previous")
+        self.prevSong()
+      }
       return .success
     }
 
@@ -160,6 +166,7 @@ extension PlayerViewModel {
       let positionTime = event.positionTime
       Task { @MainActor in
         guard !self.isLiveRadio, self.totalDuration > 0 else { return }
+        RequestLog.shared.note("audio remote seek")
         self.seek(to: positionTime / self.totalDuration)
       }
       return .success
