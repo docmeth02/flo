@@ -90,7 +90,7 @@ struct SettingsView: View {
         SettingsGroup {
           // A Mac is never on cellular, so its one limit is the Wi-Fi one.
           let streaming = AppPlatform.isMac ? "Streaming" : "Streaming on Wi-Fi"
-          SettingsRow(streaming, systemImage: "wifi") {
+          SettingsRow(streaming, systemImage: AppPlatform.isMac ? "network" : "wifi") {
             picker(streaming, Self.limitsWithOriginal, offered($wifiBitRate))
           }
           if !AppPlatform.isMac {
